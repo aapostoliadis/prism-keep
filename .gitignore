@@ -1,0 +1,29 @@
+# Unreal Engine generated folders
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+.dashboard/
+
+# IDE / build system
+.vs/
+.vscode/
+*.sln
+*.suo
+*.sdf
+*.opensdf
+*.opendb
+*.VC.db
+*.VC.opendb
+*.xcodeproj/
+*.xcworkspace/
+
+# OS / misc
+Thumbs.db
+.DS_Store
+
+# Local scratch / backups / captures
+_backup_nov7/
+shots/
+*.png
