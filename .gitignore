@@ -23,6 +23,13 @@ Build/
 Thumbs.db
 .DS_Store
 
+# C# build intermediates (Installer)
+obj/
+
+# Generated installer deliverables (too large for git; build locally)
+Installer/*.exe
+Installer/*.zip
+
 # Local scratch / backups / captures
 _backup_nov7/
 shots/

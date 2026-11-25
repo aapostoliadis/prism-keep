@@ -1,0 +1,71 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/HUD.h"
+#include "PrismHUD.generated.h"
+
+class APrismDirector;
+class UFont;
+class UTexture2D;
+
+// All 2D drawing: glow counter, card bar, wave progress, menus and overlays.
+// Shapes are soft-edged triangle meshes (rounded glass panels, gradients, glows);
+// text goes through the runtime font cache so it is sharp at any size.
+UCLASS()
+class APrismHUD : public AHUD
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DrawHUD() override;
+
+private:
+	APrismDirector* FindDirector();
+	TWeakObjectPtr<APrismDirector> Cached;
+
+	// Text with its vertical centre at Y. Align: 0 left, 1 centre, 2 right. Px = line height in pixels.
+	void Txt(const FString& S, float X, float Y, float Px, const FLinearColor& C, int32 Align = 0, bool bBold = false, float ShadowA = 0.6f);
+	// Same, but every digit sits in one fixed-width cell so a per-second readout never jitters.
+	void TxtMono(const FString& S, float X, float Y, float Px, const FLinearColor& C, int32 Align = 0, bool bBold = false, float ShadowA = 0.6f);
+	// Same, with a soft coloured glow around the letters (titles, banners)
+	void TxtGlow(const FString& S, float X, float Y, float Px, const FLinearColor& C, const FLinearColor& GlowC, float Radius, int32 Align = 1);
+	float TxtWidth(const FString& S, float Px, bool bBold = false);
+	FVector2D Measure(const FString& S, float Px, bool bBold);
+	void RawText(const FString& S, float X, float Y, float Px, const FLinearColor& C, bool bBold);
+
+	// rounded glass panel with drop shadow, gloss and gradient rim
+	void Glass(float X, float Y, float W, float H, float R, float s, const FLinearColor& RimTop, const FLinearColor& RimBot, const FLinearColor& Tint = FLinearColor::Transparent, bool bShadow = true);
+	void Button(const FBox2D& B, const FString& Label, const FString& Sub, const FLinearColor& Accent, float s);
+	void KeyCap(float X, float Y, const FString& Key, float s, float& OutW);
+
+	void DrawTitle(APrismDirector* D, float s);
+	void DrawTopBar(APrismDirector* D, float s);
+	void DrawWorldBits(APrismDirector* D, float s);
+	void DrawProgress(APrismDirector* D, float s);
+	void DrawFooter(APrismDirector* D, float s);
+	void DrawJuice(APrismDirector* D, float s);
+	void DrawBanner(APrismDirector* D, float s);
+	void DrawPause(APrismDirector* D, float s);
+	void DrawBook(APrismDirector* D, float s);
+	void DrawEnd(APrismDirector* D, float s);
+	void DrawAtmosphere(APrismDirector* D, float s);   // fireflies and slow sunbeams over the garden
+	void DrawHelp(APrismDirector* D, float s);         // how-to-play guide with real pictures of the game
+	void DrawCardTip(APrismDirector* D, float s);      // stats and fusions of the hovered card
+	void DrawScores(APrismDirector* D, float s);       // the saved high-score table
+	void DrawGraphics(APrismDirector* D, float s);     // the Ultra / Medium / Low picker
+	void DrawDifficulty(APrismDirector* D, float s);   // the Easy / Normal / Veteran / Merciless picker
+	void DrawPuzzle(APrismDirector* D, float s);       // the hand-authored-board picker
+	// One of the guide's pictures (Content/HelpShots), captured from the game itself with "--help-shots".
+	// Name is "page1".."page4" or "keys"; the sharper 2x file is used on large screens.
+	UTexture2D* HelpPicture(const FString& Name, float s);
+	void DrawPicture(UTexture2D* Tex, float X, float Y, float W, float H);
+	UPROPERTY()
+	TMap<FString, TObjectPtr<UTexture2D>> HelpPics;
+	TSet<FString> HelpPicsTried;
+
+	UFont* Font = nullptr;
+	float FontBaseH = 1.f;
+	float SizePerPx = 0.f;   // font size that gives 1 pixel of line height
+	bool bCrisp = false;     // runtime font cache available
+	float Now = 0.f;         // real seconds, for gentle animation
+};

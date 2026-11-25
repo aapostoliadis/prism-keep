@@ -1,0 +1,385 @@
+// Prism Keep - data tables. Every number here mirrors MECHANICS.md / mechanics.json.
+#pragma once
+
+#include "CoreMinimal.h"
+
+namespace PrismConst
+{
+	constexpr int32 Rows = 6;
+	constexpr int32 Cols = 9;
+	constexpr float Tile = 100.f;            // 1 tile = 1 m = 100 uu
+	// GameAPP.Awake 0x1807194b0: Application.targetFrameRate = 200 (0xc8) and Time.maximumDeltaTime = 0.1
+	// (0x3dcccccd @0x182a9cb24), set once at start-up and the same whatever the options say
+	constexpr float MaxFrameRate = 200.f;
+	constexpr float MaxFrameTime = 0.1f;     // a longer frame only advances the game by this much
+	// one board tile is 1.35 of the original's world units: Lawnf.GetBoxXFromColumn 0x180884480 (x = col * 1.35 - 4.8)
+	// and Lawnf.GetColumnFromX 0x1808847b0 (col = (x + 5.6) / 1.35), constant 1.35 @0x182a9d1dc
+	constexpr float UnitsPerTile = 1.35f;
+	// lanes on a six-lane board are 1.45 units apart: Mouse.GetBoxYFromRow 0x1807588e0 (y = 2.3 - row * 1.45 when the
+	// board's row count +0x150 is 6, 1.67 otherwise; consts @0x182a9d5ac / @0x182a9cc58). Board..ctor sets 5 rows
+	// (0x18048737a) and Board.SetUniqueLevel switches some level types to 6 (0x180481de7).
+	constexpr float RowStep6 = 1.45f;
+	constexpr float Lane = Tile * RowStep6 / UnitsPerTile;   // one lane is 107.4 uu deep (1.074 tiles)
+	constexpr float LaneY(float Row) { return (Row + 0.5f) * Lane; }
+	constexpr float SpawnX = 9.9f;           // tiles - BoardSpawner.SummonZombies 0x18048de00 (const 9.9 @0x182a9cc78)
+	constexpr float TargetableX = 9.3f;      // enemies can be shot once x <= this
+	constexpr float PylonX = -0.5f;
+	constexpr float DefeatX = -1.0f;
+	// Bullet.InitData 0x180aea5a0 sets the straight speed to 6.0 units/s (+0x12c), Bullet.RightUpdate 0x180aebc30
+	// turns it into velocity (speed, 0) and Bullet.FixedUpdate 0x180ae95e0 adds velocity * dt -> 6.0 / 1.35 tiles/s
+	constexpr float BoltSpeed = 4.44f;       // tiles/s (6.0 / 1.35)
+	constexpr float BiteReach = 0.65f;       // tiles in front of the enemy
+	// Zombie.AttackUpdate 0x180703900 only switches the bite animation on while a defender is touched;
+	// Zombie.AttackEffect 0x180703480 then deals the whole attack damage (int) once per bite. The bite
+	// rate comes from the animation clip, so the gap between bites is our own estimate.
+	constexpr float BiteInterval = 1.0f;     // s between whole bites (animation-driven in the original)
+	// Lobbed shells hit the one enemy they land on: Bullet_cabbage.HitZombie 0x180b01650 damages only that enemy.
+	constexpr float LobHitReach = 0.45f;     // tiles around the landing point that count as a hit (own collision size)
+	// Bullet_peaCabbage.HitZombie 0x180422760: on its first hit, while falling, the shell bounces once:
+	// vx x 0.4 (@0x182a9cb38) and vy / -3.0 (@0x182a9cd58). Under the same gravity the hop lasts 1/3 of the lob,
+	// rises 1/9 as high and travels 0.4/3 of the lob's distance (derived).
+	constexpr float LobBounceForward = 0.4f;
+	constexpr float LobBounceLift = 3.0f;
+	// Bullet_cabbage_fire.HitZombie 0x180b02080: unless it is already a small shell, the hit spawns one small shell per
+	// tile on lanes row-1..row+1 and columns col-1..col+1 (inside the board), aimed at each tile's centre
+	// (Lawnf.GetBoxXFromColumn 0x180884480 / GetBoxYFromRow 0x1808844a0). Each deals damage / 3 (integer divide),
+	// flies 0.8 (@0x182a9cc3c, taken as seconds) and is drawn at half size (0.5 @0x182a9cb3c).
+	constexpr int32 LobBounces = 1;
+	constexpr int32 LobBurstSpan = 1;
+	constexpr int32 LobBurstDivisor = 3;
+	constexpr float LobBurstFlight = 0.8f;
+	constexpr float LobBurstScale = 0.5f;
+	// Board..ctor 0x180486eb0 stores 500 into the glow field (+0x110, see Board.SetSun 0x180481250) at 0x18048735c
+	constexpr float StartGlow = 500.f;
+	constexpr float StartGlowBossRush = 600.f;
+	constexpr float SkyMoteInterval = 7.5f;  // Board.SunUpdate 0x180484dc0 (timer reset 0x40f00000)
+	constexpr int32 SkyMoteFirstCol = 3;     // Board.SunUpdate: Random.Range(3, 9) -> columns 3..8
+	constexpr float SkyMoteIntervalBossRush = 6.f;
+	constexpr int32 SkyMoteValue = 25;       // Board.SunUpdate spawns type 0; CoinSun.SetCost 0x18044bf00: type 0 -> 25
+	// Motes never fade: CoinSun.Update 0x18044c520 only runs PositionUpdate 0x18044bd10, which has no timer.
+	// A mote from a glowbud hops out (CoinSun.Start 0x18044c130): vx = Random.Range(-1.5, 1.5) units/s,
+	// vy = 4.0 units/s, gravity 12.0 units/s^2 (@0x182a9cc7c), and it lands 0.5 units (@0x182a9cb3c) below
+	// where it started. After landing it glides to the glow counter (CoinSun.MoveToPosition 0x18044b8c0):
+	// each frame pos = lerp(pos, target, clamp01(dt * 5.0 @0x182a9cb70)), done within 1.0 unit (@0x182a9cb48).
+	constexpr float MoteHopSide = 1.11f;     // tiles/s, random +- (1.5 / 1.35)
+	constexpr float MoteHopUp = 2.96f;       // tiles/s (4.0 / 1.35)
+	constexpr float MoteGravity = 8.89f;     // tiles/s^2 (12.0 / 1.35)
+	constexpr float MoteHopDrop = 0.37f;     // tiles below the start (0.5 / 1.35)
+	constexpr float MoteGlideRate = 5.f;     // lerp factor per second
+	constexpr float MoteArrive = 0.74f;      // tiles (1.0 / 1.35)
+	constexpr float MoteClickRadius720 = 44.f;
+	// Zombie.SetCold 0x180710360: a chilled enemy moves and bites at 0.5x (0x182a9cb3c)
+	constexpr float SlowFactor = 0.5f;
+	// Zombie.ApplyDamage 0x180702fb0, ice damage (type 2, case at 0x180703173): SetCold(10.0 @0x182a9cb7c)
+	constexpr float SlowSeconds = 10.f;
+	// Gargantuar.AnimThrow 0x18068e860: if the thrower has the cold buff (Entity.HasBuff(0)), the thrown imp gets SetCold(15.0 @0x182a9cb80)
+	constexpr float ThrownImpSlowSeconds = 15.f;
+	// freeze meter for the ice bolt: Bullet_snowPea.HitZombie 0x18042bcc0 -> Zombie.AddfreezeLevel(10) 0x180702a80.
+	// Each hit adds 10; at the threshold (100, Zombie..ctor 0x180714c50 field +0xd8) the enemy is frozen 4 s
+	// (0x182a9cc68), the meter resets and the threshold grows by 100 while it is under 1000.
+	constexpr float FreezeMeterHit = 10.f;
+	constexpr float FreezeMeterStart = 100.f;
+	constexpr float FreezeMeterStep = 100.f;
+	constexpr float FreezeMeterCap = 1000.f;
+	constexpr float FreezeMeterSeconds = 4.f;
+	constexpr float PylonBossDamage = 5000.f;
+	// ScreenShake.TriggerShake 0x18065efb0 / Update 0x18065f0c0: a shake lasts a fixed time (callers pass
+	// 0.15 s @0x182a9cd10), the camera jumps to a new random point in a sphere of radius 0.1 world units
+	// (.cctor 0x18065f340) every frame, no fade, then snaps back. 0.1 unit = 0.1 / 1.35 tile.
+	constexpr float ShakeSeconds = 0.15f;
+	constexpr float ShakeRadius = 7.4f;      // uu (0.1 unit / 1.35 x 100)
+	// FlashEffect.Main 0x1803f1120 / OnFixedUpdate 0x1803f1130: hit flash lasts 0.2 s, brightness = 1 + 15 x time left
+	constexpr float HitFlashSeconds = 0.2f;
+	constexpr float HitFlashSlope = 15.f;
+	// sub_180488c50 (board freeze from IceShroom.Explode 0x180542610): frozen enemies also take 20 damage;
+	// the big special types get a 15 s chill instead of the freeze (inferred: bosses here).
+	constexpr float FreezeHitDamage = 20.f;
+	constexpr float BossChillSeconds = 15.f;
+	// Mower..ctor 0x1804a72e0: speed 5.0 world units/s; Mower.StartMove 0x1804a70b0 sets velocity (speed, 0).
+	// One original world unit is taken as one column (spawn x 9.9 sits just past column 9; inferred).
+	constexpr float PylonSweepSpeed = 3.70f; // tiles/s - Mower..ctor 0x1804a72e0 speed 5.0 units/s / 1.35
+	// BoardSpawner.SummonZombies 0x18048de00: wave health counts the second armour (shield) at x 0.2
+	constexpr float ShieldWaveWeight = 0.2f; // constant 0x182a9cb2c
+	constexpr int32 StandardWaves = 20;
+	constexpr float FirstWaveDelay = 15.f;   // BoardConfig..ctor 0x18098bf10: firstWaveArrivedTimer
+	constexpr float WaveInterval = 30.f;     // BoardConfig..ctor 0x18098bf10: waveInterval
+	// Board.NewZombieUpdate 0x18047a4a0: once a wave is worn down to its threshold and at least
+	// WaveRushHold seconds have passed since it arrived, the countdown is cut to at most WaveRushCountdown.
+	constexpr float WaveRushHold = 4.2f;      // BoardConfig..ctor: holdTimer
+	constexpr float WaveRushCountdown = 1.8f; // BoardConfig..ctor: holdTimer2
+	// Board.get_AutoNextWaveForced 0x180487640: past this share of the level (wave / max wave) the next
+	// wave is called as soon as the current one is worn down (constant 0.5 at 0x182a9cb3c)
+	constexpr float AutoNextWaveShare = 0.5f;
+	constexpr float ClearedWaveDelay = 4.f;
+	// next wave starts early once the remaining wave health falls to this share of the wave's total
+	constexpr float WaveThresholdMin = 0.40f; // BoardSpawner.SummonZombies (0x182a9cb38)
+	constexpr float WaveThresholdMax = 0.65f; // BoardSpawner.SummonZombies (0x182a9ce7c)
+	constexpr float WaveBudgetUnit = 50.f;    // budget in enemy-cost units (estimated)
+	constexpr float FlagWarning = 5.f;
+	constexpr float FlagMultiplier = 2.5f;
+	constexpr int32 BossRushRounds = 4;
+	constexpr float BossRushBreak = 8.f;
+	constexpr float EndlessGrowth = 1.15f;
+	// movement archetypes
+	constexpr float BurrowSurfaceX = 1.6f;   // default tiles from the keep a burrower surfaces at
+	constexpr float BurrowDepth = 0.55f;     // tiles the burrower art sinks below the lane while under
+	constexpr float VaultArc = 1.3f;         // tiles of lift at the top of a vault hop (art)
+	constexpr float VaultSeconds = 0.6f;     // how long the vault hop takes
+	constexpr float VaultLand = 1.3f;        // tiles ahead a vault lands (clears the blocking defender)
+	constexpr float FlyHeight = 0.7f;        // tiles the drifter floats above the lane
+	constexpr float CameraFov = 60.f;
+	constexpr float CameraPitch = -56.f;
+}
+
+enum class EUnit : uint8
+{
+	None, Glowbud, Spitter, Basalt, Spark, Rime, Flare,
+	TwinSpitter, Sunlance, Bastion, Hoarfang, VoltSpitter, EmberMortar,
+	TwinGlowbud, Thornwall, GlacierWall, CryoTrap, GatlingPrism, Citadel,
+	ForkSpitter,
+	// second set of base cards
+	Gulpvine, Slamstone, Cinderpod, Mistcap, Pebblepult,
+	// their fusions
+	Fangspitter, Gulpstone, Emberspitter, Magmawall, Mistspitter, Boulderpult, Lavapult, Frostpult, Slamwall, Frostcap,
+	// dedicated archetype counters - lane bodies that disarm a movement trick instead of firing
+	Tethervine,  // nets a Drifter down out of the air so ground defenders can touch it
+	TremorStake, // jolts a Burrower up to the surface before it reaches the keep
+	// tier-2 apex fusions: an existing fusion (placed) + a base card (dropped) -> a scaled-up apex
+	Prismstorm,  // GatlingPrism + Spark
+	AegisKeep,   // Citadel + Spitter
+	Pyreburst,   // EmberMortar + Flare
+	Permafrost,  // Hoarfang + Rime
+	MawKeep,     // Gulpstone + Slamstone
+	Whiteout,    // Frostcap + Mistcap
+	// second wave of tier-2 apex fusions
+	Sunflare,    // Sunlance + Glowbud
+	Voltstorm,   // VoltSpitter + Spark
+	Magmapult,   // Lavapult + Cinderpod
+	SlamKeep,    // Slamwall + Slamstone
+	Maweater,    // Fangspitter + Gulpvine
+	Permapult,   // Frostpult + Rime
+	// third wave of tier-2 apex fusions
+	Forkstorm,    // ForkSpitter + Spark
+	Boulderstorm, // Boulderpult + Pebblepult
+	Thornkeep,    // Thornwall + Basalt
+	Mistral,      // Mistspitter + Mistcap
+	// fourth wave of tier-2 apex fusions
+	Twinstorm,    // TwinSpitter + Spark
+	Pyrelance,    // Emberspitter + Flare
+	Infernowall,  // Magmawall + Cinderpod
+	Glaciermine,  // CryoTrap + Spark
+	// fifth wave of tier-2 apex fusions
+	Ironclad,     // Bastion + Spitter
+	Glacierkeep,  // GlacierWall + Basalt
+	Sunwell,      // TwinGlowbud + Glowbud
+	Solspire,     // Sunlance + Flare
+	// sixth wave of tier-2 apex fusions (second apexes on existing fusions)
+	Bulwark,      // Citadel + Basalt
+	Blizzard,     // Frostcap + Rime
+	Cindermortar, // EmberMortar + Cinderpod
+	Prismnova,    // GatlingPrism + Basalt
+	// seventh wave of tier-2 apex fusions (second apexes on single-apex fusions)
+	Voltbarrier,  // VoltSpitter + Basalt
+	Cinderboulder,// Boulderpult + Cinderpod
+	Rimestorm,    // Hoarfang + Spark
+	Sunhaven,     // TwinGlowbud + Basalt
+	Count
+};
+
+enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colossus, Flagbearer, Pagehusk, Doorguard, Charger, Imp,
+	// movement archetypes - they change how a lane is threatened, not just how tanky it is
+	Vaulter,   // vaults the first defender it reaches once, then walks on
+	Drifter,   // floats over ground defenders; only lobs, sprays and ice touch it
+	Burrower,  // starts under the board, passes the front, surfaces near the keep
+	Splitter,  // on death it divides into two fast, weak children - dump one big hit and you make two problems
+	Chanter,   // pulses a restoring aura to nearby allies - focus-fire the cluster or drop the Chanter first
+	Siphon,    // leeches your glow reserve while it walks the lane - it costs you economy, not just a defender; kill it quickly
+	Surge,     // periodically whips itself into a brief frenzy - faster and biting harder for a short window, then settles; time your burst for the lull
+	Warden,    // holds a frontal shield that eats straight bolts head-on - flank it with back-bolts or go over it with lobs/sprays
+	Count };
+
+// Run difficulty - scales enemy durability, pace and wave size (menu-selectable)
+enum class EDifficulty : uint8 { Easy, Normal, Veteran, Merciless, Count };
+
+// Run mutator - an optional twist layered on top of the chosen difficulty.
+// Expressed purely through the same HP/Speed/Budget multipliers, so it composes
+// with difficulty and every existing consumer picks it up for free.
+enum class EMutator : uint8 { None, Swarm, Juggernaut, Blitz, Count };
+
+struct FUnitDef
+{
+	FString Name;
+	int32 Cost = 0;
+	float Cooldown = 0.f;
+	float HP = 300.f;
+	// shooting
+	float FireInterval = 0.f;
+	int32 Bolts = 0;
+	float BoltDamage = 0.f;
+	float BoltSpacing = 0.15f;
+	float SlowSec = 0.f;
+	bool bFreezeMeter = false;  // straight ice bolts that fill the enemy's freeze meter
+	float SplashRadius = 0.f;
+	float SplashDamage = 0.f;
+	bool bLobbed = false;
+	int32 LobBounces = 0;       // lobbed shell hops on after its first hit (Bullet_peaCabbage.HitZombie)
+	bool bLobBurst = false;     // lobbed shell bursts into small shells over the 3x3 tiles around the hit (Bullet_cabbage_fire.HitZombie)
+	int32 BackBolts = 0;       // bolts fired backwards when an enemy is behind
+	// chain lightning: on a straight bolt's hit, the strike arcs cross-lane to further enemies with falloff
+	int32 ChainCount = 0;      // how many further enemies the arc jumps to
+	float ChainRange = 0.f;    // tiles (Euclidean, across lanes) each jump can reach
+	float ChainFalloff = 0.f;  // each jump deals the previous hit's damage x this
+	// producing
+	float GlowInterval = 0.f;
+	int32 GlowAmount = 0;
+	int32 GlowCount = 1;
+	float GlowFirst = 6.f;
+	int32 GlowJitterSec = 0;    // >0: next drop = interval + whole seconds in [-N, N] (PeaSunFlower.PeaSunProduceUpdate);
+	                            // 0: next drop = interval x 0.95..1.05 (Producer.ProducerUpdate)
+	// walls
+	float ContactDps = 0.f;
+	bool bSlowBiters = false;
+	// traps / bombs
+	bool bMine = false;
+	bool bBomb = false;
+	float ArmTime = 0.f;
+	float ArmTimeMax = 0.f;     // if above ArmTime, the arm time is rolled between the two
+	float BlastDamage = 0.f;
+	int32 BlastRadius = 0;      // 0 = own tile, 1 = 3x3
+	float FreezeSec = 0.f;
+	float TriggerRange = 0.45f; // tiles in front for a mine to go off
+	bool bRowBlast = false;     // bomb hits the whole lane
+	// swallowing
+	float SwallowRange = 0.f;   // tiles in front
+	float ChewTime = 0.f;
+	// spray: hits every enemy in range, straight through shields
+	float SprayRange = 0.f;
+	float SprayDamage = 0.f;
+	// wall that slams whoever bites it
+	float SlamDamage = 0.f;
+	float SlamInterval = 0.f;
+	// archetype counters: a lane body that disarms a movement trick as the enemy passes over its tile
+	bool bGroundsFliers = false;      // tether/net: drops a Drifter to the ground (clears its flying)
+	bool bSurfacesBurrowers = false;  // tremor stake: forces a Burrower up early
+	// looks
+	FLinearColor Color = FLinearColor::White;
+	FLinearColor Accent = FLinearColor::White;
+	FString Blurb;
+};
+
+struct FEnemyDef
+{
+	FString Name;
+	float HP = 200.f;
+	float Armor = 0.f;
+	float Speed = 0.25f;        // tiles/s
+	float BiteDps = 60.f;
+	float SmashDamage = 0.f;
+	float SmashInterval = 0.f;
+	float SummonInterval = 0.f;
+	int32 Points = 50;          // wave cost
+	int32 Weight = 1000;        // pick weight
+	int32 FirstWave = 1;
+	float Scale = 1.f;
+	FLinearColor Color = FLinearColor::Black;
+	FLinearColor ShellColor = FLinearColor::Gray;
+	bool bBoss = false;
+	bool bWide = false;
+	float Shield = 0.f;         // held in front: straight shots hit it first, lobs and sprays go over or through
+	float RageSpeed = 0.f;      // speed once the shield is gone (0 = unchanged)
+	bool bFlankable = false;    // true: the shield only guards the front, so a back-bolt (Dir<0) punches straight through it
+	bool bThrowsImp = false;    // throws an Imp ahead once below half health
+	bool bFlag = false;         // carries a wave flag
+	// movement archetypes
+	bool bVaults = false;       // vaults the first defender it reaches, once; VaultSpeed before the vault, Speed after
+	float VaultSpeed = 0.f;     // approach speed before the vault (0 = use Speed for both)
+	bool bFlies = false;        // floats over ground defenders - straight bolts miss, lobs/sprays/ice still hit
+	bool bBurrows = false;      // tunnels under the board until SurfaceX, untouchable while under
+	float SurfaceX = 0.f;       // tiles from the keep where a burrower comes up (0 = PrismConst::BurrowSurfaceX)
+	// death split
+	int32 SplitCount = 0;       // >0: on death, spawns this many children in the same lane
+	EEnemy SplitInto = EEnemy::Imp;  // which enemy the children are (its own SplitCount must be 0 so they don't recurse)
+	// heal aura
+	float HealDps = 0.f;        // >0: restores this much HP/s to nearby allies (capped at each ally's full HP; never itself)
+	float HealRadius = 0.f;     // tiles of forward reach; the aura also spans the lane above and below
+	// glow leech
+	float DrainDps = 0.f;       // >0: siphons this much of the player's glow reserve per second while on the field (clamped at 0)
+	// self-frenzy pulse
+	float SurgeInterval = 0.f;  // >0: seconds between the onset of each self-frenzy; 0 disables the behavior
+	float SurgeDuration = 0.f;  // seconds each frenzy lasts once it begins
+	float SurgeMult = 1.f;      // movement & bite-cadence multiplier applied while frenzied (1 = no change)
+};
+
+// A run difficulty: multipliers applied to every enemy and to wave size at spawn time.
+struct FDifficultyDef
+{
+	FString Name;
+	float HPMult = 1.f;        // enemy HP and armour and shield
+	float SpeedMult = 1.f;     // enemy walk/approach speed
+	float BudgetMult = 1.f;    // wave budget (how many enemies a wave spends)
+	FLinearColor Tint = FLinearColor::White;
+	FString Blurb;
+};
+
+// A run mutator: the same three multipliers, composed on top of the difficulty's.
+// None is the identity (all 1.0). Kept separate from FDifficultyDef so the two
+// tables stay independent and the composition lives in one place (ActiveDiff).
+struct FMutatorDef
+{
+	FString Name;
+	float HPMult = 1.f;
+	float SpeedMult = 1.f;
+	float BudgetMult = 1.f;
+	FString Blurb;
+};
+
+struct FRecipe
+{
+	EUnit A;        // placed defender
+	EUnit B;        // dropped card
+	EUnit Result;
+	bool bOrdered;  // true: A must be the placed one (upgrade path)
+};
+
+// --- Puzzle mode: hand-authored boards with a fixed loadout and a win goal. ---
+// A puzzle starts a board pre-stocked with defenders, hands the player a small
+// locked card set, and pours a scripted enemy script into the existing Pending
+// queue. The board is won when that script and every enemy it spawned are gone
+// (FieldClear), and lost by the usual keep breach - no procedural waves run.
+struct FPuzzlePlace
+{
+	int32 Row;      // 0..Rows-1
+	int32 Col;      // 0..Cols-1
+	EUnit Unit;     // pre-placed defender
+};
+
+struct FPuzzleSpawn
+{
+	float Delay;    // seconds from puzzle start before this enemy appears
+	int32 Row;      // lane 0..Rows-1
+	EEnemy Type;
+};
+
+struct FPuzzleDef
+{
+	FString Name;
+	FString Goal;                    // one-line objective shown where the wave text normally is
+	float StartGlow = 200.f;         // puzzles hand-tune the economy, so this overrides the mode default
+	TArray<int32> Loadout;           // indices into CardUnits() - the only cards the player may use
+	TArray<FPuzzlePlace> Preplaced;  // defenders already on the board
+	TArray<FPuzzleSpawn> Script;     // the fixed enemy script, enqueued to Pending at start
+	FLinearColor Tint = FLinearColor::White;
+	FString Blurb;                   // short flavour / hint for the picker
+};
+
+namespace PrismData
+{
+	const FUnitDef& Unit(EUnit U);
+	const FEnemyDef& Enemy(EEnemy E);
+	const FDifficultyDef& Difficulty(EDifficulty D);
+	const FMutatorDef& Mutator(EMutator M);
+	const TArray<FRecipe>& Recipes();
+	const TArray<EUnit>& CardUnits();
+	const TArray<FPuzzleDef>& Puzzles();
+	EUnit FuseResult(EUnit Placed, EUnit Card);
+}

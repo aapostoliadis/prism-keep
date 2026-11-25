@@ -1,0 +1,1698 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "lanes",
+      "group": "board",
+      "value": 6,
+      "unit": "rows",
+      "source": "Board.SetUniqueLevel 0x180481de7 writes 6 to the board row count (+0x150) for some level types; Board..ctor 0x18048737a sets the default 5"
+    },
+    {
+      "name": "lane spacing (six-lane board)",
+      "group": "board",
+      "value": 1.45,
+      "unit": "world units",
+      "source": "Mouse.GetBoxYFromRow 0x1807588e0: y = 2.3 - row * 1.45 (0x182a9d5ac) when the row count is 6, else row * 1.67 (0x182a9cc58)"
+    },
+    {
+      "name": "columns",
+      "group": "board",
+      "value": 9,
+      "unit": "tiles",
+      "source": "original board layout"
+    },
+    {
+      "name": "tile size",
+      "group": "board",
+      "value": 100,
+      "unit": "uu",
+      "source": "own design: 1 tile = 100 Unreal units (PrismConst::Tile); the original tile is 1.35 world units (Lawnf.GetBoxXFromColumn 0x180884480), so original distances are divided by 1.35"
+    },
+    {
+      "name": "enemy spawn x",
+      "group": "board",
+      "value": 9.9,
+      "unit": "tiles",
+      "source": "BoardSpawner.SummonZombies 0x18048de00 (float 9.9 at 0x182a9cc78)"
+    },
+    {
+      "name": "targetable x",
+      "group": "board",
+      "value": 9.3,
+      "unit": "tiles",
+      "estimated": true
+    },
+    {
+      "name": "place defender",
+      "group": "controls",
+      "value": "click card (or 1-9, 0, -), then click tile",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "fuse",
+      "group": "controls",
+      "value": "drop a card on a compatible placed defender",
+      "source": "MixData.TryGetMix 0x1804ecdd0"
+    },
+    {
+      "name": "collect glow",
+      "group": "controls",
+      "value": "left-click mote",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "shovel",
+      "group": "controls",
+      "value": "Q or shovel slot",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "pause",
+      "group": "controls",
+      "value": "P",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "recipe book",
+      "group": "controls",
+      "value": "Tab",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "starting glow",
+      "group": "resource",
+      "value": 500,
+      "unit": "glow",
+      "source": "orig `Board..ctor` 0x180486eb0 stores 500 into the glow field +0x110 at 0x18048735c (`Board.SetSun` 0x180481250 writes the same field)"
+    },
+    {
+      "name": "starting glow boss rush",
+      "group": "resource",
+      "value": 600,
+      "unit": "glow",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "sky mote interval",
+      "group": "resource",
+      "value": 7.5,
+      "unit": "s",
+      "source": "Board.SunUpdate 0x180484dc0 (timer reset 0x40f00000)"
+    },
+    {
+      "name": "sky mote fast multiplier",
+      "group": "resource",
+      "value": 10,
+      "unit": "x",
+      "source": "Board.SunUpdate 0x180484dc0 (extra 9 x dt, 0x182a9cc74)"
+    },
+    {
+      "name": "sky mote columns",
+      "group": "resource",
+      "value": "3..8",
+      "unit": "column",
+      "source": "Board.SunUpdate 0x180484dc0 (Random.Range(3, 9))"
+    },
+    {
+      "name": "sky mote value",
+      "group": "resource",
+      "value": 25,
+      "unit": "glow",
+      "source": "Board.SunUpdate 0x180484dc0 spawns coin type 0 via CreateItem.SetCoin 0x18044d130; CoinSun.SetCost 0x18044bf00: type 0 -> 25"
+    },
+    {
+      "name": "mote lifetime",
+      "group": "resource",
+      "value": "none, motes never fade",
+      "unit": "rule",
+      "source": "orig `CoinSun.Update` 0x18044c520 only calls `CoinSun.PositionUpdate` 0x18044bd10, which has no timer"
+    },
+    {
+      "name": "tile width",
+      "group": "board",
+      "value": 1.35,
+      "unit": "world units per tile",
+      "source": "orig `Lawnf.GetBoxXFromColumn` 0x180884480 (x = col x 1.35 - 4.8) and `Lawnf.GetColumnFromX` 0x1808847b0 (col = (x + 5.6) / 1.35), constant 0x182a9d1dc"
+    },
+    {
+      "name": "mote hop side speed",
+      "group": "resource",
+      "value": 1.11,
+      "unit": "tiles/s, random +-",
+      "source": "orig `CoinSun.Start` 0x18044c130 Random.Range(1.5, -1.5) units/s (0x182a9cb54, 0x182a9ce64)"
+    },
+    {
+      "name": "mote hop up speed",
+      "group": "resource",
+      "value": 2.96,
+      "unit": "tiles/s",
+      "source": "orig `CoinSun.Start` 0x18044c130 vy = 4.0 units/s"
+    },
+    {
+      "name": "mote gravity",
+      "group": "resource",
+      "value": 8.89,
+      "unit": "tiles/s^2",
+      "source": "orig `CoinSun.PositionUpdate` 0x18044bd10 gravity 12.0 units/s^2 (0x182a9cc7c)"
+    },
+    {
+      "name": "mote hop landing drop",
+      "group": "resource",
+      "value": 0.37,
+      "unit": "tiles below the start",
+      "source": "orig `CoinSun.PositionUpdate` 0x18044bd10 lands at start - 0.5 units (0x182a9cb3c)"
+    },
+    {
+      "name": "mote glide rate",
+      "group": "resource",
+      "value": 5,
+      "unit": "lerp factor per second",
+      "source": "orig `CoinSun.MoveToPosition` 0x18044b8c0 t = clamp01(dt x 5.0) (0x182a9cb70)"
+    },
+    {
+      "name": "mote glide arrival",
+      "group": "resource",
+      "value": 0.74,
+      "unit": "tiles",
+      "source": "orig `CoinSun.MoveToPosition` 0x18044b8c0 done within 1.0 unit (0x182a9cb48)"
+    },
+    {
+      "name": "auto glow default",
+      "group": "resource",
+      "value": "on",
+      "unit": "rule",
+      "source": "orig `CoinSun.SetTarget` 0x18044bfc0 always sends a landed mote to the glow counter; G turns it off in Prism Keep"
+    },
+    {
+      "name": "glowbud cost",
+      "group": "defenders",
+      "value": 50,
+      "unit": "glow",
+      "source": "PlantDataAsset SunFlower (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "glowbud interval",
+      "group": "defenders",
+      "value": 25,
+      "unit": "s",
+      "source": "PlantDataAsset SunFlower (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "glowbud output",
+      "group": "defenders",
+      "value": 25,
+      "unit": "glow",
+      "source": "Producer.ProduceSun 0x1805cc960 -> CreateItem.SetCoin 0x18044d130 coin type 0; CoinSun.SetCost 0x18044bf00 type 0 = 25"
+    },
+    {
+      "name": "glowbud drop time factor min",
+      "group": "defenders",
+      "value": 0.95,
+      "unit": "x interval",
+      "source": "Producer.ProducerUpdate 0x1805cca50: interval * Random.Range(0.95, 1.05); float 0x182a9ce48"
+    },
+    {
+      "name": "glowbud drop time factor max",
+      "group": "defenders",
+      "value": 1.05,
+      "unit": "x interval",
+      "source": "Producer.ProducerUpdate 0x1805cca50: interval * Random.Range(0.95, 1.05); float 0x182a9ce4c"
+    },
+    {
+      "name": "card recharge short",
+      "group": "defenders",
+      "value": 7.5,
+      "unit": "s",
+      "source": "PlantDataAsset Peashooter/SunFlower (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "shard spitter cost",
+      "group": "defenders",
+      "value": 100,
+      "unit": "glow",
+      "source": "PlantDataAsset Peashooter (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "shard spitter damage",
+      "group": "defenders",
+      "value": 20,
+      "unit": "per bolt",
+      "source": "PlantDataAsset Peashooter (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "shard spitter fire interval",
+      "group": "defenders",
+      "value": 1.5,
+      "unit": "s",
+      "source": "PlantDataAsset Peashooter (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "bolt speed",
+      "group": "defenders",
+      "value": 4.44,
+      "unit": "tiles/s",
+      "source": "orig `Bullet.InitData` 0x180aea5a0 speed +0x12c = 6.0 units/s; `Bullet.RightUpdate` 0x180aebc30 velocity = (speed, 0); 6.0 / 1.35 units per tile"
+    },
+    {
+      "name": "basalt block cost",
+      "group": "defenders",
+      "value": 50,
+      "unit": "glow",
+      "source": "PlantDataAsset WallNut (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "basalt block hp",
+      "group": "defenders",
+      "value": 4000,
+      "unit": "hp",
+      "source": "PlantDataAsset WallNut (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "basalt block recharge",
+      "group": "defenders",
+      "value": 30,
+      "unit": "s",
+      "source": "PlantDataAsset WallNut (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "spark trap cost",
+      "group": "defenders",
+      "value": 25,
+      "unit": "glow",
+      "source": "PlantDataAsset PotatoMine (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "spark trap arm time",
+      "group": "defenders",
+      "value": "14-16",
+      "unit": "s, random",
+      "source": "PotatoMine.Awake 0x1804f0990: Random.Range(0x182a9cc84=14.0, 0x182a9cc88=16.0)"
+    },
+    {
+      "name": "spark trap damage",
+      "group": "defenders",
+      "value": 1800,
+      "unit": "hp",
+      "source": "PlantDataAsset PotatoMine (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "rime prism cost",
+      "group": "defenders",
+      "value": 75,
+      "unit": "glow",
+      "source": "PlantDataAsset IceShroom (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "rime prism recharge",
+      "group": "defenders",
+      "value": 50,
+      "unit": "s",
+      "source": "PlantDataAsset IceShroom (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "rime prism freeze",
+      "group": "defenders",
+      "value": 4,
+      "unit": "s, whole board",
+      "source": "IceShroom.Explode 0x180542610: board freeze sub_180488c50 with 0x182a9cc68=4.0"
+    },
+    {
+      "name": "rime prism freeze damage",
+      "group": "defenders",
+      "value": 20,
+      "unit": "hp per frozen enemy",
+      "source": "orig `sub_180488c50` 0x180488c50 (constant 0x14)"
+    },
+    {
+      "name": "rime prism boss chill",
+      "group": "defenders",
+      "value": 15,
+      "unit": "s slow instead of freeze (bosses, inferred mapping)",
+      "source": "orig `sub_180488c50` 0x180488c50: special types use 0x182a9cb80=15.0"
+    },
+    {
+      "name": "slow factor",
+      "group": "defenders",
+      "value": 0.5,
+      "unit": "x speed and bite rate",
+      "source": "Zombie.SetCold 0x180710360 (0x182a9cb3c=0.5)"
+    },
+    {
+      "name": "slow duration",
+      "group": "defenders",
+      "value": 10,
+      "unit": "s",
+      "source": "Zombie.ApplyDamage 0x180702fb0 ice case 0x180703173: vtable 0x518 = Zombie.SetCold (slot 62) with 0x182a9cb7c=10.0"
+    },
+    {
+      "name": "freeze meter per ice bolt",
+      "group": "defenders",
+      "value": 10,
+      "unit": "points",
+      "source": "Bullet_snowPea.HitZombie 0x18042bcc0 -> Zombie.AddfreezeLevel(10) 0x180702a80"
+    },
+    {
+      "name": "freeze meter first threshold",
+      "group": "defenders",
+      "value": 100,
+      "unit": "points",
+      "source": "Zombie..ctor 0x180714c50 (field +0xd8 = 0x64)"
+    },
+    {
+      "name": "freeze meter threshold step",
+      "group": "defenders",
+      "value": 100,
+      "unit": "points per freeze, while under 1000",
+      "source": "Zombie.AddfreezeLevel 0x180702a80 (cmp 0x3e8, add 0x64)"
+    },
+    {
+      "name": "freeze meter freeze",
+      "group": "defenders",
+      "value": 4,
+      "unit": "s",
+      "source": "Zombie.AddfreezeLevel 0x180702a80 -> SetFreeze (vtable 0x4e8, slot 59) with 0x182a9cc68=4.0"
+    },
+    {
+      "name": "flare bloom cost",
+      "group": "defenders",
+      "value": 150,
+      "unit": "glow",
+      "source": "PlantDataAsset CherryBomb (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "flare bloom recharge",
+      "group": "defenders",
+      "value": 50,
+      "unit": "s",
+      "source": "PlantDataAsset CherryBomb (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "flare bloom damage",
+      "group": "defenders",
+      "value": 1800,
+      "unit": "hp in 3x3",
+      "source": "PlantDataAsset CherryBomb (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "gulpvine cost",
+      "group": "defenders",
+      "value": 150,
+      "unit": "glow",
+      "source": "PlantDataAsset Chomper (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "gulpvine recharge",
+      "group": "defenders",
+      "value": 7.5,
+      "unit": "s",
+      "source": "PlantDataAsset Chomper (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "gulpvine swallow range",
+      "group": "defenders",
+      "value": 1.48,
+      "unit": "tiles",
+      "source": "Chomper..ctor 0x180523420 ChompRange (field 0x278) = 2.0 units, used by Chomper.ChomperSearchZombie 0x180524830; 2.0 / 1.35 tiles"
+    },
+    {
+      "name": "gulpvine chew time",
+      "group": "defenders",
+      "value": 42,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "slamstone cost",
+      "group": "defenders",
+      "value": 50,
+      "unit": "glow",
+      "source": "PlantDataAsset Squash (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "slamstone recharge",
+      "group": "defenders",
+      "value": 30,
+      "unit": "s",
+      "source": "PlantDataAsset Squash (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "slamstone damage",
+      "group": "defenders",
+      "value": 1800,
+      "unit": "hp",
+      "source": "PlantDataAsset Squash (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "slamstone trigger range",
+      "group": "defenders",
+      "value": 1.11,
+      "unit": "tiles",
+      "source": "Squash.get_Range 0x18057e7c0 returns a 3.0 x 3.0 unit box (0x182a9cb6c); half = 1.5 units / 1.35"
+    },
+    {
+      "name": "cinderpod cost",
+      "group": "defenders",
+      "value": 125,
+      "unit": "glow",
+      "source": "PlantDataAsset Jalapeno (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "cinderpod recharge",
+      "group": "defenders",
+      "value": 50,
+      "unit": "s",
+      "source": "PlantDataAsset Jalapeno (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "cinderpod damage",
+      "group": "defenders",
+      "value": 1800,
+      "unit": "hp, whole lane",
+      "source": "PlantDataAsset Jalapeno (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "mistcap cost",
+      "group": "defenders",
+      "value": 75,
+      "unit": "glow",
+      "source": "PlantDataAsset FumeShroom (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "mistcap damage",
+      "group": "defenders",
+      "value": 20,
+      "unit": "per cloud",
+      "source": "PlantDataAsset FumeShroom (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "mistcap interval",
+      "group": "defenders",
+      "value": 1.5,
+      "unit": "s",
+      "source": "PlantDataAsset FumeShroom (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "mistcap mist range",
+      "group": "defenders",
+      "value": 5.19,
+      "unit": "tiles",
+      "source": "FumeShroom..ctor 0x1805d6120 field 0x280 = 7.0 units, used by FumeShroom.SearchZombie 0x1805d82d0; 7.0 / 1.35 tiles (Mistcap and Frostcap)"
+    },
+    {
+      "name": "pebblepult cost",
+      "group": "defenders",
+      "value": 100,
+      "unit": "glow",
+      "source": "PlantDataAsset Cabbagepult (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "pebblepult damage",
+      "group": "defenders",
+      "value": 40,
+      "unit": "per stone",
+      "source": "PlantDataAsset Cabbagepult (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "pebblepult interval",
+      "group": "defenders",
+      "value": 3,
+      "unit": "s",
+      "source": "PlantDataAsset Cabbagepult (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "pebblepult splash",
+      "group": "defenders",
+      "value": "none: only the enemy hit takes damage",
+      "unit": "rule",
+      "source": "Bullet_cabbage.HitZombie 0x180b01650"
+    },
+    {
+      "name": "lobbed shell hit reach",
+      "group": "defenders",
+      "value": 0.45,
+      "unit": "tiles around the landing point (own collision size)",
+      "estimated": true
+    },
+    {
+      "name": "defender base hp",
+      "group": "defenders",
+      "value": 300,
+      "unit": "hp",
+      "source": "PlantDataAsset (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "fusion recipes",
+      "group": "fusion",
+      "value": 23,
+      "unit": "recipes",
+      "source": "MixData.FirstMix 0x1804e31a0 (21 matching pairs) + 2 own design"
+    },
+    {
+      "name": "fusion order",
+      "group": "fusion",
+      "value": "either order",
+      "source": "MixData.AddRecipe 0x1804e3120 (unordered)"
+    },
+    {
+      "name": "fusion cost",
+      "group": "fusion",
+      "value": "dropped card's cost",
+      "estimated": true
+    },
+    {
+      "name": "twin spitter bolts",
+      "group": "fusion",
+      "value": 2,
+      "unit": "per volley",
+      "source": "MixData.FirstMix 0x1804e31a0 pair (0,0)->1030; PlantDataAsset"
+    },
+    {
+      "name": "fork spitter back bolts",
+      "group": "fusion",
+      "value": 2,
+      "unit": "per volley",
+      "estimated": true
+    },
+    {
+      "name": "gatling prism bolts",
+      "group": "fusion",
+      "value": 4,
+      "unit": "per volley",
+      "source": "MixData.FirstMix 0x1804e31a0 pair (0,1090)->1032; PlantDataAsset"
+    },
+    {
+      "name": "sunlance damage",
+      "group": "fusion",
+      "value": 30,
+      "unit": "per bolt",
+      "source": "PlantDataAsset 1000 (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "sunlance glow output",
+      "group": "fusion",
+      "value": 25,
+      "unit": "glow",
+      "source": "PeaSunFlower.ProduceSun 0x18051c620 -> CreateItem.SetCoin 0x18044d130 coin type 0 (= 25, CoinSun.SetCost 0x18044bf00)"
+    },
+    {
+      "name": "sunlance drop time offset",
+      "group": "fusion",
+      "value": 2,
+      "unit": "s (whole seconds, +/-)",
+      "source": "PeaSunFlower.PeaSunProduceUpdate 0x18051c500: interval + (int)Random.Range(-2, 3)"
+    },
+    {
+      "name": "volt spitter damage",
+      "group": "fusion",
+      "value": 30,
+      "unit": "per bolt",
+      "source": "PlantDataAsset 1007 (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "ember mortar damage",
+      "group": "fusion",
+      "value": 40,
+      "unit": "per shell",
+      "source": "PlantDataAsset 1001 (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "hoarfang damage",
+      "group": "fusion",
+      "value": 20,
+      "unit": "per bolt",
+      "source": "PlantDataAsset 1034 (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "glacier wall hp",
+      "group": "fusion",
+      "value": 4000,
+      "unit": "hp",
+      "source": "PlantDataAsset 1189 (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "cryo trap damage",
+      "group": "fusion",
+      "value": 1800,
+      "unit": "hp in 3x3",
+      "source": "PlantDataAsset 1401 (PlantDataManager.Init 0x180722b30)"
+    },
+    {
+      "name": "cryo trap arm time min",
+      "group": "fusion",
+      "value": 14,
+      "unit": "s",
+      "source": "orig `IceMine.Awake` 0x1804e0f40: Random.Range(0x182a9cc84=14.0, 16.0)"
+    },
+    {
+      "name": "cryo trap arm time max",
+      "group": "fusion",
+      "value": 16,
+      "unit": "s",
+      "source": "orig `IceMine.Awake` 0x1804e0f40: Random.Range(14.0, 0x182a9cc88=16.0)"
+    },
+    {
+      "name": "cryo trap freeze",
+      "group": "fusion",
+      "value": 4,
+      "unit": "s in 3x3",
+      "source": "<Freeze>d__9.MoveNext 0x1804f4550 -> Zombie.SetFreeze(4.0) 0x1807108d0"
+    },
+    {
+      "name": "cryo trap freeze reach in original",
+      "group": "fusion",
+      "value": 2.0,
+      "unit": "units",
+      "source": "<Freeze>d__9.MoveNext 0x1804f4550 (0x182a9cb68)"
+    },
+    {
+      "name": "twin glowbud interval",
+      "group": "fusion",
+      "value": 20,
+      "unit": "s",
+      "source": "PlantDataAsset 1033 TwinFlower; recipe is own design"
+    },
+    {
+      "name": "citadel hp",
+      "group": "fusion",
+      "value": 8000,
+      "unit": "hp",
+      "source": "own design (value borrowed from PlantDataAsset 1039)"
+    },
+    {
+      "name": "thornwall damage",
+      "group": "fusion",
+      "value": 20,
+      "unit": "dmg/s",
+      "estimated": true
+    },
+    {
+      "name": "fangspitter damage",
+      "group": "fusion",
+      "value": 80,
+      "unit": "per bolt every 3 s",
+      "source": "PlantDataAsset PeaChomper; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "fangspitter chew time",
+      "group": "fusion",
+      "value": 20,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "gulpstone hp",
+      "group": "fusion",
+      "value": 4000,
+      "unit": "hp",
+      "source": "PlantDataAsset NutChomper; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "emberspitter damage",
+      "group": "fusion",
+      "value": 30,
+      "unit": "per bolt",
+      "source": "PlantDataAsset JalaPeashooter; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "magmawall hp",
+      "group": "fusion",
+      "value": 4000,
+      "unit": "hp",
+      "source": "PlantDataAsset FireNut; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "magmawall contact damage",
+      "group": "fusion",
+      "value": 40,
+      "unit": "dmg/s",
+      "estimated": true
+    },
+    {
+      "name": "mistspitter damage",
+      "group": "fusion",
+      "value": "20 bolt + 20 mist",
+      "unit": "every 1.5 s",
+      "source": "PlantDataAsset PeaFume; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "mistspitter mist range",
+      "group": "fusion",
+      "value": 4,
+      "unit": "tiles",
+      "estimated": true
+    },
+    {
+      "name": "boulderpult damage",
+      "group": "fusion",
+      "value": 40,
+      "unit": "per stone every 1.5 s",
+      "source": "PlantDataAsset PeaCabbage; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "lavapult damage",
+      "group": "fusion",
+      "value": 60,
+      "unit": "per shell every 3 s",
+      "source": "PlantDataAsset FireCabbage; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "boulderpult splash",
+      "group": "fusion",
+      "value": "none: only the enemy hit takes damage",
+      "unit": "rule",
+      "source": "Bullet_peaCabbage.HitZombie 0x180422760"
+    },
+    {
+      "name": "boulderpult bounces",
+      "group": "fusion",
+      "value": 1,
+      "unit": "bounce after the first hit (flag +0x168)",
+      "source": "Bullet_peaCabbage.HitZombie 0x180422760"
+    },
+    {
+      "name": "boulderpult bounce forward speed",
+      "group": "fusion",
+      "value": 0.4,
+      "unit": "x forward speed (const 0x182a9cb38)",
+      "source": "Bullet_peaCabbage.HitZombie 0x180422760"
+    },
+    {
+      "name": "boulderpult bounce lift divisor",
+      "group": "fusion",
+      "value": 3,
+      "unit": "vertical speed / -3.0 (const 0x182a9cd58)",
+      "source": "Bullet_peaCabbage.HitZombie 0x180422760"
+    },
+    {
+      "name": "lavapult burst tiles",
+      "group": "fusion",
+      "value": "3 x 3 around the hit (lanes -1..+1, columns -1..+1, inside the board)",
+      "unit": "rule",
+      "source": "Bullet_cabbage_fire.HitZombie 0x180b02080"
+    },
+    {
+      "name": "lavapult burst damage divisor",
+      "group": "fusion",
+      "value": 3,
+      "unit": "small shell damage = damage / 3 (integer, x 0x55555556)",
+      "source": "Bullet_cabbage_fire.HitZombie 0x180b02080"
+    },
+    {
+      "name": "lavapult burst flight",
+      "group": "fusion",
+      "value": 0.8,
+      "unit": "s (const 0x182a9cc3c)",
+      "source": "Bullet_cabbage_fire.HitZombie 0x180b02080"
+    },
+    {
+      "name": "lavapult burst shell size",
+      "group": "fusion",
+      "value": 0.5,
+      "unit": "x shell size (const 0x182a9cb3c)",
+      "source": "Bullet_cabbage_fire.HitZombie 0x180b02080"
+    },
+    {
+      "name": "frostpult damage",
+      "group": "fusion",
+      "value": 40,
+      "unit": "per stone every 3 s, slows",
+      "source": "PlantDataAsset IceCabbage; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "slamwall hp",
+      "group": "fusion",
+      "value": 4000,
+      "unit": "hp",
+      "source": "PlantDataAsset SquashNut; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "slamwall damage",
+      "group": "fusion",
+      "value": 160,
+      "unit": "per slam",
+      "source": "PlantDataAsset SquashNut; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "slamwall interval",
+      "group": "fusion",
+      "value": 2,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "frostcap damage",
+      "group": "fusion",
+      "value": 40,
+      "unit": "per cloud every 1.5 s, slows",
+      "source": "PlantDataAsset Ice+Fume fusion; MixData.FirstMix 0x1804e31a0"
+    },
+    {
+      "name": "murkling hp",
+      "group": "enemies",
+      "value": 270,
+      "unit": "hp",
+      "source": "ZombieDataAsset NormalZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "murkling speed",
+      "group": "enemies",
+      "value": 0.25,
+      "unit": "tiles/s",
+      "estimated": true
+    },
+    {
+      "name": "bite damage",
+      "group": "enemies",
+      "value": 50,
+      "unit": "per bite",
+      "source": "ZombieDataAsset (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "bite interval",
+      "group": "enemies",
+      "value": 1,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "bite rule",
+      "group": "enemies",
+      "value": "the whole attack damage in one hit per bite; bites only while touching a defender",
+      "unit": "rule",
+      "source": "Zombie.AttackUpdate 0x180703900, Zombie.AttackEffect 0x180703480"
+    },
+    {
+      "name": "enemy walk rule",
+      "group": "enemies",
+      "value": "walk clip root motion, played at speed = product of the speed multipliers",
+      "unit": "rule",
+      "source": "NormalZombie.OnAnimatorMove 0x1806aa790, Zombie.OnAnimatorMove 0x18070dd60, Zombie.UpdateSpeed 0x180713e50"
+    },
+    {
+      "name": "brute smash trigger",
+      "group": "bosses",
+      "value": "attack flag set while a defender in its own lane is touched; cleared every tick",
+      "unit": "rule",
+      "source": "Gargantuar.OnFixedUpdate 0x18068f600"
+    },
+    {
+      "name": "base enemy hp",
+      "group": "enemies",
+      "value": 270,
+      "unit": "hp",
+      "source": "Zombie..ctor 0x180714c50 (theHealth = theMaxHealth = 270)"
+    },
+    {
+      "name": "base enemy attack damage",
+      "group": "enemies",
+      "value": 50,
+      "unit": "per bite",
+      "source": "Zombie..ctor 0x180714c50 (theAttackDamage = 50); dealt per bite by Zombie.AttackPlant 0x1807035d0"
+    },
+    {
+      "name": "enemy speed rule",
+      "group": "enemies",
+      "value": "base x freeze x cold x butter x kelp x garlic x unique x hole x paint; 0 when frozen",
+      "unit": "formula",
+      "source": "Zombie.UpdateSpeed 0x180713e50, Zombie.MoveUpdate 0x18070d780"
+    },
+    {
+      "name": "armour rating multiplier",
+      "group": "enemies",
+      "value": "100 / (100 + max(0, (1 - penetration) x armour)); armour 0 by default, so 1",
+      "unit": "formula",
+      "source": "Zombie.get_DamageMultiplier 0x1807153b0 (1.0 @0x182a9cb48, 100 @0x182a9cb94)"
+    },
+    {
+      "name": "wave health per enemy",
+      "group": "waves",
+      "value": "hp + first armour + 0.2 x second armour (shield)",
+      "unit": "formula",
+      "source": "BoardSpawner.SummonZombies 0x18048de00 (0.2 @0x182a9cb2c); field 0xc8 identified by Zombie.get_CurrentAllHealth 0x180715380"
+    },
+    {
+      "name": "shellback armor",
+      "group": "enemies",
+      "value": 370,
+      "unit": "hp",
+      "source": "ZombieDataAsset ConeZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "ironhusk armor",
+      "group": "enemies",
+      "value": 1100,
+      "unit": "hp",
+      "source": "ZombieDataAsset BucketZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "skitter hp",
+      "group": "enemies",
+      "value": 720,
+      "unit": "hp",
+      "source": "ZombieDataAsset PolevaulterZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "skitter speed",
+      "group": "enemies",
+      "value": 0.55,
+      "unit": "tiles/s",
+      "estimated": true
+    },
+    {
+      "name": "enemy pick weights",
+      "group": "enemies",
+      "value": "4000/4000/2000/3000/1500/1000/1000/3500/2000/1000",
+      "unit": "Murkling/Shellback/Skitter/Ironhusk/Brute/Flagbearer/Pagehusk/Doorguard/Charger/Imp",
+      "source": "ZombieDataAsset (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "enemy wave costs",
+      "group": "enemies",
+      "value": "50/75/100/125/300/75/75/100/175/50",
+      "unit": "Murkling/Shellback/Skitter/Ironhusk/Brute/Flagbearer/Pagehusk/Doorguard/Charger/Imp",
+      "source": "ZombieDataAsset (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "enemy first waves",
+      "group": "enemies",
+      "value": "1/2/2/4/10/1/2/4/7/10",
+      "unit": "Murkling/Shellback/Skitter/Ironhusk/Brute/Flagbearer/Pagehusk/Doorguard/Charger/Imp",
+      "source": "ZombieDataAsset (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "pagehusk shield",
+      "group": "enemies",
+      "value": 200,
+      "unit": "hp",
+      "source": "ZombieDataAsset NewspaperZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "pagehusk rage speed",
+      "group": "enemies",
+      "value": 0.55,
+      "unit": "tiles/s",
+      "estimated": true
+    },
+    {
+      "name": "doorguard shield",
+      "group": "enemies",
+      "value": 1100,
+      "unit": "hp",
+      "source": "ZombieDataAsset ScreenDoorZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "charger armor",
+      "group": "enemies",
+      "value": 1400,
+      "unit": "hp",
+      "source": "ZombieDataAsset FootballZombie (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "charger speed",
+      "group": "enemies",
+      "value": 0.5,
+      "unit": "tiles/s",
+      "estimated": true
+    },
+    {
+      "name": "imp speed",
+      "group": "enemies",
+      "value": 0.4,
+      "unit": "tiles/s",
+      "estimated": true
+    },
+    {
+      "name": "flagbearer speed",
+      "group": "enemies",
+      "value": 0.3,
+      "unit": "tiles/s",
+      "estimated": true
+    },
+    {
+      "name": "brute imp throw",
+      "group": "bosses",
+      "value": "once, when hp < 0.5 x max hp and x > 3.0 world units",
+      "unit": "rule",
+      "source": "Gargantuar.BodyTakeDamage 0x18068ec60: 0x182a9cb3c=0.5, 0x182a9cb6c=3.0"
+    },
+    {
+      "name": "brute imp landing distance",
+      "group": "bosses",
+      "value": 3,
+      "unit": "tiles ahead",
+      "estimated": true
+    },
+    {
+      "name": "thrown imp slow time",
+      "group": "bosses",
+      "value": 15,
+      "unit": "s (only when the brute is slowed)",
+      "source": "Gargantuar.AnimThrow 0x18068e860: Entity.HasBuff(0) -> Zombie.SetCold(15.0 @0x182a9cb80)"
+    },
+    {
+      "name": "brute hp",
+      "group": "bosses",
+      "value": 3000,
+      "unit": "hp",
+      "source": "ZombieDataAsset Gargantuar (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "brute smash",
+      "group": "bosses",
+      "value": 1800,
+      "unit": "dmg",
+      "source": "ZombieDataAsset Gargantuar (ZombieDataManager.LoadData 0x18072e4a0)"
+    },
+    {
+      "name": "brute smash interval",
+      "group": "bosses",
+      "value": 2.5,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "colossus hp",
+      "group": "bosses",
+      "value": 24000,
+      "unit": "hp",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "colossus speed",
+      "group": "bosses",
+      "value": 0.09,
+      "unit": "tiles/s",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "colossus lanes",
+      "group": "bosses",
+      "value": 3,
+      "unit": "lanes",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "colossus summon interval",
+      "group": "bosses",
+      "value": 14,
+      "unit": "s",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "pylon boss damage",
+      "group": "bosses",
+      "value": 5000,
+      "unit": "hp",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "pylon run speed",
+      "group": "board",
+      "value": 3.7,
+      "unit": "tiles/s",
+      "source": "orig `Mower..ctor` 0x1804a72e0 speed 5.0 units/s; `Mower.StartMove` 0x1804a70b0 velocity (speed, 0); 5.0 / 1.35 units per tile"
+    },
+    {
+      "name": "standard waves",
+      "group": "waves",
+      "value": 20,
+      "unit": "waves",
+      "source": "own choice per level (WaveManager.GetMaxWave 0x1808e54d0 sets it per level)"
+    },
+    {
+      "name": "flag wave every",
+      "group": "waves",
+      "value": 10,
+      "unit": "waves",
+      "source": "Board.NewZombieUpdate 0x18047a4a0 (wave % 10 == 0)"
+    },
+    {
+      "name": "early wave threshold min",
+      "group": "waves",
+      "value": 0.4,
+      "unit": "x wave health",
+      "source": "BoardSpawner.SummonZombies 0x18048de00 (0x182a9cb38)"
+    },
+    {
+      "name": "early wave threshold max",
+      "group": "waves",
+      "value": 0.65,
+      "unit": "x wave health",
+      "source": "BoardSpawner.SummonZombies 0x18048de00 (0x182a9ce7c)"
+    },
+    {
+      "name": "pre-flag threshold",
+      "group": "waves",
+      "value": 0,
+      "unit": "x wave health (full clear)",
+      "source": "BoardSpawner.SummonZombies 0x18048de00"
+    },
+    {
+      "name": "first wave",
+      "group": "waves",
+      "value": 15,
+      "unit": "s",
+      "source": "BoardConfig..ctor 0x18098bf10 (firstWaveArrivedTimer, config+0x3c)"
+    },
+    {
+      "name": "wave interval",
+      "group": "waves",
+      "value": 30,
+      "unit": "s",
+      "source": "BoardConfig..ctor 0x18098bf10 (waveInterval, config+0x38)"
+    },
+    {
+      "name": "early wave hold",
+      "group": "waves",
+      "value": 4.2,
+      "unit": "s since wave arrived",
+      "source": "BoardConfig..ctor 0x18098bf10 (holdTimer, config+0x48); used in Board.NewZombieUpdate 0x18047a4a0"
+    },
+    {
+      "name": "early wave countdown cap",
+      "group": "waves",
+      "value": 1.8,
+      "unit": "s",
+      "source": "BoardConfig..ctor 0x18098bf10 (holdTimer2, config+0x4c); used in Board.NewZombieUpdate 0x18047a4a0"
+    },
+    {
+      "name": "wave budget",
+      "group": "waves",
+      "value": "50 x (1 + floor(0.8 x wave))",
+      "unit": "cost points",
+      "estimated": true
+    },
+    {
+      "name": "flag wave multiplier",
+      "group": "waves",
+      "value": 2.5,
+      "unit": "x budget",
+      "estimated": true
+    },
+    {
+      "name": "boss rush rounds",
+      "group": "modes",
+      "value": 4,
+      "unit": "rounds",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "endless growth",
+      "group": "modes",
+      "value": 1.15,
+      "unit": "x per wave after 20",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "camera fov",
+      "group": "camera",
+      "value": 60,
+      "unit": "deg",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "speed gear 1",
+      "group": "speed",
+      "value": 0.1,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 2",
+      "group": "speed",
+      "value": 0.2,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 3",
+      "group": "speed",
+      "value": 0.5,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 4",
+      "group": "speed",
+      "value": 0.75,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 5",
+      "group": "speed",
+      "value": 1,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 6",
+      "group": "speed",
+      "value": 1.5,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 7",
+      "group": "speed",
+      "value": 2,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "speed gear 8",
+      "group": "speed",
+      "value": 3,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr..cctor` 0x1807397c0"
+    },
+    {
+      "name": "default speed gear",
+      "group": "speed",
+      "value": 1.0,
+      "unit": "x game speed",
+      "source": "orig `GameSpeedMgr.GetGearIndex` 0x1807391b0"
+    },
+    {
+      "name": "slow-motion speed",
+      "group": "speed",
+      "value": 0.2,
+      "unit": "x game speed",
+      "source": "orig `InGameBtn.SpeedTrigger` 0x1807d3f90"
+    },
+    {
+      "name": "max simulation slice",
+      "group": "speed",
+      "value": 0.1,
+      "unit": "s",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "pitch range A low",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range A high",
+      "group": "sound",
+      "value": 1.7,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range B low",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range B high",
+      "group": "sound",
+      "value": 1.8,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range C low",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range C high",
+      "group": "sound",
+      "value": 1.5,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range D low",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range D high",
+      "group": "sound",
+      "value": 1.4,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range E low",
+      "group": "sound",
+      "value": 0.9,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range E high",
+      "group": "sound",
+      "value": 1.1,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range F low",
+      "group": "sound",
+      "value": 0.8,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range F high",
+      "group": "sound",
+      "value": 1.2,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range G low",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch range G high",
+      "group": "sound",
+      "value": 1.3,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "pitch default",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "x pitch",
+      "source": "orig `SoundManager.GetSoundPitch` 0x18076fc70"
+    },
+    {
+      "name": "music start volume",
+      "group": "sound",
+      "value": 1.0,
+      "unit": "gain",
+      "source": "orig `GameAPP.PlayMusic` 0x18071f6e0"
+    },
+    {
+      "name": "drum layer start volume",
+      "group": "sound",
+      "value": 0.0,
+      "unit": "gain",
+      "source": "orig `GameAPP.PlayMusic` 0x18071f6e0"
+    },
+    {
+      "name": "surge fade-in triggers",
+      "group": "sound",
+      "value": "big wave, boss, Murk close",
+      "unit": "rule",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "kill combo window",
+      "group": "extras",
+      "value": 1.5,
+      "unit": "s between kills",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "kill combo bonus",
+      "group": "extras",
+      "value": 5,
+      "unit": "glow per kill from the 3rd",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "auto-collect delay",
+      "group": "extras",
+      "value": 0,
+      "unit": "s after a mote lands",
+      "source": "orig `CoinSun.PositionUpdate` 0x18044bd10 starts `MoveToPosition` 0x18044b8c0 as soon as the mote lands"
+    },
+    {
+      "name": "help guide pages",
+      "group": "extras",
+      "value": 5,
+      "unit": "pages",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "fireflies over the lawn",
+      "group": "extras",
+      "value": 42,
+      "unit": "fireflies (visual only)",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "info panel padding",
+      "group": "info panel",
+      "value": 30,
+      "unit": "px added to the text height",
+      "source": "orig `AlmanacPlantWindow.UpdateText` 0x18078cdf0"
+    },
+    {
+      "name": "info panel section order",
+      "group": "info panel",
+      "value": "stats, description, cost, partners",
+      "unit": "order",
+      "source": "orig `AlmanacPlantWindow.UpdateText` 0x18078cdf0"
+    },
+    {
+      "name": "info panel stats tint",
+      "group": "info panel",
+      "value": "#0E276C",
+      "unit": "colour",
+      "source": "orig `AlmanacPlantWindow.UpdateText` 0x18078cdf0"
+    },
+    {
+      "name": "info panel partner cap",
+      "group": "info panel",
+      "value": 0,
+      "unit": "0 = no cap, every partner is listed",
+      "source": "orig `SynergyManager.GetPlantSynergies` 0x1808ba680"
+    },
+    {
+      "name": "battle card hover tip",
+      "group": "info panel",
+      "value": 0,
+      "unit": "0 = original shows none",
+      "source": "orig `CardUI.OnMouseEnter` 0x18043e8b0"
+    },
+    {
+      "name": "starting speed gear",
+      "group": "pace and scores",
+      "value": 1.5,
+      "unit": "x game speed",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "saved speed restored as nearest gear",
+      "group": "pace and scores",
+      "value": "yes",
+      "unit": "rule",
+      "source": "orig `GameSpeedMgr.Start` 0x180739320"
+    },
+    {
+      "name": "call next wave early key",
+      "group": "pace and scores",
+      "value": "Space",
+      "unit": "key",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "call next wave allowed",
+      "group": "waves",
+      "value": "after the current wave is worn down and 4.2 s old, while wave < last wave and the countdown is above 0",
+      "unit": "rule",
+      "source": "orig `Board.get_CanStartNextWave` 0x180487690 and `Board.NewZombieUpdate` 0x18047a4a0"
+    },
+    {
+      "name": "call next wave effect",
+      "group": "waves",
+      "value": "countdown set to -1, next wave spawns at once",
+      "unit": "rule",
+      "source": "orig `Board.StartNextWave` 0x180484a70 / `Board.RequestNextWave` 0x18047c0b0"
+    },
+    {
+      "name": "auto next wave share",
+      "group": "waves",
+      "value": 0.5,
+      "unit": "wave / last wave",
+      "source": "orig `Board.get_AutoNextWaveForced` 0x180487640 (constant 0x182a9cb3c)"
+    },
+    {
+      "name": "high score table size",
+      "group": "pace and scores",
+      "value": 10,
+      "unit": "runs",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "points per wave reached",
+      "group": "pace and scores",
+      "value": 100,
+      "unit": "points",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "points per boss rush round",
+      "group": "pace and scores",
+      "value": 500,
+      "unit": "points",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "points per murk defeated",
+      "group": "pace and scores",
+      "value": 10,
+      "unit": "points",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "points per fusion",
+      "group": "pace and scores",
+      "value": 25,
+      "unit": "points",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "points for a win",
+      "group": "pace and scores",
+      "value": 2000,
+      "unit": "points",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "falling petals in play",
+      "group": "atmosphere",
+      "value": 24,
+      "unit": "petals",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "falling petals on a win",
+      "group": "atmosphere",
+      "value": 80,
+      "unit": "petals",
+      "source": "own design (MECHANICS.md)"
+    },
+    {
+      "name": "camera shake length",
+      "group": "effects",
+      "value": 0.15,
+      "unit": "s",
+      "source": "orig `ScreenShake.TriggerShake` 0x18065efb0; callers pass 0x182a9cd10=0.15"
+    },
+    {
+      "name": "camera shake strength",
+      "group": "effects",
+      "value": 0.1,
+      "unit": "world units, random point in sphere, no fade",
+      "source": "orig `ScreenShake..cctor` 0x18065f340 / `ScreenShake.Update` 0x18065f0c0"
+    },
+    {
+      "name": "camera shake radius in build",
+      "group": "effects",
+      "value": 7.4,
+      "unit": "uu",
+      "source": "0.1 world units / 1.35 units per tile x 100 uu (`Lawnf.GetBoxXFromColumn` 0x180884480)"
+    },
+    {
+      "name": "hit flash length",
+      "group": "effects",
+      "value": 0.2,
+      "unit": "s",
+      "source": "orig `FlashEffect.Main` 0x1803f1120"
+    },
+    {
+      "name": "hit flash brightness",
+      "group": "effects",
+      "value": "1 + 15 x time left (4x down to 1x)",
+      "unit": "formula",
+      "source": "orig `FlashEffect.OnFixedUpdate` 0x1803f1130 (0x182a9cb80=15, 0x182a9cb48=1)"
+    },
+    {
+      "name": "hit flash peak",
+      "group": "effects",
+      "value": 4,
+      "unit": "x brightness",
+      "source": "orig `FlashEffect.OnFixedUpdate` 0x1803f1130"
+    },
+    {
+      "name": "explosion sound volume",
+      "group": "effects",
+      "value": 0.5,
+      "unit": "of full",
+      "source": "orig `Board.CreateExplode` 0x180487850"
+    },
+    {
+      "name": "blast reach",
+      "group": "effects",
+      "value": 2.0,
+      "unit": "world units",
+      "source": "orig `BombCherry.Explode` 0x180449320 (0x182a9cb68=2.0)"
+    },
+    {
+      "name": "upgraded blast damage",
+      "group": "effects",
+      "value": 1800,
+      "unit": "hp",
+      "source": "orig `BombCherry.Explode` 0x180449320 (0x708)"
+    },
+    {
+      "name": "frame cap",
+      "group": "graphics",
+      "value": 200,
+      "unit": "frames/s, every level",
+      "source": "orig `GameAPP.Awake` 0x1807194b0 Application.set_targetFrameRate(0xc8)"
+    },
+    {
+      "name": "longest frame",
+      "group": "graphics",
+      "value": 0.1,
+      "unit": "s",
+      "source": "orig `GameAPP.Awake` 0x1807194b0 Time.set_maximumDeltaTime(0.1 @0x182a9cb24)"
+    },
+    {
+      "name": "graphics levels",
+      "group": "graphics",
+      "value": 3,
+      "unit": "Ultra / Medium / Low (own design)",
+      "estimated": true
+    },
+    {
+      "name": "Low level video memory limit",
+      "group": "graphics",
+      "value": 1536,
+      "unit": "MB, or built-in graphics (own design)",
+      "estimated": true
+    },
+    {
+      "name": "Medium level video memory limit",
+      "group": "graphics",
+      "value": 6144,
+      "unit": "MB (own design)",
+      "estimated": true
+    },
+    {
+      "name": "Medium render scale",
+      "group": "graphics",
+      "value": 75,
+      "unit": "% (own design)",
+      "estimated": true
+    },
+    {
+      "name": "Low render scale",
+      "group": "graphics",
+      "value": 60,
+      "unit": "% (own design)",
+      "estimated": true
+    }
+  ]
+}

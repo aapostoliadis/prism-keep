@@ -1,0 +1,110 @@
+This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
+
+> Note: this build does **not** ship any files from the original game. Its rules and numbers (costs, HP, damage, recharge times, the 7.5 s sky drop worth 25 glow, the early-wave rule and its shield-weighted wave health, the ward pylon's 3.7 tiles/s run, the starting 500 glow, bolt speed and how glow motes hop and fly to the counter, the reach of the Gulpvine, Slamstone and Mistcap, the fusion pairs) were read from the person's own copy of the original and are listed with their function addresses in MECHANICS.md. Every name, shape, colour, word of text and line of code in Prism Keep was made fresh for this project; no decompiled code is included.
+
+# Prism Keep
+
+Grow light, plant crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
+
+## Where the install files are
+
+- **The install file:** `C:\Users\heatm\Downloads\downloads\app\Installer\Prism Keep Setup.exe` (about 440 MB). It is one file holding the whole game, so it's the only one you need. Double-click it to install the game (see "Installing it" below).
+- **The other install files** in that same `Installer` folder are `Install Prism Keep.bat`, which installs straight from the build folder without the setup file, and the two plain-text scripts the installer runs, `Install.ps1` and `Uninstall.ps1`. `Installer\Setup` holds the installer's own source code.
+- **The game itself, ready to play without installing:** `C:\Users\heatm\Downloads\downloads\app\Build\Windows\Game.exe`.
+- **After installing**, the game is in `%LOCALAPPDATA%\Programs\Prism Keep`, with shortcuts in the Start menu and on the desktop.
+
+To get there, open File Explorer, paste `C:\Users\heatm\Downloads\downloads\app\Installer` into the address bar and press Enter. The game's title screen also shows the install file's path, and pressing I there opens its folder with the file selected.
+
+## How to play
+
+- Click a card at the top (or press 1-9, 0 and -), then click a tile to plant that defender. Each card costs glow and needs time to recharge.
+- Drop a card onto a defender that is already planted to **fuse** them. Press Tab to see every recipe.
+- Glowbuds make glow. Glow also falls from the sky. Golden motes never fade: once they land they fly to your glow counter by themselves.
+- Each lane has one ward pylon. If the Murk gets close, it fires once and runs down the lane, clearing everything it reaches. If anything gets past the pylon, the run is lost.
+- Remove a defender with the Remove card (or Q). Right-click cancels. P pauses, R restarts, M returns to the menu.
+- Runs start at 1.5x speed. F speeds the game up one step (0.1x, 0.2x, 0.5x, 0.75x, 1x, 1.5x, 2x, 3x, then back to 0.1x), and Shift+F slows it down one step, so one Shift+F gives normal 1x speed. The game remembers your speed for next time (`Saved/GameSpeed.txt`). Space calls the next wave early, but only once the current wave is worn down and not on the last wave; the chip under the wave bar shows the Space key when you can. In the second half of a Standard run the next wave comes on its own as soon as the current one is worn down. T turns slow motion (0.2x) on and off. G turns auto glow off (and on again); with it off you click motes to collect them. N turns the music on or off, and V does the same for sound effects. The chips at the bottom right show which options are on.
+- Press H (or F1, or "How to play" on the title screen) for a guide with real pictures of the game: a run under way, glow and recharging cards, a fusion, a ward pylon firing, and the key strip. Left/Right turns the pages, and Esc or H closes it. The game waits while the guide is open.
+- Point at a card to see its recharge time and HP, what it does, its cost, and every defender it fuses with.
+- Kills less than 1.5 s apart make a combo. From the third kill on, each kill gives +5 glow.
+- Every finished run scores points: 100 per wave reached (500 per Boss Rush round), 10 per Murk defeated, 25 per fusion, and 2000 for a win. Press S (or "High scores" on the title screen) to see the ten best runs. The table is saved in `Build/Windows/Game/Saved/HighScores.csv`.
+
+## Graphics quality
+
+Press L (or "Graphics" on the title screen) to pick how good the game looks. Click a level, or press 1, 2 or 3:
+- **Ultra** (1) is the full look described under "Look" below. It is meant for graphics cards with 8 GB or more of video memory.
+- **Medium** (2) is for cards with about 4 GB. It draws at 75 % resolution and scales the picture up. It turns ray tracing off and uses Lumen's lighter software mode with fewer shadow samples, plus cheaper reflections, fog, depth of field, bloom and texture filtering. It also caps the menu's soft point lights at 6 and refreshes the card portraits one at a time.
+- **Low** (3) is for cards with under 1 GB of video memory, or graphics built into the processor. It draws at 60 % resolution and uses lighter anti-aliasing. Bounce light, reflections, fog, ambient occlusion, contact shadows and grass shadows are off. Shadows are plain two-cascade shadows. There are at most 3 point lights, and the card portraits refresh 10 times a second.
+
+The game remembers the choice in `Game\Saved\Graphics.txt`. On the very first start it looks at the graphics card and picks a level by itself: Low for built-in graphics or under 1.5 GB, Medium under 6 GB, otherwise Ultra. The picker names this PC's card and its memory, and marks the suggested level. Game rules, speed and scores are the same at every level. Every level caps the game at 200 frames a second. One frame never moves the game on by more than 0.1 s, so on a weak PC the game slows down instead of skipping ahead. These two limits come from the original.
+
+## Credits and purchases
+
+Prism Keep has no credit balance, shop or purchases. Glow is the only thing you spend, and it is earned during a run. If you mean the credits for the tool that made this game, you upgrade those in your own account's plan or billing settings, not in the game.
+
+## Sound and music
+
+Every sound is made by a small synthesiser in the game's own code (`Source/Game/PrismAudio.cpp`), and no audio files are used. Sounds have a little random pitch so repeats don't sound the same.
+
+There are two original music loops:
+- "Dawn over the Keep", a slow bell and pad theme for the menu.
+- "Murk Tide", a driving E-minor battle theme. Extra drums and a lead come in during big waves, boss fights, or when the Murk gets close.
+
+The music fades between tracks, goes quiet while the game is paused or the recipe book is open, and stops for the win and loss stingers.
+
+## Modes
+
+- **Standard Run**: 20 waves. Waves 10 and 20 are big ones, and the last wave brings the Murk Colossus.
+- **Boss Rush**: four rounds of giants. You start with lots of glow.
+- **Endless Murk**: waves keep getting bigger. The game remembers your best wave while it stays open.
+
+## Running it
+
+The game folder on this PC is:
+
+`C:\Users\heatm\Downloads\downloads\app\Build\Windows`
+
+Double-click `Game.exe` in that folder to play. To find it, open File Explorer, paste the path above into the address bar and press Enter. The title screen also shows the folder's path at the bottom, and pressing O there opens the folder (I opens the install file's folder). Your saved speed, graphics level and high scores are in `Game\Saved` inside that folder. If you move the folder, the title screen shows its new place.
+
+## Installing it
+
+The install file is `Prism Keep Setup.exe` in `C:\Users\heatm\Downloads\downloads\app\Installer`. It is one file that holds the whole game, so it is the only file needed to install it on this PC. Double-click it. It:
+- unpacks and copies the game to `%LOCALAPPDATA%\Programs\Prism Keep` (about 1 GB, no administrator rights needed);
+- adds a "Prism Keep" shortcut to the Start menu and the desktop;
+- lists the game under Settings > Apps > Installed apps.
+
+Your high scores and saved speed come along on the first install, and running the installer again updates the game without losing them. To remove it, use Settings > Apps > Installed apps, or `Uninstall Prism Keep.bat` in the install folder. The build folder you installed from is left as it is. `Install Prism Keep.bat` next to it does the same job straight from the build folder without the setup file. The steps are plain text (`Install.ps1`, `Uninstall.ps1`), so you can read what they do. Windows may show a "Windows protected your PC" notice the first time, because the setup file is not signed. Click "More info", then "Run anyway".
+
+Test switches:
+- `Game.exe --screenshot shots/now.png` waits about 120 frames, saves a picture of the window, then closes.
+- `Game.exe --self-test result.json` plays a short scripted game. It starts a run from the menu, moves the cursor, plants, fuses, fights and collects. It also checks that a Lavapult shell bursts over the 3 × 3 tiles and a Boulderpult shell bounces on to the next enemy. It writes a pass/fail report, then closes.
+- `Game.exe --screenshot shots/help.png --help-page 3` opens the how-to-play guide on that page (1-5) first, so the picture shows it.
+- `Game.exe --help-shots Saved/HelpShotsRaw` sets up four moments of a run (a busy board, planting with cards recharging, a fusion, a pylon firing), saves each as a full 1280 × 720 picture `raw1.png`-`raw4.png`, then closes.
+- `Game.exe --screenshot shots/tip.png --card-tip 2` starts a run with that card's tip (1-11) open, so the picture shows it.
+- `Game.exe --screenshot shots/scores.png --high-scores` opens the high-score table on the title screen first, so the picture shows it.
+- `Game.exe --graphics low` (or `medium`, `ultra`) runs at that graphics level for this start only, without changing the saved choice. Test runs (`--screenshot`, `--self-test`) never read or change the saved choice; they use the level suggested for the card.
+- `Game.exe --screenshot shots/gfx.png --graphics-menu` opens the graphics picker on the title screen first, so the picture shows it.
+
+## Building from source
+
+Unreal Engine 5.5. Open `Game.uproject` or build with UnrealBuildTool (`Build.bat GameEditor Win64 Development -Project=...`). Package with BuildCookRun (with `-cook`) into `Build/`. The whole level is built in code (`Source/Game/PrismDirector.cpp`, `PrismArt.cpp`). The only art assets are the three surface materials in `Content/Prism/`. `Tools/make_materials.py` regenerates them through the editor's Python commandlet. The program icon (a faceted prism gem on a night-blue tile with a gold rim) is `Resources/PrismKeep.ico`, drawn by `Tools/make_icon.py`, and `Source/Game.Target.cs` builds it into `Game.exe` instead of the engine's default icon. The Start menu and desktop shortcuts take their icon from `Game.exe`, so they show the gem too. The how-to-play pictures in `Content/HelpShots/` are frames of the game itself: `python Tools/make_help_shots.py --capture` runs the packaged game with `--help-shots` and crops the frames to each guide page (without `--capture` it reuses the frames already in `Saved/HelpShotsRaw`). Package again afterwards so the pictures go into `Build/`. After packaging, `python Tools/make_setup.py` makes `Installer/Prism Keep Setup.exe`. It compiles `Installer/Setup/Setup.cs` with the C# compiler that comes with Windows, then appends the packaged game and the install scripts as a zip archive.
+
+## Look
+
+This section describes the Ultra level; Medium and Low turn parts of it down (see "Graphics quality"). The game uses Lumen lighting with hardware ray tracing, virtual shadow maps and TSR. The scene has a physical sky, a sun and a rim light, a real-time sky light, and volumetric height fog. A filmic grade adds bloom, light vignetting, chromatic fringe and grain. Units use subsurface, clear-coat or glowing materials with surface noise and a Fresnel rim. The lawn is thousands of instanced grass tufts. Rounded meshes are tessellated finely (64 segments), and a soft tilt-shift depth of field keeps the board sharp while the far edges fall away. Shadows use more ray samples, Lumen gathers more finely, and bloom, tonemapping and texture filtering run at their highest settings. Each card in the top bar shows a live 3D portrait of its defender. Fireflies drift and blink over the lawn, crystal petals tumble down with soft shadows (a gold shower when you win), and soft sunbeams slowly sway across the menu and the board.
+
+The interface is drawn from smooth, anti-aliased shapes: rounded glass panels with soft shadows, gloss and gradient rims, sharp vector-font text with shadows and glows, a faceted prism emblem on the title screen, and glowing menu buttons. The cards have cost coins, hotkey badges, cooldown curtains and a pulsing outline when selected. There is a ribbon banner for events, a wave bar with the Murk's head and waving flags, keycap hints along the bottom, tooltip hints on tiles, and stat chips on the end screen. Feedback during play includes:
+- floating "+25" and "Combo x4" numbers
+- a red glow at the screen edges when the Murk nears the Keep
+- camera shake on blasts, smashes, pylons and bosses
+- violet wisps rising from defeated enemies
+- a burst of sparks and a ring when defenders fuse
+- a glittering wake behind a running pylon
+- real flashes of light that light up the lawn and units around blasts, fusions, collected glow and defeated Murk, and a running pylon that lights its lane as it goes
+- pillars of light when defenders fuse, a pylon fires or a boss falls
+- a soft full-screen flash of colour on big blasts, fusions, boss kills, big waves, wins and losses
+
+The panels are framed in gilded filigree, with corner brackets, gems that twinkle in turn and a crest at the top. A light sheen crosses each glass panel every few seconds, and two sparks circle the selected card. On the title screen, gold dust rises behind the name, three gems orbit the emblem, a glint runs across the title, and the menu sits on a gilded backing.
+
+A DX12 GPU that supports Shader Model 6 is needed.
+
+All the rules and numbers are listed in `MECHANICS.md` and `mechanics.json`.

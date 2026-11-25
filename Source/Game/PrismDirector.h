@@ -1,0 +1,620 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "PrismData.h"
+#include "PrismPiece.h"
+#include "PrismAudio.h"
+#include "PrismDirector.generated.h"
+
+class ACameraActor;
+class UAudioComponent;
+class APlayerController;
+class UTextureRenderTarget2D;
+class USceneCaptureComponent2D;
+class APostProcessVolume;
+
+enum class EPhase : uint8 { Title, Playing, Won, Lost };
+enum class EMode : uint8 { Standard, BossRush, Endless, Puzzle };
+
+struct FDefender
+{
+	EUnit Type = EUnit::None;
+	float HP = 0.f;
+	float FireTimer = 0.f;
+	int32 BurstLeft = 0;
+	float BurstTimer = 0.f;
+	float GlowTimer = 0.f;
+	float ArmTimer = 0.f;
+	bool bArmed = false;
+	float Age = 0.f;
+	float ChewLeft = 0.f;      // swallowers: busy chewing
+	float SlamTimer = 0.f;
+	APrismPiece* Piece = nullptr;
+};
+
+struct FEnemy
+{
+	EEnemy Type = EEnemy::Murkling;
+	int32 Row = 0;
+	float X = 0.f;
+	float HP = 0.f;
+	float Armor = 0.f;
+	float SlowLeft = 0.f;
+	float FreezeLeft = 0.f;
+	float FreezeMeter = 0.f;    // filled by ice bolts (Zombie.AddfreezeLevel)
+	float FreezeNeed = 100.f;   // meter needed for the next freeze; grows by 100 each time
+	float SmashTimer = 0.f;
+	float BiteTimer = 0.f;      // time to the next whole bite
+	float SummonTimer = 0.f;
+	float HealTimer = 0.f;      // chanter: time to the next heal-aura pulse
+	float DrainTimer = 0.f;     // siphon: time to the next glow-leech pulse
+	float SurgeTimer = 0.f;     // surge: time to the onset of the next self-frenzy
+	float SurgeLeft = 0.f;      // surge: remaining duration of the current frenzy (>0 = frenzied right now)
+	float Phase = 0.f;
+	float StartX = 0.f;
+	bool bBiting = false;
+	bool bDead = false;
+	int32 ShellPart = -1;       // group holding the armour
+	float Shield = 0.f;
+	int32 ShieldPart = -1;      // group holding the shield
+	bool bRage = false;
+	bool bThrew = false;
+	uint32 SweptRows = 0;       // bit per lane: already hit by that lane's pylon sweep
+	// movement archetypes
+	bool bUnder = false;        // burrower: still tunnelling below the board (untargetable, passes defenders)
+	bool bVaulting = false;     // vaulter: mid-hop over a defender
+	bool bVaulted = false;      // vaulter: has already spent its one vault
+	bool bGrounded = false;     // drifter: tethered down by a net - no longer flies, engages ground defenders
+	float VaultT = 0.f;         // vault hop progress 0..1
+	float VaultFromX = 0.f;     // tile x the hop began at
+	float VaultToX = 0.f;       // tile x the hop lands at
+	APrismPiece* Piece = nullptr;
+};
+
+// a fired ward pylon: a crystal that runs down its lane (the original's mower)
+struct FSweep
+{
+	int32 Row = 0;
+	float X = 0.f;
+	bool bDead = false;
+	APrismPiece* Piece = nullptr;
+};
+
+struct FBolt
+{
+	int32 Row = 0;
+	float X = 0.f;
+	float Damage = 0.f;
+	float Dir = 1.f;            // +1 forward, -1 backward
+	float Slow = 0.f;
+	bool bFreezeMeter = false;
+	float SplashR = 0.f;
+	float SplashD = 0.f;
+	int32 ChainCount = 0;       // chain lightning: jumps left when this straight bolt lands
+	float ChainRange = 0.f;
+	float ChainFalloff = 0.f;
+	bool bLobbed = false;
+	float T = 0.f;
+	float Dur = 1.f;
+	float StartX = 0.f;
+	float TargetX = 0.f;
+	float StartY = -1.f;        // lobbed: lane Y it was fired from (< 0: its own lane)
+	float Z0 = 70.f, Z1 = 30.f, Arc = 190.f;   // lobbed: start / end height and arc height (uu)
+	int32 Bounces = 0;          // hops left after a hit
+	bool bBurst = false;        // bursts into small shells on its hit
+	const FUnitDef* Def = nullptr;   // the defender that fired it (for the small shells' look)
+	const APrismPiece* Skip = nullptr;   // bouncing: the enemy it just hit, which it does not hit again
+	bool bDead = false;
+	APrismPiece* Piece = nullptr;
+};
+
+struct FMote
+{
+	FVector Pos = FVector::ZeroVector;
+	FVector Vel = FVector::ZeroVector;   // uu/s while hopping out of a glowbud
+	float RestZ = 40.f;
+	float Age = 0.f;            // seconds alive (bob phase)
+	int32 Value = 25;
+	bool bFalling = false;      // dropping from the sky
+	bool bHopping = false;      // arcing out of a glowbud
+	bool bGliding = false;      // auto glow: flying to the glow counter
+	bool bDead = false;
+	APrismPiece* Piece = nullptr;
+};
+
+struct FFx
+{
+	APrismPiece* Piece = nullptr;
+	float Life = 0.f;
+	float MaxLife = 0.3f;
+	FVector Scale0 = FVector::OneVector;
+	float Grow = 1.f;
+	FVector Vel = FVector::ZeroVector;   // sparks fly and fall
+	float Gravity = 0.f;
+	bool bFade = false;                  // ghost parts fade out
+	class UPointLightComponent* Light = nullptr;   // a real light that dies down with the effect
+	float LightPeak = 0.f;
+};
+
+// floating text that rises from the board ("+25", "Combo x4!")
+struct FPop
+{
+	FVector At = FVector::ZeroVector;
+	FString Text;
+	FLinearColor Color = FLinearColor::White;
+	float Life = 0.f;
+	float MaxLife = 1.f;
+	float Scale = 1.f;
+};
+
+struct FPendingSpawn
+{
+	EEnemy Type = EEnemy::Murkling;
+	int32 Row = 0;
+	float Delay = 0.f;
+};
+
+// A death-split child, queued during KillEnemy and spawned at a safe point after the
+// enemy loop (SpawnEnemy grows the Enemies array, which would invalidate references
+// held while iterating it).
+struct FSplitSpawn
+{
+	EEnemy Type = EEnemy::Imp;
+	int32 Row = 0;
+	float X = 0.f;
+};
+
+UCLASS()
+class APrismDirector : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	APrismDirector();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	// ---- input (called by the player controller, also by the self-test) ----
+	void HandleHover(const FVector2D& Screen);
+	void HandleClick(const FVector2D& Screen);
+	void HandleCancel();
+	void HandleKeyCard(int32 Index);
+	void HandleShovelKey();
+	void TogglePause();
+	void ToggleBook();
+	void HandleRestart();
+	void HandleMenu();
+	void StartMode(EMode M);
+	void ToggleFast();           // F: next speed gear, Shift+F: previous
+	void StepSpeed(int32 Dir);
+	void ToggleSlowMo();         // T: 0.2x slow motion on/off
+	float GameSpeed() const;     // current time scale
+	void ToggleMusic();
+	void ToggleSfx();
+	void ToggleAutoCollect();
+	void ToggleHelp();           // H / F1: the illustrated how-to-play guide
+	void HelpTurn(int32 Dir);    // previous / next help page
+	void CallNextWave();         // Space: send the next wave (or the next giant) right now
+	float NextWaveIn() const;    // game seconds until the next wave arrives, or -1 when none is coming
+	bool CanCallNextWave() const; // Board.get_CanStartNextWave 0x180487690: the current wave is worn down
+
+	// ---- high scores (own design; kept in Saved/HighScores.csv) ----
+	struct FScore { int32 Points = 0; EMode Mode = EMode::Standard; int32 Reached = 0; int32 Kills = 0; int32 Seconds = 0; bool bWon = false; FString Date; };
+	static constexpr int32 MaxScores = 10;
+	TArray<FScore> Scores;       // best first
+	int32 LastRank = -1;         // row of the run that just ended, -1 if it did not make the table
+	int32 LastPoints = 0;        // points of the run that just ended
+	bool bScores = false;        // high-score table open (title screen)
+	int32 RunPoints() const;
+	// the run's score split into its named parts (progress / defeated / fusions / combo / win),
+	// each with its point value, for the end-of-run summary breakdown. RunPoints() sums exactly
+	// these, so the headline total and the breakdown beneath it can never drift apart.
+	TArray<TPair<FString, int32>> ScoreParts() const;
+	void ToggleScores();
+	FBox2D ScoresButtonRect() const;         // "High scores" on the title screen
+	FBox2D ScoresPanelRect() const;
+
+	// ---- graphics quality (own design; kept in Saved/Graphics.txt) ----
+	// 0 = Low (built-in graphics, under 1 GB video memory), 1 = Medium (about 4 GB), 2 = Ultra (the full look)
+	static constexpr int32 GfxLow = 0, GfxMedium = 1, GfxUltra = 2;
+	int32 GfxLevel = GfxUltra;
+	int32 GfxSuggested = GfxUltra;   // what this PC's graphics card suits
+	int64 VideoMb = -1;              // dedicated video memory of this PC, -1 if unknown
+	bool bIntegratedGpu = false;
+	FString GpuName;
+	bool bGraphics = false;          // graphics picker open (title screen)
+	static FString GfxName(int32 Level);
+	void ToggleGraphics();
+	void SetGraphics(int32 Level);   // apply and remember
+	FBox2D GraphicsButtonRect() const;          // "Graphics" on the title screen
+	FBox2D GraphicsPanelRect() const;
+	FBox2D GraphicsOptionRect(int32 Level) const;
+
+	// ---- difficulty (own design; chosen on the title screen, scales HP, pace and wave size) ----
+	bool bDifficulty = false;        // difficulty picker open (title screen)
+	void ToggleDifficulty();
+	void SetDifficulty(EDifficulty D);
+	FBox2D DifficultyButtonRect() const;        // "Difficulty" on the title screen
+	FBox2D DifficultyPanelRect() const;
+	FBox2D DifficultyOptionRect(EDifficulty D) const;
+
+	// ---- run mutator (own design; an optional twist cycled on the title screen) ----
+	void CycleMutator();                        // None -> Swarm -> Juggernaut -> Blitz -> None
+	FBox2D MutatorButtonRect() const;           // "Mutator: X" cycle pill on the title screen
+
+	// ---- daily seeded challenge (own design; one fixed twist per calendar day) ----
+	int32 DailySeedToday() const;               // stable integer derived from today's Y/M/D (or the test override)
+	EMutator DailyMutator() const;              // the day's mutator, hashed from the seed (always a twist, never None)
+	FString DailyDateLabel() const;             // short "Mon D" label for today's challenge
+	void StartDaily();                          // launch a Standard run forced to the day's mutator (saves nothing)
+	FBox2D DailyButtonRect() const;             // "Daily ..." launcher pill on the title screen
+	bool bDailyRun = false;                     // this run is today's daily: force the seeded mutator, ignore saved choice
+	int32 DailyDateOverride = 0;                // "--daily-date YYYYMMDD": pin the seed date so screenshots are reproducible
+
+	// ---- puzzle mode (own design; hand-authored boards picked from the title screen) ----
+	bool bPuzzle = false;            // puzzle picker open (title screen)
+	int32 PuzzleIndex = 0;           // which puzzle is running / last selected
+	int32 PuzzleScriptCount = 0;     // size of the running puzzle's script, for the progress bar
+	int32 PendingPuzzleStart = -1;   // "--puzzle N" CLI: board to auto-start on BeginPlay (-1 none)
+	bool bPendingDailyStart = false; // "--daily" CLI: drop straight into today's daily run on BeginPlay
+	void TogglePuzzle();
+	void StartPuzzle(int32 Index);   // like StartMode, but loads a FPuzzleDef board
+	FBox2D PuzzleButtonRect() const;            // "Puzzles" on the title screen
+	FBox2D PuzzlePanelRect() const;
+	FBox2D PuzzleOptionRect(int32 Index) const;
+	bool CardAllowed(int32 Index) const;        // false for cards outside the active puzzle's loadout
+
+	// ---- where the game lives on this PC (title screen line; O opens it) ----
+	static FString GameFolder();   // full Windows path of the folder holding Game.exe
+	void OpenGameFolder() const;
+	static FString SetupFile();    // full path of Installer\Prism Keep Setup.exe next to the build, or empty
+	void ShowSetupFile() const;
+
+	// ---- help guide ----
+	static constexpr int32 HelpPages = 5;
+	bool bHelp = false;
+	int32 HelpPage = 0;
+	int32 ForcedTip = -1;   // "--card-tip N": show card N's tip in a run, for screenshots
+	FBox2D HelpPanelRect() const;
+	FBox2D HelpArrowRect(int32 Dir) const;   // -1 previous, +1 next
+	FBox2D HelpButtonRect() const;           // "How to play" on the title screen
+	int32 HoverCard() const;                 // card under the mouse, or -1 (card tips)
+
+	// ---- options (shown in the footer) ----
+	// speed gears and the slow-motion scale come from the original (see MECHANICS.md, "Game speed")
+	static constexpr int32 NumGears = 8;
+	static constexpr int32 NormalGear = 4;
+	static constexpr int32 DefaultGear = 5;   // runs start at 1.5x (own design: a quicker pace)
+	static constexpr float SlowMoScale = 0.2f;
+	static const float Gears[NumGears];
+	int32 GearIdx = DefaultGear; // chosen gear
+	bool bSlowMo = false;        // when on, time runs at SlowMoScale
+	bool bFast = true;           // true when the chosen gear is not 1.0x (lights the HUD chip)
+	bool bMusicOn = true;
+	bool bSfxOn = true;
+	bool bAutoCollect = true;    // glow motes gather themselves, as in the original (G turns it off)
+
+	// ---- juice read by the HUD ----
+	TArray<FPop> Pops;
+	float Danger = 0.f;          // 0..1, a Murk is close to the Keep
+	float FlashAmt = 0.f;        // 0..1, full-screen flash of light, fades fast
+	FLinearColor FlashColor = FLinearColor::White;
+	int32 ComboShown = 0;
+	float ComboShowLeft = 0.f;
+
+	// ---- layout shared with the HUD (pixels) ----
+	float UiScale() const { return FMath::Max(0.5f, ViewSize.Y / 720.f); }
+	// Left edge of the right-anchored run/progress panel's glass (one source for the HUD
+	// and the card tray, so the tray can keep clear of it). Matches DrawProgress().
+	float ProgressPanelLeftX() const { return ViewSize.X - 324.f * UiScale(); }
+	FBox2D GlowRect() const;
+	FBox2D CardRect(int32 Index) const;   // Index == NumCards -> shovel
+	FBox2D MenuButtonRect(int32 Index) const;
+	bool ProjectToScreen(const FVector& World, FVector2D& Out) const;
+	bool GlowCounterWorld(FVector& Out) const;   // a point in front of the camera under the glow counter
+	static FVector CellCenter(int32 Row, int32 Col, float Z = 0.f);
+
+	// ---- state read by the HUD ----
+	EPhase Phase = EPhase::Title;
+	EMode Mode = EMode::Standard;
+	EDifficulty CurDifficulty = EDifficulty::Normal;   // chosen on the title screen; scales HP, pace and wave size
+	EMutator CurMutator = EMutator::None;              // chosen on the title screen; composed on top of difficulty
+	// Difficulty that actually drives combat scaling. Puzzles are hand-balanced for
+	// Normal, so they ignore the menu difficulty - a board plays the same whatever
+	// the player picked for standard runs. CurDifficulty itself is never mutated.
+	// ActiveDiff() returns the difficulty composed with the active mutator; the result
+	// is cached and only recomposed when the (mode, difficulty, mutator) key changes,
+	// so the per-enemy per-frame read in the movement loop stays allocation-free.
+	const FDifficultyDef& ActiveDiff() const;
+	const FMutatorDef& ActiveMut() const;              // mutator in force this run (None in Puzzle mode)
+	bool bPaused = false;
+	bool bBook = false;
+	FVector2D ViewSize = FVector2D(1280, 720);
+	float Glow = 0.f;
+	TArray<float> CardCooldown;
+	int32 SelectedCard = -1;
+	bool bShovel = false;
+	int32 HoverRow = -1;
+	int32 HoverCol = -1;
+	FVector2D Mouse = FVector2D::ZeroVector;
+	FString HoverHint;
+	bool bHoverHintGood = false;
+	FString Banner;
+	float BannerLeft = 0.f;
+	FLinearColor BannerColor = FLinearColor::White;
+	int32 Wave = 0;
+	int32 TotalWaves = 0;
+	int32 BossRound = 0;
+	float RunTime = 0.f;
+	FDefender Grid[PrismConst::Rows][PrismConst::Cols];
+	bool Pylon[PrismConst::Rows] = { true, true, true, true, true, true };
+	TArray<FEnemy> Enemies;
+	TArray<FMote> Motes;
+	float Progress() const;
+	TArray<float> FlagMarks() const;
+	FString ModeName() const;
+	FString WaveText() const;
+	int32 BestEndless = 0;
+	bool bAutomated = false;   // --self-test drives input; ignore the real mouse
+
+	// live 3D portrait of each card's defender (null until built)
+	UTextureRenderTarget2D* Portrait(int32 Card) const;
+
+	// HUD reports what it drew (used by the self-test)
+	bool bHudDrewGlow = false;
+	bool bHudDrewCards = false;
+	bool bHudDrewWave = false;
+	bool bHudDrewMenu = false;
+
+	// stats
+	int32 ShotsFired = 0;
+	int32 BoltHits = 0;
+	int32 Kills = 0;
+	int32 Fusions = 0;
+	int32 MotesCollected = 0;
+	int32 PeakCombo = 0;
+	int32 ComboScore = 0;        // points earned from the combo multiplier this run (folded into RunPoints)
+	uint8 LanesBreached = 0;     // bit per lane the Murk drove to the pylon line this run; lanes held = Rows - popcount
+
+	// live combo state (HUD reads this to draw the in-match combo meter)
+	float ComboTimer = 0.f;
+	int32 ComboCount = 0;
+
+	// combo tier -> score multiplier, shared by the scoring code and the HUD meter so the two
+	// never drift: CHAIN (>=2) x2, SURGE (>=4) x3, BLAZE (>=6) x5; below a chain it is x1.
+	static int32 ComboMult(int32 Combo);
+
+private:
+	void BuildWorld();
+	void BuildPortraits();
+	void SetupTitleDemo();
+	void ClearRun();
+	void Simulate(float Dt);
+	void TickWaves(float Dt);
+	void TickDefenders(float Dt);
+	void TickBolts(float Dt);
+	void TickEnemies(float Dt);
+	void TickMotes(float Dt);
+	void TickFx(float Dt);
+	void UpdateHoverHint();
+	void Say(const FString& Text, float Seconds, const FLinearColor& Color);
+	void Sfx(ESfx S, float Gain = 1.f, float Pitch = 1.f);
+	void CollectMote(FMote& M);
+	void Pop(const FVector& At, const FString& Text, const FLinearColor& Color, float Scale = 1.f);
+	void Shake(float Seconds = PrismConst::ShakeSeconds);
+	void TickJuice(float RealDt);
+	void UpdateMusic();
+	void LoadScores();
+	void SaveScores() const;
+	void LoadSpeed();            // GameSpeedMgr.Start 0x180739320: restore the saved speed as its nearest gear
+	void SaveSpeed() const;
+	void RecordScore();
+	void DetectGpu();
+	void LoadGraphics();
+	void LoadDifficulty();           // read the saved difficulty name, if any
+	void LoadMutator();              // read the saved mutator name, if any
+	void ApplyGraphics();
+	void TickPortraits(float Dt);
+	int32 PortraitTurn = 0;
+	float PortraitWait = 0.f;
+	bool bTestRun = false;          // screenshot or self-test: never read or write the saved choice
+
+	// ActiveDiff() composition cache (see ActiveDiff/ActiveMut). EffKey* start at Count
+	// so the first ActiveDiff() call always composes; thereafter it recomposes only on change.
+	mutable FDifficultyDef EffDiff;
+	mutable EDifficulty EffKeyDiff = EDifficulty::Count;
+	mutable EMutator EffKeyMut = EMutator::Count;
+
+	bool TryPlace(int32 Row, int32 Col);
+	void PlaceUnit(int32 Row, int32 Col, EUnit Type);
+	void RemoveUnit(int32 Row, int32 Col);
+	bool ScreenToCell(const FVector2D& Screen, int32& Row, int32& Col) const;
+	bool FieldClear() const;
+
+	FEnemy& SpawnEnemy(EEnemy Type, int32 Row, float X);
+	void DamageEnemy(FEnemy& E, float Damage, float Slow = 0.f, bool bPierce = false);   // bPierce: past shields
+	void KillEnemy(FEnemy& E);
+	bool EnemyCoversRow(const FEnemy& E, int32 Row) const;
+	void FireBolt(int32 Row, int32 Col, const FUnitDef& D, float LobTarget = -1.f, float Dir = 1.f, float Offset = 0.f);
+	float RemainingWaveHealth() const;
+	void Blast(int32 Row, float X, float RadiusTiles, int32 RowRadius, float Damage, float Freeze, const FLinearColor& Color, float Slow = 0.f);
+	void Spray(int32 Row, float Cx, const FUnitDef& D);
+	void SpawnMote(const FVector& At, int32 Value, bool bFromSky);
+	void SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);
+	void SpawnSparks(const FVector& At, const FLinearColor& Color, int32 Count, float Speed, float Size = 0.07f);
+	void SpawnRing(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);
+	class UPointLightComponent* AddLight(APrismPiece* P, const FLinearColor& Color, float Intensity, float Radius);
+	void SpawnLight(const FVector& At, const FLinearColor& Color, float Intensity, float Radius, float Life);
+	void SpawnBeam(const FVector& At, const FLinearColor& Color, float Height, float Width, float Life);
+	void ScreenFlash(const FLinearColor& C, float Amount);
+	void SpawnWave(int32 W);
+	void SpawnBossRound(int32 R);
+	void FirePylon(int32 Row);
+	void TickSweeps(float Dt);
+
+	APrismPiece* NewPiece(const FVector& At);
+	APrismPiece* BuildUnitPiece(EUnit Type, const FVector& At);
+	APrismPiece* BuildEnemyPiece(EEnemy Type, const FVector& At, int32& ShellPart, int32& ShieldPart);
+	APrismPiece* BuildBoltPiece(const FUnitDef& D, const FVector& At);
+	APrismPiece* BuildMotePiece(const FVector& At, int32 Value);
+	void Dispose(APrismPiece*& P);
+
+	// automation
+	void TickAutomation(float Dt);
+	void TickSelfTest(float Dt);
+	void SaveScreenshot(const FString& Path);
+	void OnShotCaptured(int32 W, int32 H, const TArray<FColor>& Px);
+	void WriteSelfTest();
+	// "--puzzle-test FILE": drives the teaching puzzle loaded by "--puzzle N" — places the
+	// loadout counter at the authored lane tiles, runs the scripted waves, records whether the
+	// counter latched (Drifter grounded / Burrower surfaced early / Vaulter spent its vault) and
+	// whether the board was won, then writes a JSON report to FILE and exits.
+	void TickPuzzleTest(float Dt);
+	void WritePuzzleTest();
+	// "--help-shots DIR": stages four real moments of a run and saves a picture of each (raw1-4.png);
+	// Tools/make_help_shots.py crops them into the guide's pictures
+	void TickHelpShots(float Dt);
+	FString HelpShotDir;
+	int32 HelpShotIndex = 0;
+	int32 HelpShotStep = 0;
+	float HelpShotTime = 0.f;
+	bool bHelpShotStaged = false;
+	bool bHelpShotPending = false;
+	bool bShotRequested = false;
+	bool bShotDone = false;
+	// "--combo-shot" / "--end-shot": stage a live match (so the in-match combo meter shows) or a
+	// finished run (so the enriched end summary shows), then let the --screenshot path picture it
+	bool bComboShot = false;
+	bool bEndShot = false;
+	FDelegateHandle ShotHandle;
+	// "--enemy-film DIR": stages the three movement enemies in one run and saves a burst of frames
+	// (frame000.png ..) spanning their vault / float / burrow-and-surface; Tools stitch them into a GIF
+	void TickFilm(float Dt);
+	FString FilmDir;
+	int32 FilmFrame = 0;         // frames saved so far
+	float FilmTime = 0.f;        // accumulated game time since the scene was staged
+	bool bFilmStaged = false;
+	bool bFilmPending = false;
+
+	FPrismAssets Assets;
+	UPROPERTY()
+	TObjectPtr<ACameraActor> Camera;
+	UPROPERTY()
+	TArray<TObjectPtr<APrismPiece>> PylonPieces;
+	UPROPERTY()
+	TArray<TObjectPtr<UTextureRenderTarget2D>> Portraits;
+	UPROPERTY()
+	TArray<TObjectPtr<USceneCaptureComponent2D>> PortraitCams;
+	UPROPERTY()
+	TObjectPtr<APostProcessVolume> LookVolume;
+	UPROPERTY()
+	TObjectPtr<APrismPiece> GrassPiece;
+	UPROPERTY()
+	TObjectPtr<UPrismSynthWave> Synth;
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> AudioOut;
+	FVector CamBase = FVector::ZeroVector;
+	float ShakeAmt = 0.f;   // seconds of shake left
+	float LastBiteSfx = 0.f;
+	EPhase LastPhase = EPhase::Title;
+	int32 LastWave = 0;
+	int32 LastBossRound = 0;
+	TArray<FBolt> Bolts;
+	TArray<FSweep> Sweeps;
+	TArray<FFx> Fx;
+	TArray<FPendingSpawn> Pending;
+	TArray<FSplitSpawn> SplitQueue;   // death-split children awaiting a safe spawn point
+	float WaveTimer = 0.f;
+	bool bFlagWarned = false;
+	float WaveHealth = 0.f;      // total HP + armor of the last wave sent
+	float WaveThreshold = 0.f;   // remaining health that triggers the next wave early
+	float SinceWave = 0.f;       // seconds since the current wave arrived
+	int32 CallableWave = -1;     // wave that is worn down and may be followed early (orig Board+0x2b4)
+	float SkyTimer = 0.f;
+	float BossBreak = -1.f;
+	FRandomStream Rng;
+
+	// automation state
+	FString ScreenshotPath;
+	FString SelfTestPath;
+	int32 FrameCount = 0;
+	float TestTime = 0.f;
+	int32 TestStage = 0;
+	struct FStep { FString Name; bool bPassed = false; FString Detail; };
+	TArray<FStep> TestSteps;
+	TSet<int32> TestHoverCells;
+	float TestEnemyStartX = 0.f;
+	APrismPiece* TestLobEnemy[4] = {};   // self-test: lava burst target, its neighbour lane, bounce target, bounce follow-up
+	float TestLobHealth[4] = {};
+	float TestEnemyLastX = 0.f;
+	bool bCollectOk = false;
+	float CollectGain = 0.f;
+	float TestGlowBefore = 0.f;
+	int32 TestShotsBefore = 0;
+	bool bPlacedOk = false;
+	bool bFusedOk = false;
+	bool bSecondPlacedOk = false;
+	bool bStartedViaMenu = false;
+	bool bApexPlaced = false;        // self-test: a tier-2 apex shooter was placed on the board
+	int32 ApexShotsBefore = 0;       // ShotsFired just before the apex's lane enemy appeared
+	APrismPiece* ApexEnemy = nullptr; // live enemy in a lane only the apex can reach
+	float ApexEnemyHealth0 = 0.f;    // that enemy's HP+Armor+Shield at spawn
+	float ApexEnemyHealthLast = -1.f; // sampled HP each tick while alive (dead enemies are pruned, so capture before that)
+	bool bApexEnemySeen = false;     // the apex's lane enemy was observed alive at least once after placement
+	APrismPiece* ChainPrimary = nullptr;  // the enemy a Voltstorm bolt hits head-on
+	APrismPiece* ChainSecondary = nullptr; // an enemy one lane over the strike must arc to
+	float ChainSecondaryHealth0 = 0.f;    // the arced-to enemy's HP at spawn
+	float ChainSecondaryHealthLast = -1.f; // sampled each tick while alive
+	bool bChainSecondarySeen = false;     // the arc target was observed alive after the shot
+	bool bVbFusedOk = false;              // VoltSpitter + Basalt fused live into a placeable Voltbarrier
+	EUnit VbFuseResult = EUnit::None;     // what FuseResult returned for that pairing
+	APrismPiece* VbPrimary = nullptr;     // the enemy a Voltbarrier bolt hits head-on
+	APrismPiece* VbSecondary = nullptr;   // an enemy one lane over its armored chain must arc to
+	float VbSecondaryHealth0 = 0.f;       // the arced-to enemy's HP at spawn
+	float VbSecondaryHealthLast = -1.f;   // sampled each tick while alive
+	bool bVbSecondarySeen = false;        // the arc target was observed alive after the shot
+	// Cinderboulder self-test: a lobbed shell splashes SplashDamage within SplashRadius, same lane only (no bounce)
+	bool bCbFusedOk = false;              // Boulderpult + Cinderpod fused live into a placeable Cinderboulder
+	EUnit CbFuseResult = EUnit::None;     // what FuseResult returned for that pairing
+	APrismPiece* CbCenter = nullptr;      // held enemy at the lob's landing X (inside the splash radius)
+	float CbCenterHealth0 = 0.f;          // its HP+Armor+Shield at spawn
+	float CbCenterHealthLast = -1.f;      // sampled each tick while alive
+	bool bCbCenterSeen = false;           // the splash target was observed alive after the lob landed
+	APrismPiece* CbEdge = nullptr;        // held enemy same lane but outside the splash radius (control)
+	float CbEdgeHealth0 = 0.f;
+	float CbEdgeHealthLast = -1.f;
+	bool bCbEdgeSeen = false;
+	// Rimestorm self-test: one straight freezing bolt deals BoltDamage and adds FreezeMeterHit to the enemy's meter
+	bool bRsFusedOk = false;              // Hoarfang + Spark fused live into a placeable Rimestorm
+	EUnit RsFuseResult = EUnit::None;     // what FuseResult returned for that pairing
+	APrismPiece* RsTarget = nullptr;      // held enemy the single freezing bolt strikes
+	float RsTargetHealth0 = 0.f;          // its HP+Armor+Shield at spawn
+	float RsTargetHealthLast = -1.f;      // sampled each tick while alive
+	float RsFreezeMeterLast = -1.f;       // its freeze meter sampled while alive (expect FreezeMeterHit after one bolt)
+	bool bRsTargetSeen = false;           // the bolt target was observed alive after the shot
+	// Sunhaven self-test: a glow well spawns GlowCount motes of GlowAmount each when its timer elapses
+	bool bShFusedOk = false;              // TwinGlowbud + Basalt fused live into a placeable Sunhaven
+	EUnit ShFuseResult = EUnit::None;     // what FuseResult returned for that pairing
+	int32 ShGlowAmount = 0;               // the placed Sunhaven's GlowAmount (the value its motes carry)
+	int32 ShGlowMotes0 = 0;               // motes of that value on the board before forcing a glow (expect 0)
+	int32 ShGlowMotesMax = 0;             // most motes of that value seen at once after forcing a glow tick
+
+	// puzzle-test ("--puzzle-test FILE") state
+	FString PuzzleTestPath;
+	bool bPuzzleTest = false;
+	bool bPTSetup = false;          // counter/support units placed yet
+	float PTTime = 0.f;             // sim seconds since the board started playing
+	bool bPTGrounded = false;       // a Drifter was latched to the floor by a Tethervine
+	float PTGroundX = -1.f;         // tile the grounding was first observed at
+	bool bPTSurfaced = false;       // a Burrower was forced up early by a Tremor Stake
+	float PTSurfaceX = -1.f;        // tile the early surface was first observed at
+	bool bPTVaulted = false;        // a Vaulter spent its one vault
+	bool bPTWon = false;            // board reached Phase::Won
+	bool bPTLost = false;           // board reached Phase::Lost
+	int32 PTBreached = 0;           // lanes an enemy walked into the keep on
+	bool bPTShotReq = false;        // a proof screenshot is in flight, waiting on the render callback
+	bool bPTShotDone = false;       // the proof screenshot has been written
+	float PTShotWait = 0.f;         // ungated timer so the post-win proof-shot wait can never hang
+	FString PTShotPath;             // where to drop the proof screenshot (from --puzzle-test-shot)
+};

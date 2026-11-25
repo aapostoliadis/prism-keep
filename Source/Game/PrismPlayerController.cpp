@@ -1,0 +1,119 @@
+#include "PrismPlayerController.h"
+
+#include "EngineUtils.h"
+#include "InputCoreTypes.h"
+#include "PrismDirector.h"
+
+APrismPlayerController::APrismPlayerController()
+{
+	bShowMouseCursor = true;
+	bEnableClickEvents = false;
+	bEnableMouseOverEvents = false;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
+}
+
+void APrismPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	FInputModeGameAndUI Mode;
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+}
+
+APrismDirector* APrismPlayerController::FindDirector()
+{
+	if (Cached.IsValid()) return Cached.Get();
+	for (TActorIterator<APrismDirector> It(GetWorld()); It; ++It) { Cached = *It; break; }
+	return Cached.Get();
+}
+
+void APrismPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);   // processes input first, so "just pressed" is fresh
+	APrismDirector* D = FindDirector();
+	if (!D || D->bAutomated) return;
+
+	float X = 0.f, Y = 0.f;
+	const bool bMouse = GetMousePosition(X, Y);
+	const FVector2D M(X, Y);
+	if (bMouse) D->HandleHover(M);
+	if (bMouse && WasInputKeyJustPressed(EKeys::LeftMouseButton)) D->HandleClick(M);
+	if (WasInputKeyJustPressed(EKeys::RightMouseButton)) D->HandleCancel();
+
+	if (WasInputKeyJustPressed(EKeys::H) || WasInputKeyJustPressed(EKeys::F1)) { D->ToggleHelp(); return; }
+	if (D->bHelp)
+	{
+		// while the guide is open only page turning and closing keys do anything
+		if (WasInputKeyJustPressed(EKeys::Left) || WasInputKeyJustPressed(EKeys::A)) D->HelpTurn(-1);
+		if (WasInputKeyJustPressed(EKeys::Right) || WasInputKeyJustPressed(EKeys::D) ||
+			WasInputKeyJustPressed(EKeys::SpaceBar)) D->HelpTurn(+1);
+		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P)) D->TogglePause();
+		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
+		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+		return;
+	}
+	if (D->bScores)
+	{
+		// the high-score table only listens for its closing keys
+		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::S) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleScores();
+		return;
+	}
+	if (D->bGraphics)
+	{
+		// the graphics picker: 1 Ultra, 2 Medium, 3 Low, or close it
+		const int32 Pick = WasInputKeyJustPressed(EKeys::One) ? APrismDirector::GfxUltra
+			: WasInputKeyJustPressed(EKeys::Two) ? APrismDirector::GfxMedium
+			: WasInputKeyJustPressed(EKeys::Three) ? APrismDirector::GfxLow : -1;
+		if (Pick >= 0) { D->SetGraphics(Pick); D->bGraphics = false; }
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::L) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleGraphics();
+		return;
+	}
+	if (D->bDifficulty)
+	{
+		// the difficulty picker: 1 Easy, 2 Normal, 3 Veteran, 4 Merciless, or close it
+		const int32 Pick = WasInputKeyJustPressed(EKeys::One) ? (int32)EDifficulty::Easy
+			: WasInputKeyJustPressed(EKeys::Two) ? (int32)EDifficulty::Normal
+			: WasInputKeyJustPressed(EKeys::Three) ? (int32)EDifficulty::Veteran
+			: WasInputKeyJustPressed(EKeys::Four) ? (int32)EDifficulty::Merciless : -1;
+		if (Pick >= 0) { D->SetDifficulty((EDifficulty)Pick); D->bDifficulty = false; }
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::D) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleDifficulty();
+		return;
+	}
+	if (D->bPuzzle)
+	{
+		// the board picker: number keys 1..N start that board, or close it
+		const FKey Nums[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+		const int32 N = FMath::Min((int32)UE_ARRAY_COUNT(Nums), PrismData::Puzzles().Num());
+		for (int32 i = 0; i < N; ++i)
+			if (WasInputKeyJustPressed(Nums[i])) { D->bPuzzle = false; D->StartPuzzle(i); return; }
+		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->TogglePuzzle();
+		return;
+	}
+	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
+	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
+	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();
+	if (WasInputKeyJustPressed(EKeys::P) && D->Phase == EPhase::Title) { D->TogglePuzzle(); return; }   // on the title screen P opens the board picker (pause is meaningless here)
+	if (WasInputKeyJustPressed(EKeys::M) && D->Phase == EPhase::Title) D->CycleMutator();   // M cycles the run mutator
+	if (WasInputKeyJustPressed(EKeys::C) && D->Phase == EPhase::Title) { D->StartDaily(); return; }   // C launches today's daily challenge
+	if (WasInputKeyJustPressed(EKeys::O) && D->Phase == EPhase::Title) D->OpenGameFolder();
+	if (WasInputKeyJustPressed(EKeys::I) && D->Phase == EPhase::Title) D->ShowSetupFile();
+	if (WasInputKeyJustPressed(EKeys::SpaceBar)) D->CallNextWave();
+
+	const FKey Cards[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
+		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen };
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Cards); ++i)
+		if (WasInputKeyJustPressed(Cards[i])) D->HandleKeyCard(i);
+
+	if (WasInputKeyJustPressed(EKeys::Q)) D->HandleShovelKey();
+	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
+	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
+	if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();
+	if (WasInputKeyJustPressed(EKeys::M)) D->HandleMenu();
+	if (WasInputKeyJustPressed(EKeys::F))
+		D->StepSpeed(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? -1 : +1);
+	if (WasInputKeyJustPressed(EKeys::T)) D->ToggleSlowMo();
+	if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
+	if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+	if (WasInputKeyJustPressed(EKeys::G)) D->ToggleAutoCollect();
+}
