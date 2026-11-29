@@ -7,6 +7,7 @@
 class APrismDirector;
 class UFont;
 class UTexture2D;
+enum class EUnit : uint8;
 
 // All 2D drawing: glow counter, card bar, wave progress, menus and overlays.
 // Shapes are soft-edged triangle meshes (rounded glass panels, gradients, glows);
@@ -46,7 +47,9 @@ private:
 	void DrawJuice(APrismDirector* D, float s);
 	void DrawBanner(APrismDirector* D, float s);
 	void DrawPause(APrismDirector* D, float s);
-	void DrawBook(APrismDirector* D, float s);
+	void DrawBook(APrismDirector* D, float s);         // the Fusion Codex: index of every fusion + featured detail
+	// a rounded tile showing a unit's live 3D portrait, centred at (Cx,Cy); falls back to the orb chip
+	void BookPortrait(APrismDirector* D, EUnit Type, float Cx, float Cy, float Rad, const FLinearColor& Col, float s);
 	void DrawEnd(APrismDirector* D, float s);
 	void DrawAtmosphere(APrismDirector* D, float s);   // fireflies and slow sunbeams over the garden
 	void DrawHelp(APrismDirector* D, float s);         // how-to-play guide with real pictures of the game

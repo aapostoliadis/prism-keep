@@ -382,4 +382,5 @@ namespace PrismData
 	const TArray<EUnit>& CardUnits();
 	const TArray<FPuzzleDef>& Puzzles();
 	EUnit FuseResult(EUnit Placed, EUnit Card);
+	int32 RecipeIndex(EUnit Placed, EUnit Card);   // index into Recipes() for this ordered/unordered pair, or -1
 }

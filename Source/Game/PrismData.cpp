@@ -653,4 +653,15 @@ namespace PrismData
 		}
 		return EUnit::None;
 	}
+
+	int32 RecipeIndex(EUnit Placed, EUnit Card)
+	{
+		const TArray<FRecipe>& R = Recipes();
+		for (int32 i = 0; i < R.Num(); ++i)
+		{
+			if (R[i].A == Placed && R[i].B == Card) return i;
+			if (!R[i].bOrdered && R[i].A == Card && R[i].B == Placed) return i;
+		}
+		return -1;
+	}
 }

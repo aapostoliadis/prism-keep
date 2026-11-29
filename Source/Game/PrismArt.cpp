@@ -1855,3 +1855,74 @@ void APrismDirector::BuildPortraits()
 		PortraitCams.Add(Cap);
 	}
 }
+
+// =====================================================================================
+// codex portraits: the same little studios, but one for *every* unit (not just cards),
+// keyed by EUnit so the Fusion Codex can show the real defender behind each recipe.
+// These capture only while the book is open (see TickCodexPortraits), so they cost
+// nothing during play.
+// =====================================================================================
+
+UTextureRenderTarget2D* APrismDirector::CodexPortrait(EUnit Type) const
+{
+	const int32 Idx = (int32)Type;
+	return CodexPortraits.IsValidIndex(Idx) ? CodexPortraits[Idx].Get() : nullptr;
+}
+
+void APrismDirector::BuildCodexPortraits()
+{
+	using namespace PrismArtLocal;
+	const FVector Target(0.f, 0.f, 44.f);
+	const FVector CamOff(150.f, 178.f, 112.f);
+	const FVector Dir = (CamOff - Target).GetSafeNormal();
+	const int32 N = (int32)EUnit::Count;
+	CodexPortraits.Reserve(N);
+	for (int32 i = 0; i < N; ++i)
+	{
+		const EUnit Type = (EUnit)i;
+		if (Type == EUnit::None) { CodexPortraits.Add(nullptr); continue; }
+		const FVector Base(-16000.f + i * 600.f, 12000.f, 30000.f);
+		APrismPiece* Unit = BuildUnitPiece(Type, Base);
+		APrismPiece* Booth = NewPiece(Base);
+		if (!Unit || !Booth) { CodexPortraits.Add(nullptr); continue; }
+		const FUnitDef& U = PrismData::Unit(Type);
+		FArt F(Booth, Assets);
+		const FLinearColor Night(0.012f, 0.02f, 0.04f);
+		F.Deco(EShape::Cube, Target - Dir * 220.f, FVector(0.05f, 9.f, 9.f), Mix(Night, Mul(U.Color, 0.06f), 0.5f), Dir.Rotation(), -1, EMat::Glow, false);
+		F.Deco(EShape::Cylinder, Target - Dir * 150.f + FVector(0, 0, 10), FVector(1.9f, 1.9f, 0.01f), Mix(Night, Mul(U.Color, 0.16f), 0.6f), PointZ(Dir), -1, EMat::Glow, false);
+		F.Deco(EShape::Ring, Target - Dir * 148.f + FVector(0, 0, 10), FVector(2.f, 2.f, 0.3f), Mul(U.Accent, 0.35f), PointZ(Dir), -1, EMat::Glow, false);
+		F.Deco(EShape::Cylinder, FVector(0, 0, -9), FVector(0.95f, 0.95f, 0.16f), FLinearColor(0.2f, 0.17f, 0.15f), R0, -1, EMat::Matte, true);
+		F.Deco(EShape::Torus, FVector(0, 0, -2), FVector(0.98f, 0.98f, 0.3f), FLinearColor(0.12f, 0.3f, 0.09f), R0, -1, EMat::Matte, true);
+
+		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
+		RT->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8_SRGB;
+		RT->ClearColor = FLinearColor::Black;
+		RT->InitAutoFormat(224, 208);
+		RT->UpdateResourceImmediate(true);
+
+		USceneCaptureComponent2D* Cap = NewObject<USceneCaptureComponent2D>(Booth);
+		Cap->SetupAttachment(Booth->GetRootComponent());
+		Cap->SetRelativeLocation(CamOff);
+		Cap->SetRelativeRotation((Target - CamOff).Rotation());
+		Cap->FOVAngle = 31.f;
+		Cap->TextureTarget = RT;
+		Cap->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		Cap->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		Cap->ShowOnlyActors.Add(Unit);
+		Cap->ShowOnlyActors.Add(Booth);
+		Cap->bCaptureEveryFrame = false;    // the book is a still reference page; captured on demand only
+		Cap->bCaptureOnMovement = false;
+		Cap->bAlwaysPersistRenderingState = true;
+		Cap->ShowFlags.SetFog(false);
+		Cap->ShowFlags.SetVolumetricFog(false);
+		Cap->ShowFlags.SetAtmosphere(false);
+		Cap->ShowFlags.SetMotionBlur(false);
+		Cap->ShowFlags.SetLensFlares(false);
+		Cap->PostProcessBlendWeight = 1.f;
+		ApplyLook(Cap->PostProcessSettings, true);
+		Cap->RegisterComponent();
+		Booth->AddInstanceComponent(Cap);
+		CodexPortraits.Add(RT);
+		CodexCams.Add(Cap);
+	}
+}

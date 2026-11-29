@@ -166,6 +166,11 @@ void APrismDirector::BeginPlay()
 	const FString HelpArg = ArgValue(TEXT("help-page"));
 	if (!HelpArg.IsEmpty()) { bHelp = true; HelpPage = FMath::Clamp(FCString::Atoi(*HelpArg) - 1, 0, HelpPages - 1); }
 	LoadScores();
+	LoadDiscovered();
+	// "--codex-all" marks every recipe discovered for this run only (never saved under automation),
+	// so screenshots can show a fully-unlocked Fusion Codex
+	if (FString(FCommandLine::Get()).Contains(TEXT("-codex-all")))
+		for (int32 i = 0; i < Discovered.Num(); ++i) Discovered[i] = true;
 	LoadSpeed();
 	// "--high-scores" opens the high-score table on the title screen, so screenshots can show it
 	if (FString(FCommandLine::Get()).Contains(TEXT("-high-scores"))) bScores = true;
@@ -233,6 +238,7 @@ void APrismDirector::BeginPlay()
 	}
 	BuildWorld();
 	BuildPortraits();
+	BuildCodexPortraits();
 	ApplyGraphics();
 	SetupTitleDemo();
 	if (Camera) CamBase = Camera->GetActorLocation();
@@ -277,6 +283,24 @@ void APrismDirector::BeginPlay()
 		SpawnEnemy(EEnemy::Shellback, 4, 6.4f);
 		SpawnEnemy(EEnemy::Murkling, 5, 7.6f);
 		bComboShot = true;
+	}
+
+	// "--codex": a staged live board with the Fusion Codex open, so a screenshot can show the book.
+	// Pair with "--codex-all" for every row unlocked, or alone to picture the locked silhouettes.
+	// Whole-token match so "--codex-all" on its own never opens the book.
+	{
+		const FString Cmd = FCommandLine::Get();
+		if (Cmd.Contains(TEXT("-codex ")) || Cmd.EndsWith(TEXT("-codex")))
+		{
+			StartMode(EMode::Standard);
+			BannerLeft = 0.f; SkyTimer = 999.f; WaveTimer = 999.f; Glow = 2000.f;
+			HoverRow = HoverCol = -1;
+			PlaceUnit(1, 1, EUnit::Glowbud); PlaceUnit(1, 3, EUnit::Spitter);
+			PlaceUnit(3, 1, EUnit::Basalt);  PlaceUnit(3, 3, EUnit::Rime);
+			bBook = true;
+			bComboShot = true;   // hold the staged board under automation while the book is open
+			bAutomated = true;   // silence the live input controller so its Tab/B poll can't toggle the book shut before the shot
+		}
 	}
 
 	// "--apex-shot": a static board holding the four seventh-wave apex fusions, each beside its closest
@@ -1155,6 +1179,20 @@ void APrismDirector::TickPortraits(float Dt)
 	if (USceneCaptureComponent2D* Cap = PortraitCams[PortraitTurn]) Cap->CaptureSceneDeferred();
 }
 
+void APrismDirector::TickCodexPortraits(float Dt)
+{
+	// The codex studios never capture during play. While the book is open the game is paused,
+	// so there is headroom to refresh a handful each frame; the whole set fills in within a few
+	// frames of opening and then keeps breathing with the idle animation.
+	if (!bBook || CodexCams.Num() == 0) return;
+	const int32 PerFrame = FMath::Min(8, CodexCams.Num());
+	for (int32 n = 0; n < PerFrame; ++n)
+	{
+		CodexTurn = (CodexTurn + 1) % CodexCams.Num();
+		if (USceneCaptureComponent2D* Cap = CodexCams[CodexTurn]) Cap->CaptureSceneDeferred();
+	}
+}
+
 int32 APrismDirector::ComboMult(int32 Combo)
 {
 	// tiers mirror the on-screen combo meter: BLAZE x5, SURGE x3, CHAIN x2, no chain x1
@@ -1187,6 +1225,7 @@ int32 APrismDirector::RunPoints() const
 }
 
 static FString ScoresFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("HighScores.csv")); }
+static FString DiscoveredFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Discovered.csv")); }
 
 FString APrismDirector::GameFolder()
 {
@@ -1251,6 +1290,56 @@ void APrismDirector::SaveScores() const
 	for (const FScore& S : Scores)
 		Out += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%s\n"), S.Points, int32(S.Mode), S.Reached, S.Kills, S.Seconds, S.bWon ? 1 : 0, *S.Date);
 	FFileHelper::SaveStringToFile(Out, *ScoresFile());
+}
+
+// --- Fusion Codex discovery ---------------------------------------------------
+// Discovered is index-aligned to PrismData::Recipes(), but it persists by the
+// recipe's RESULT name (each result is unique), so reordering or appending
+// BuildRecipes() never remaps saved unlocks.
+
+void APrismDirector::LoadDiscovered()
+{
+	const TArray<FRecipe>& R = PrismData::Recipes();
+	Discovered.Init(false, R.Num());
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *DiscoveredFile())) return;
+	for (const FString& Raw : Lines)
+	{
+		const FString Name = Raw.TrimStartAndEnd();
+		if (Name.IsEmpty()) continue;
+		for (int32 i = 0; i < R.Num(); ++i)
+			if (PrismData::Unit(R[i].Result).Name == Name) { Discovered[i] = true; break; }
+	}
+}
+
+void APrismDirector::SaveDiscovered() const
+{
+	if (bTestRun || bAutomated) return;   // screenshot / self-test runs never touch the saved progress
+	const TArray<FRecipe>& R = PrismData::Recipes();
+	FString Out;
+	for (int32 i = 0; i < R.Num() && i < Discovered.Num(); ++i)
+		if (Discovered[i]) Out += PrismData::Unit(R[i].Result).Name + TEXT("\n");
+	FFileHelper::SaveStringToFile(Out, *DiscoveredFile());
+}
+
+bool APrismDirector::IsDiscovered(int32 RecipeIdx) const
+{
+	return Discovered.IsValidIndex(RecipeIdx) && Discovered[RecipeIdx];
+}
+
+bool APrismDirector::Discover(int32 RecipeIdx)
+{
+	if (!Discovered.IsValidIndex(RecipeIdx) || Discovered[RecipeIdx]) return false;
+	Discovered[RecipeIdx] = true;
+	SaveDiscovered();
+	return true;
+}
+
+int32 APrismDirector::DiscoveredCount() const
+{
+	int32 N = 0;
+	for (bool b : Discovered) if (b) ++N;
+	return N;
 }
 
 void APrismDirector::RecordScore()
@@ -1591,7 +1680,21 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		SpawnLight(CellCenter(Row, Col, 90.f), PrismData::Unit(Result).Color, 22.f, Tile * 2.2f, 0.7f);
 		ScreenFlash(FLinearColor(1.f, 0.88f, 0.55f), 0.3f);
 		Pop(CellCenter(Row, Col, 120.f), TEXT("Fused!"), FLinearColor(0.6f, 1.f, 0.7f), 1.2f);
-		Say(FString::Printf(TEXT("Fused: %s!"), *PrismData::Unit(Result).Name), 2.f, FLinearColor(0.6f, 1.f, 0.7f));
+		const int32 RIdx = PrismData::RecipeIndex(Cell.Type, CardType);
+		if (RIdx >= 0 && Discover(RIdx))
+		{
+			// first time this recipe is fused: it joins the Fusion Codex
+			NewlyDiscovered = RIdx;
+			DiscoverFlash = 3.0f;
+			Pop(CellCenter(Row, Col, 150.f), TEXT("NEW!"), FLinearColor(1.f, 0.92f, 0.5f), 1.4f);
+			Say(FString::Printf(TEXT("New fusion discovered: %s!  (Codex %d/%d)"),
+				*PrismData::Unit(Result).Name, DiscoveredCount(), PrismData::Recipes().Num()),
+				3.f, FLinearColor(1.f, 0.92f, 0.5f));
+		}
+		else
+		{
+			Say(FString::Printf(TEXT("Fused: %s!"), *PrismData::Unit(Result).Name), 2.f, FLinearColor(0.6f, 1.f, 0.7f));
+		}
 	}
 	Glow -= D.Cost;
 	CardCooldown[SelectedCard] = D.Cooldown;
@@ -1641,6 +1744,7 @@ void APrismDirector::Tick(float DeltaSeconds)
 	// 0.1 s, so on a weak graphics card the game slows down instead of jumping
 	const float FrameDt = FMath::Min(DeltaSeconds, MaxFrameTime);
 	TickPortraits(FrameDt);
+	TickCodexPortraits(FrameDt);
 
 	if (Phase == EPhase::Playing && !bPaused && !bBook && !bHelp)
 	{
@@ -1672,6 +1776,20 @@ void APrismDirector::UpdateHoverHint()
 {
 	HoverHint.Reset();
 	bHoverHintGood = false;
+	HoverResult = EUnit::None;
+	HoverCellRow = HoverCellCol = -1;
+	// does the held card have any fusion partner on the board?  (drives the shimmer nudge)
+	bHoverFuseAvail = false;
+	if (Phase == EPhase::Playing && SelectedCard >= 0 && !bShovel && PrismData::CardUnits().IsValidIndex(SelectedCard))
+	{
+		const EUnit Held = PrismData::CardUnits()[SelectedCard];
+		for (int32 r = 0; r < Rows && !bHoverFuseAvail; ++r)
+			for (int32 c = 0; c < Cols; ++c)
+			{
+				const EUnit T = Grid[r][c].Type;
+				if (T != EUnit::None && PrismData::RecipeIndex(T, Held) >= 0) { bHoverFuseAvail = true; break; }
+			}
+	}
 	if (Phase != EPhase::Playing || HoverRow < 0) return;
 	const FDefender& Cell = Grid[HoverRow][HoverCol];
 	if (bShovel)
@@ -1682,7 +1800,14 @@ void APrismDirector::UpdateHoverHint()
 	if (SelectedCard < 0 || Cell.Type == EUnit::None) return;
 	const EUnit Card = PrismData::CardUnits()[SelectedCard];
 	const EUnit Result = PrismData::FuseResult(Cell.Type, Card);
-	if (Result != EUnit::None) { HoverHint = FString::Printf(TEXT("Fuse into %s"), *PrismData::Unit(Result).Name); bHoverHintGood = true; }
+	if (Result != EUnit::None)
+	{
+		HoverHint = FString::Printf(TEXT("Fuse into %s"), *PrismData::Unit(Result).Name);
+		bHoverHintGood = true;
+		HoverResult = Result;          // the HUD draws a ghost of this result on the hovered cell
+		HoverCellRow = HoverRow;
+		HoverCellCol = HoverCol;
+	}
 	else HoverHint = TEXT("No fusion");
 }
 
@@ -1700,6 +1825,7 @@ void APrismDirector::Simulate(float Dt)
 	ComboTimer -= Dt;
 	if (ComboTimer <= 0.f) ComboCount = 0;
 	LastBiteSfx -= Dt;
+	if (DiscoverFlash > 0.f) { DiscoverFlash -= Dt; if (DiscoverFlash <= 0.f) { DiscoverFlash = 0.f; NewlyDiscovered = -1; } }
 
 	SkyTimer -= Dt;
 	if (SkyTimer <= 0.f)

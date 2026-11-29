@@ -340,6 +340,13 @@ public:
 	FVector2D Mouse = FVector2D::ZeroVector;
 	FString HoverHint;
 	bool bHoverHintGood = false;
+	EUnit HoverResult = EUnit::None;   // fuse result under the held card this frame (ghost preview), None if no match
+	int32 HoverCellRow = -1;           // placed-defender cell the held card is hovering, for the ghost
+	int32 HoverCellCol = -1;
+	bool bHoverFuseAvail = false;      // a held card forms some recipe with a placed unit this frame (shimmer nudge)
+	TArray<bool> Discovered;           // index-aligned to PrismData::Recipes(); which recipes the player has found in play
+	int32 NewlyDiscovered = -1;        // recipe index to flash in the Codex after a fresh discovery (-1 = none)
+	float DiscoverFlash = 0.f;         // countdown for the discovery toast/flash
 	FString Banner;
 	float BannerLeft = 0.f;
 	FLinearColor BannerColor = FLinearColor::White;
@@ -360,6 +367,8 @@ public:
 
 	// live 3D portrait of each card's defender (null until built)
 	UTextureRenderTarget2D* Portrait(int32 Card) const;
+	// live 3D portrait of any unit, keyed by EUnit, for the Fusion Codex (null until built)
+	UTextureRenderTarget2D* CodexPortrait(EUnit Type) const;
 
 	// HUD reports what it drew (used by the self-test)
 	bool bHudDrewGlow = false;
@@ -388,6 +397,7 @@ public:
 private:
 	void BuildWorld();
 	void BuildPortraits();
+	void BuildCodexPortraits();   // one studio per unit for the Fusion Codex, captured only while the book is open
 	void SetupTitleDemo();
 	void ClearRun();
 	void Simulate(float Dt);
@@ -407,6 +417,13 @@ private:
 	void UpdateMusic();
 	void LoadScores();
 	void SaveScores() const;
+	void LoadDiscovered();                 // restore which recipes the player has found (keyed by result name, reorder-safe)
+	void SaveDiscovered() const;           // persist Discovered; skipped on test/automation runs
+	bool Discover(int32 RecipeIdx);        // mark a recipe found; returns true only when it was newly discovered
+public:
+	bool IsDiscovered(int32 RecipeIdx) const;   // read by the HUD (Codex book + card almanac gating)
+	int32 DiscoveredCount() const;              // read by the HUD (Codex counter)
+private:
 	void LoadSpeed();            // GameSpeedMgr.Start 0x180739320: restore the saved speed as its nearest gear
 	void SaveSpeed() const;
 	void RecordScore();
@@ -416,8 +433,10 @@ private:
 	void LoadMutator();              // read the saved mutator name, if any
 	void ApplyGraphics();
 	void TickPortraits(float Dt);
+	void TickCodexPortraits(float Dt);   // refresh the codex studios a few at a time, only while the book is open
 	int32 PortraitTurn = 0;
 	float PortraitWait = 0.f;
+	int32 CodexTurn = 0;
 	bool bTestRun = false;          // screenshot or self-test: never read or write the saved choice
 
 	// ActiveDiff() composition cache (see ActiveDiff/ActiveMut). EffKey* start at Count
@@ -506,6 +525,10 @@ private:
 	TArray<TObjectPtr<UTextureRenderTarget2D>> Portraits;
 	UPROPERTY()
 	TArray<TObjectPtr<USceneCaptureComponent2D>> PortraitCams;
+	UPROPERTY()
+	TArray<TObjectPtr<UTextureRenderTarget2D>> CodexPortraits;   // indexed by (int32)EUnit
+	UPROPERTY()
+	TArray<TObjectPtr<USceneCaptureComponent2D>> CodexCams;
 	UPROPERTY()
 	TObjectPtr<APostProcessVolume> LookVolume;
 	UPROPERTY()
