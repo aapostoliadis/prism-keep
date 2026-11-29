@@ -4,6 +4,8 @@ This build contains the original game's own files, for the private use of the pe
 
 # Prism Keep
 
+[![License: All Rights Reserved](https://img.shields.io/badge/license-All%20Rights%20Reserved-red.svg)](LICENSE)
+
 Grow light, plant crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
 
 ## Where the install files are
