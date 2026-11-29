@@ -88,7 +88,56 @@ Test switches:
 
 ## Building from source
 
-Unreal Engine 5.5. Open `Game.uproject` or build with UnrealBuildTool (`Build.bat GameEditor Win64 Development -Project=...`). Package with BuildCookRun (with `-cook`) into `Build/`. The whole level is built in code (`Source/Game/PrismDirector.cpp`, `PrismArt.cpp`). The only art assets are the three surface materials in `Content/Prism/`. `Tools/make_materials.py` regenerates them through the editor's Python commandlet. The program icon (a faceted prism gem on a night-blue tile with a gold rim) is `Resources/PrismKeep.ico`, drawn by `Tools/make_icon.py`, and `Source/Game.Target.cs` builds it into `Game.exe` instead of the engine's default icon. The Start menu and desktop shortcuts take their icon from `Game.exe`, so they show the gem too. The how-to-play pictures in `Content/HelpShots/` are frames of the game itself: `python Tools/make_help_shots.py --capture` runs the packaged game with `--help-shots` and crops the frames to each guide page (without `--capture` it reuses the frames already in `Saved/HelpShotsRaw`). Package again afterwards so the pictures go into `Build/`. After packaging, `python Tools/make_setup.py` makes `Installer/Prism Keep Setup.exe`. It compiles `Installer/Setup/Setup.cs` with the C# compiler that comes with Windows, then appends the packaged game and the install scripts as a zip archive.
+### Prerequisites
+
+- **Unreal Engine 5.5** (installed via the Epic Games Launcher; on this PC it is at `C:\Program Files\Epic Games\UE_5.5`). UnrealBuildTool and the .NET SDK it needs come bundled with the engine.
+- **Visual Studio 2022** with the **Desktop development with C++** and **Game development with C++** workloads, and the Windows 10/11 SDK.
+- **Windows 10 or 11, x64**, and a **DX12 GPU that supports Shader Model 6**.
+- **Python 3** on `PATH` (only for regenerating art, icon, help pictures and the installer — not for a plain build).
+
+The commands below are written to run from the repository root (the folder that holds `Game.uproject`). If your engine lives elsewhere, change the `UE_5.5` path to match.
+
+### Build the editor target
+
+Generate the IDE project files (optional, for editing in Visual Studio):
+
+```powershell
+& "C:\Program Files\Epic Games\UE_5.5\Engine\Build\BatchFiles\Build.bat" -projectfiles -project="$PWD\Game.uproject" -game -engine
+```
+
+Compile the editor target (`GameEditor`, Win64, Development):
+
+```powershell
+& "C:\Program Files\Epic Games\UE_5.5\Engine\Build\BatchFiles\Build.bat" GameEditor Win64 Development -Project="$PWD\Game.uproject" -waitmutex
+```
+
+Then run it either by opening `Game.uproject` in the Unreal Editor, or from the command line:
+
+```powershell
+& "C:\Program Files\Epic Games\UE_5.5\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\Game.uproject"
+```
+
+### Package a standalone build
+
+Cook and stage a Development build into `Build/` (this is what `Game.exe` under `Build/Windows` is produced from):
+
+```powershell
+& "C:\Program Files\Epic Games\UE_5.5\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="$PWD\Game.uproject" -platform=Win64 -clientconfig=Development -cook -build -stage -pak -archive -archivedirectory="$PWD\Build"
+```
+
+### Make the installer (optional)
+
+After packaging, build the one-file setup executable:
+
+```powershell
+python Tools/make_setup.py
+```
+
+This compiles `Installer/Setup/Setup.cs` with the C# compiler that ships with Windows, then appends the packaged game and the install scripts (`Install.ps1`, `Uninstall.ps1`) as a zip archive, producing `Installer/Prism Keep Setup.exe`.
+
+### How the project is put together
+
+The whole level is built in code (`Source/Game/PrismDirector.cpp`, `PrismArt.cpp`) — there is no level asset. The only art assets are the three surface materials in `Content/Prism/`; `Tools/make_materials.py` regenerates them through the editor's Python commandlet. The program icon (a faceted prism gem on a night-blue tile with a gold rim) is `Resources/PrismKeep.ico`, drawn by `Tools/make_icon.py`, and `Source/Game.Target.cs` builds it into `Game.exe` instead of the engine's default icon, so the Start menu and desktop shortcuts show the gem too. The how-to-play pictures in `Content/HelpShots/` are frames of the game itself: `python Tools/make_help_shots.py --capture` runs the packaged game with `--help-shots` and crops the frames to each guide page (without `--capture` it reuses the frames already in `Saved/HelpShotsRaw`); package again afterwards so the pictures go into `Build/`.
 
 ## Look
 
