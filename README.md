@@ -10,12 +10,14 @@ Grow light, plant crystal defenders on six lanes, and fuse them into stronger fo
 
 ## Where the install files are
 
-- **The install file:** `C:\Users\heatm\Downloads\downloads\app\Installer\Prism Keep Setup.exe` (about 440 MB). It is one file holding the whole game, so it's the only one you need. Double-click it to install the game (see "Installing it" below).
+Paths below are relative to the project folder (wherever you put this build).
+
+- **The install file:** `Installer\Prism Keep Setup.exe` (about 440 MB). It is one file holding the whole game, so it's the only one you need. Double-click it to install the game (see "Installing it" below).
 - **The other install files** in that same `Installer` folder are `Install Prism Keep.bat`, which installs straight from the build folder without the setup file, and the two plain-text scripts the installer runs, `Install.ps1` and `Uninstall.ps1`. `Installer\Setup` holds the installer's own source code.
-- **The game itself, ready to play without installing:** `C:\Users\heatm\Downloads\downloads\app\Build\Windows\Game.exe`.
+- **The game itself, ready to play without installing:** `Build\Windows\Game.exe`.
 - **After installing**, the game is in `%LOCALAPPDATA%\Programs\Prism Keep`, with shortcuts in the Start menu and on the desktop.
 
-To get there, open File Explorer, paste `C:\Users\heatm\Downloads\downloads\app\Installer` into the address bar and press Enter. The game's title screen also shows the install file's path, and pressing I there opens its folder with the file selected.
+To get there, open File Explorer and go to the `Installer` folder inside the project folder. The game's title screen also shows the install file's full path, and pressing I there opens its folder with the file selected.
 
 ## How to play
 
@@ -61,15 +63,13 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 
 ## Running it
 
-The game folder on this PC is:
+The game folder is `Build\Windows` inside the project folder.
 
-`C:\Users\heatm\Downloads\downloads\app\Build\Windows`
-
-Double-click `Game.exe` in that folder to play. To find it, open File Explorer, paste the path above into the address bar and press Enter. The title screen also shows the folder's path at the bottom, and pressing O there opens the folder (I opens the install file's folder). Your saved speed, graphics level and high scores are in `Game\Saved` inside that folder. If you move the folder, the title screen shows its new place.
+Double-click `Game.exe` in that folder to play. The title screen shows the folder's full path at the bottom, and pressing O there opens the folder (I opens the install file's folder). Your saved speed, graphics level and high scores are in `Game\Saved` inside that folder. If you move the folder, the title screen shows its new place.
 
 ## Installing it
 
-The install file is `Prism Keep Setup.exe` in `C:\Users\heatm\Downloads\downloads\app\Installer`. It is one file that holds the whole game, so it is the only file needed to install it on this PC. Double-click it. It:
+The install file is `Prism Keep Setup.exe` in the `Installer` folder of the project. It is one file that holds the whole game, so it is the only file needed to install it. Double-click it. It:
 - unpacks and copies the game to `%LOCALAPPDATA%\Programs\Prism Keep` (about 1 GB, no administrator rights needed);
 - adds a "Prism Keep" shortcut to the Start menu and the desktop;
 - lists the game under Settings > Apps > Installed apps.
