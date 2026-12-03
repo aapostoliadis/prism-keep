@@ -20,7 +20,6 @@ static class Setup
         Console.Title = "Prism Keep Setup";
         Console.WriteLine();
         Console.WriteLine("  Prism Keep - Setup");
-        Console.WriteLine("  This build is for the private use of the person who owns the original game, on their own computer.");
         Console.WriteLine();
 
         string self = Assembly.GetExecutingAssembly().Location;

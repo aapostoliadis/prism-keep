@@ -21,7 +21,6 @@ function Done([int]$Code, [string]$Msg) {
 
 Write-Host ''
 Write-Host "  $AppName - installer" -ForegroundColor Cyan
-Write-Host '  This build is for the private use of the person who owns the original game, on their own computer.'
 Write-Host ''
 
 # 1. find the packaged game: next to this script, or in ..\Build\Windows when run from app\Installer
