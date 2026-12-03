@@ -1,4 +1,4 @@
-This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
+Prism Keep is an original work. All rights are reserved by the author (see [LICENSE](LICENSE)); it is published publicly for viewing and reference only, and is not licensed for use, copying, redistribution, or resale.
 
 > Note: this build does **not** ship any files from the original game. Its rules and numbers (costs, HP, damage, recharge times, the 7.5 s sky drop worth 25 glow, the early-wave rule and its shield-weighted wave health, the ward pylon's 3.7 tiles/s run, the starting 500 glow, bolt speed and how glow motes hop and fly to the counter, the reach of the Gulpvine, Slamstone and Mistcap, the fusion pairs) were read from the person's own copy of the original and are listed with their function addresses in MECHANICS.md. Every name, shape, colour, word of text and line of code in Prism Keep was made fresh for this project; no decompiled code is included.
 
