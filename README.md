@@ -8,6 +8,8 @@ Prism Keep is an original work. All rights are reserved by the author (see [LICE
 
 Grow light, plant crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
 
+![Prism Keep — fusing defenders across the six lanes as the Murk advances](Docs/screenshot.png)
+
 ## Where the install files are
 
 Paths below are relative to the project folder (wherever you put this build).

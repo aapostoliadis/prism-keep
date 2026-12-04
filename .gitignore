@@ -34,3 +34,6 @@ Installer/*.zip
 _backup_nov7/
 shots/
 *.png
+
+# ...except the README screenshot
+!Docs/screenshot.png
