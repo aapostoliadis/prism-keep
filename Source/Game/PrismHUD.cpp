@@ -820,6 +820,10 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 		FString::Printf(TEXT("Mutator: %s"), *PrismData::Mutator(D->CurMutator).Name), TEXT("M"));
 	Pill(D->DailyButtonRect(), FLinearColor(0.98f, 0.82f, 0.35f), TEXT(">"),
 		FString::Printf(TEXT("Daily %s: %s"), *D->DailyDateLabel(), *PrismData::Mutator(D->DailyMutator()).Name), TEXT("C"));
+	// Field selector (own centred row): a plain two-way setting toggled in place, so it uses the same
+	// Pill weight as Difficulty/Mutator. Teal to stand apart from Help's green; "=" reads as the wider ground.
+	Pill(D->FieldButtonRect(), FLinearColor(0.4f, 0.82f, 0.76f), TEXT("="),
+		FString::Printf(TEXT("Field: %s"), D->bFrontier ? TEXT("Frontier") : TEXT("Classic")), TEXT("F"));
 	FadeLine(Canvas, Cx - 380 * s, Cx + 380 * s, Ht - 46 * s, 1.f, WithA(Dim, 0.4f));
 	Txt(TEXT("Six lanes, one keep.  Hold the light until the Murk breaks.      Press  H  for how to play."),
 		Cx, Ht - 28 * s, 13 * s, Dim, 1);
@@ -832,7 +836,7 @@ void APrismHUD::DrawTopBar(APrismDirector* D, float s)
 {
 	const TArray<EUnit>& Cards = PrismData::CardUnits();
 	const FBox2D G = D->GlowRect();
-	const FBox2D Last = D->CardRect(Cards.Num());
+	const FBox2D Last = D->CardRect(Cards.Num() + 1);   // rightmost slot (the glove) — sets the tray's right edge
 
 	// tray behind the whole bar
 	{
@@ -960,25 +964,56 @@ void APrismHUD::DrawTopBar(APrismDirector* D, float s)
 		else Stroke(Canvas, X, Y, W, H, R, FMath::Max(1.f, 1.1f * s), bHot ? Cyan : RimTop, RimBot);
 	}
 
-	// remove tool
+	// trash can (delete tool): click to arm and bin the next unit, or drop a glove-carried defender straight onto it
 	{
-		const float X = float(Last.Min.X), Y = float(Last.Min.Y), W = float(Last.GetSize().X), H = float(Last.GetSize().Y), R = 8 * s;
+		const FBox2D Sh = D->CardRect(Cards.Num());
+		const float X = float(Sh.Min.X), Y = float(Sh.Min.Y), W = float(Sh.GetSize().X), H = float(Sh.GetSize().Y), R = 8 * s;
 		const bool bOn = D->bShovel;
+		const bool bCarry = D->bGlove && D->GloveFromRow >= 0;   // a defender is in hand: the can lights up as a drop target
+		const bool bLit = bOn || bCarry;
 		const FLinearColor Rd(1.f, 0.45f, 0.35f, 1.f);
-		if (bOn) Halo(Canvas, X, Y, W, H, R, (9 + 3 * FMath::Sin(Now * 6.f)) * s, WithA(Rd, 0.5f));
-		RRect(Canvas, X, Y, W, H, R, bOn ? FLinearColor(0.32f, 0.10f, 0.09f, 0.97f) : FLinearColor(0.10f, 0.06f, 0.08f, 0.95f), FLinearColor(0.03f, 0.02f, 0.04f, 0.97f));
+		if (bLit) Halo(Canvas, X, Y, W, H, R, (9 + 3 * FMath::Sin(Now * 6.f)) * s, WithA(Rd, bCarry ? 0.7f : 0.5f));
+		RRect(Canvas, X, Y, W, H, R, bLit ? FLinearColor(0.32f, 0.10f, 0.09f, 0.97f) : FLinearColor(0.10f, 0.06f, 0.08f, 0.95f), FLinearColor(0.03f, 0.02f, 0.04f, 0.97f));
 		const float Cx = X + W * 0.5f, Cy = Y + 31 * s;
-		Disc(Canvas, Cx, Cy, 22 * s, WithA(Rd, 0.28f), WithA(Rd, 0.f), false);
-		// trowel: blade and handle
-		const FVector2D Tip(Cx - 12 * s, Cy + 12 * s), Neck(Cx + 3 * s, Cy - 3 * s), Grip(Cx + 13 * s, Cy - 13 * s);
-		const FVector2D Dir = (Neck - Tip).GetSafeNormal(), N(-Dir.Y, Dir.X);
-		Tri(Tip, Neck + N * 8 * s, Neck - N * 8 * s, FLinearColor(0.95f, 0.97f, 1.f), FLinearColor(0.55f, 0.6f, 0.7f), FLinearColor(0.75f, 0.8f, 0.88f));
+		Disc(Canvas, Cx, Cy, 22 * s, WithA(Rd, bLit ? 0.34f : 0.28f), WithA(Rd, 0.f), false);
+		// trash can: a tapered steel bin with a lifted lid, a handle and three ribs
+		const FLinearColor BinHi(0.93f, 0.95f, 0.99f), BinLo(0.55f, 0.60f, 0.70f), Rib(0.40f, 0.44f, 0.52f);
+		const FVector2D TL(Cx - 10 * s, Cy - 6 * s), TR(Cx + 10 * s, Cy - 6 * s), BR(Cx + 7 * s, Cy + 15 * s), BL(Cx - 7 * s, Cy + 15 * s);
+		Tri(TL, TR, BR, BinHi, BinHi, BinLo);
+		Tri(TL, BR, BL, BinHi, BinLo, BinLo);
 		Flush(Canvas);
-		Seg(Canvas, Neck, Grip, 5 * s, FLinearColor(0.75f, 0.42f, 0.2f), FLinearColor(0.5f, 0.26f, 0.12f));
-		Txt(TEXT("Remove"), Cx, Y + 68 * s, 10.5f * s, Ink, 1, true);
+		Seg(Canvas, FVector2D(Cx - 5 * s, Cy - 2 * s), FVector2D(Cx - 4 * s, Cy + 13 * s), 1.8f * s, Rib, Rib);
+		Seg(Canvas, FVector2D(Cx,        Cy - 2 * s), FVector2D(Cx,        Cy + 13 * s), 1.8f * s, Rib, Rib);
+		Seg(Canvas, FVector2D(Cx + 5 * s, Cy - 2 * s), FVector2D(Cx + 4 * s, Cy + 13 * s), 1.8f * s, Rib, Rib);
+		RRect(Canvas, Cx - 12 * s, Cy - 11 * s, 24 * s, 5 * s, 2.5f * s, BinHi, BinLo);     // lid
+		RRect(Canvas, Cx - 3.5f * s, Cy - 15 * s, 7 * s, 4 * s, 2 * s, BinHi, BinLo);        // handle
+		Flush(Canvas);
+		Txt(TEXT("Trash"), Cx, Y + 68 * s, 10.5f * s, Ink, 1, true);
 		float Kw = 0.f;
 		KeyCap(Cx - 8.5f * s, Y + H - 12 * s, TEXT("Q"), s, Kw);
-		Stroke(Canvas, X, Y, W, H, R, bOn ? 2.2f * s : FMath::Max(1.f, 1.1f * s), WithA(Rd, bOn ? 1.f : 0.6f), WithA(Rd, bOn ? 0.6f : 0.2f));
+		Stroke(Canvas, X, Y, W, H, R, bLit ? 2.2f * s : FMath::Max(1.f, 1.1f * s), WithA(Rd, bLit ? 1.f : 0.6f), WithA(Rd, bLit ? 0.6f : 0.2f));
+	}
+
+	// move tool (the Glove): lift a placed defender and set it down on an empty tile
+	{
+		const float X = float(Last.Min.X), Y = float(Last.Min.Y), W = float(Last.GetSize().X), H = float(Last.GetSize().Y), R = 8 * s;
+		const bool bOn = D->bGlove;
+		const FLinearColor Gn(0.5f, 0.85f, 0.95f, 1.f);   // cool teal, distinct from the red Remove
+		if (bOn) Halo(Canvas, X, Y, W, H, R, (9 + 3 * FMath::Sin(Now * 6.f)) * s, WithA(Gn, 0.5f));
+		RRect(Canvas, X, Y, W, H, R, bOn ? FLinearColor(0.09f, 0.22f, 0.27f, 0.97f) : FLinearColor(0.06f, 0.09f, 0.11f, 0.95f), FLinearColor(0.02f, 0.03f, 0.05f, 0.97f));
+		const float Cx = X + W * 0.5f, Cy = Y + 31 * s;
+		Disc(Canvas, Cx, Cy, 22 * s, WithA(Gn, 0.28f), WithA(Gn, 0.f), false);
+		// a simple glove/hand: a rounded palm with a thumb nub and four finger caps
+		const FLinearColor Pal(0.92f, 0.96f, 1.f), PalLo(0.6f, 0.72f, 0.82f);
+		RRect(Canvas, Cx - 10 * s, Cy - 6 * s, 20 * s, 15 * s, 6 * s, Pal, PalLo);          // palm
+		RRect(Canvas, Cx - 16 * s, Cy + 1 * s, 8 * s, 7 * s, 3.5f * s, Pal, PalLo);          // thumb
+		for (int32 f = 0; f < 4; ++f)
+			RRect(Canvas, Cx - 9 * s + f * 5.f * s, Cy - 15 * s, 4 * s, 11 * s, 2 * s, Pal, PalLo);   // fingers
+		Flush(Canvas);
+		Txt(TEXT("Move"), Cx, Y + 68 * s, 10.5f * s, Ink, 1, true);
+		float Kw = 0.f;
+		KeyCap(Cx - 8.5f * s, Y + H - 12 * s, TEXT("E"), s, Kw);
+		Stroke(Canvas, X, Y, W, H, R, bOn ? 2.2f * s : FMath::Max(1.f, 1.1f * s), WithA(Gn, bOn ? 1.f : 0.6f), WithA(Gn, bOn ? 0.6f : 0.2f));
 	}
 	D->bHudDrewCards = true;
 }
@@ -1062,7 +1097,7 @@ void APrismHUD::DrawFooter(APrismDirector* D, float s)
 	VRect(Canvas, 0, Ht - 44 * s, Canvas->ClipX, 44 * s, Clear, FLinearColor(0.f, 0.f, 0.02f, 0.55f));
 	struct FKey { const TCHAR* Key; const TCHAR* What; };
 	const FKey Keys[] = {
-		{ TEXT("1-9  0  -"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("remove") }, { TEXT("RMB"), TEXT("cancel") },
+		{ TEXT("1-9  0  -"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
 		{ TEXT("Tab"), TEXT("recipes") }, { TEXT("P"), TEXT("pause") }, { TEXT("R"), TEXT("restart") }, { TEXT("M"), TEXT("menu") },
 		{ TEXT("H"), TEXT("help") } };
 
@@ -1291,7 +1326,7 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 	// damaged defenders
 	for (int32 r = 0; r < Rows; ++r)
 	{
-		for (int32 c = 0; c < Cols; ++c)
+		for (int32 c = 0; c < D->FieldCols; ++c)
 		{
 			const FDefender& Df = D->Grid[r][c];
 			if (Df.Type == EUnit::None) continue;
@@ -1309,7 +1344,7 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		const EUnit Held = PrismData::CardUnits()[D->SelectedCard];
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 4.5f);
 		for (int32 r = 0; r < Rows; ++r)
-			for (int32 c = 0; c < Cols; ++c)
+			for (int32 c = 0; c < D->FieldCols; ++c)
 			{
 				if (r == D->HoverRow && c == D->HoverCol) continue; // hovered cell has its own treatment
 				const EUnit T = D->Grid[r][c].Type;
@@ -1330,8 +1365,8 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		FVector2D Sc[4];
 		bool bOk = true;
 		for (int32 i = 0; i < 4; ++i) bOk &= D->ProjectToScreen(Corners[i], Sc[i]);
-		const bool bTool = D->SelectedCard >= 0 || D->bShovel;
-		const FLinearColor C = bTool ? (D->bShovel ? FLinearColor(1.f, 0.45f, 0.35f) : Gold) : FLinearColor(0.6f, 0.9f, 1.f);
+		const bool bTool = D->SelectedCard >= 0 || D->bShovel || D->bGlove;
+		const FLinearColor C = bTool ? (D->bShovel ? FLinearColor(1.f, 0.45f, 0.35f) : D->bGlove ? FLinearColor(0.5f, 0.85f, 0.95f) : Gold) : FLinearColor(0.6f, 0.9f, 1.f);
 		if (bOk)
 		{
 			const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 5.f);
@@ -1874,7 +1909,7 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 			{ TEXT("Each lane has one ward pylon at the edge of the Keep."),
 			  TEXT("If the Murk gets close, the pylon fires and runs down the lane, clearing everything in its way."),
 			  TEXT("It only works once per lane. If anything gets past a used pylon, the run is lost."),
-			  TEXT("Q or the Remove card takes a defender away. Right-click cancels what you are holding."), nullptr } };
+			  TEXT("Q or the Trash can takes a defender away; drag one onto it with the glove to bin it. Right-click cancels what you are holding."), nullptr } };
 		float Ty = Iy + 12 * s;
 		const float Tx = Ix + Iw + 40 * s, MaxW = X + Pw - 28 * s - Tx;
 		for (int32 i = 0; i < 5 && Text[Page][i]; ++i) Para(Text[Page][i], Tx, Ty, MaxW, 14 * s, FLinearColor(0.86f, 0.91f, 0.97f));
@@ -1883,7 +1918,7 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 	{
 		struct FRow { const TCHAR* Key; const TCHAR* What; };
 		const FRow Rows2[] = {
-			{ TEXT("1-9 0 -"), TEXT("pick a card") }, { TEXT("Q"), TEXT("remove a defender") }, { TEXT("RMB"), TEXT("cancel") },
+			{ TEXT("1-9 0 -"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
 			{ TEXT("Tab"), TEXT("recipe book") }, { TEXT("P / Esc"), TEXT("pause") }, { TEXT("R"), TEXT("restart the run") },
 			{ TEXT("M"), TEXT("main menu") }, { TEXT("H / F1"), TEXT("this guide") },
 			{ TEXT("F"), TEXT("speed up a step") }, { TEXT("Shift+F"), TEXT("slow down a step") }, { TEXT("T"), TEXT("slow motion on/off") },

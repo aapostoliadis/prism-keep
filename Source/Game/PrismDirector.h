@@ -30,6 +30,7 @@ struct FDefender
 	float Age = 0.f;
 	float ChewLeft = 0.f;      // swallowers: busy chewing
 	float SlamTimer = 0.f;
+	int32 Level = 1;           // rank: 1..MaxDefenderLevel; raised by dropping this defender's own card on it
 	APrismPiece* Piece = nullptr;
 };
 
@@ -181,6 +182,9 @@ public:
 	void HandleCancel();
 	void HandleKeyCard(int32 Index);
 	void HandleShovelKey();
+	void HandleGloveKey();
+	void GloveReturn();   // if the glove is carrying a defender, set it back down on the tile it came from
+	void TrashHeld();     // delete the defender the glove is carrying (dropped onto the trash can)
 	void TogglePause();
 	void ToggleBook();
 	void HandleRestart();
@@ -242,6 +246,11 @@ public:
 	// ---- run mutator (own design; an optional twist cycled on the title screen) ----
 	void CycleMutator();                        // None -> Swarm -> Juggernaut -> Blitz -> None
 	FBox2D MutatorButtonRect() const;           // "Mutator: X" cycle pill on the title screen
+
+	// ---- field width (own design; Classic single-screen board or the wide scrolling Frontier) ----
+	void CycleField();                          // Classic <-> Frontier; sets FieldCols and rebuilds the board
+	FBox2D FieldButtonRect() const;             // "Field: X" cycle pill on the title screen
+	bool bFrontier = false;                     // true -> runs start on the wide scrolling Frontier field
 
 	// ---- daily seeded challenge (own design; one fixed twist per calendar day) ----
 	int32 DailySeedToday() const;               // stable integer derived from today's Y/M/D (or the test override)
@@ -335,6 +344,10 @@ public:
 	TArray<float> CardCooldown;
 	int32 SelectedCard = -1;
 	bool bShovel = false;
+	bool bGlove = false;            // the Move tool: pick a placed defender up and set it down on an empty tile
+	FDefender GloveHeld;            // the defender currently carried by the glove (its live Piece travels with it)
+	int32 GloveFromRow = -1;        // tile the carried defender was lifted from (-1 = carrying nothing)
+	int32 GloveFromCol = -1;
 	int32 HoverRow = -1;
 	int32 HoverCol = -1;
 	FVector2D Mouse = FVector2D::ZeroVector;
@@ -354,7 +367,15 @@ public:
 	int32 TotalWaves = 0;
 	int32 BossRound = 0;
 	float RunTime = 0.f;
-	FDefender Grid[PrismConst::Rows][PrismConst::Cols];
+	FDefender Grid[PrismConst::Rows][PrismConst::MaxCols];   // only columns [0, FieldCols) are in play
+	int32 FieldCols = PrismConst::Cols;   // active board width (<= MaxCols); wider than Cols makes a scrolling field
+	int32 WideOverride = 0;               // dev "--wide N": pins the width for any run this launch (0 = none, use the Field toggle)
+	// right-edge play bounds slide out with a scrolling field (all in tile units); the Keep side
+	// (DefeatX and the left-hand loss line) never moves, so those references stay the raw constants.
+	float FieldEdgeShift() const { return float(FieldCols - PrismConst::Cols); }
+	float SpawnEdgeX()     const { return PrismConst::SpawnX      + FieldEdgeShift(); }  // where a wave appears
+	float TargetEdgeX()    const { return PrismConst::TargetableX + FieldEdgeShift(); }  // first shootable x
+	float BulletMaxX()     const { return 10.5f                   + FieldEdgeShift(); }  // a bolt dies past here
 	bool Pylon[PrismConst::Rows] = { true, true, true, true, true, true };
 	TArray<FEnemy> Enemies;
 	TArray<FMote> Motes;
@@ -396,6 +417,7 @@ public:
 
 private:
 	void BuildWorld();
+	void BuildField();            // (re)builds the width-dependent board (lawn, surroundings, keep) at the current FieldCols
 	void BuildPortraits();
 	void BuildCodexPortraits();   // one studio per unit for the Fusion Codex, captured only while the book is open
 	void SetupTitleDemo();
@@ -455,10 +477,10 @@ private:
 	void DamageEnemy(FEnemy& E, float Damage, float Slow = 0.f, bool bPierce = false);   // bPierce: past shields
 	void KillEnemy(FEnemy& E);
 	bool EnemyCoversRow(const FEnemy& E, int32 Row) const;
-	void FireBolt(int32 Row, int32 Col, const FUnitDef& D, float LobTarget = -1.f, float Dir = 1.f, float Offset = 0.f);
+	void FireBolt(int32 Row, int32 Col, const FUnitDef& D, float LobTarget = -1.f, float Dir = 1.f, float Offset = 0.f, float DmgMult = 1.f);
 	float RemainingWaveHealth() const;
 	void Blast(int32 Row, float X, float RadiusTiles, int32 RowRadius, float Damage, float Freeze, const FLinearColor& Color, float Slow = 0.f);
-	void Spray(int32 Row, float Cx, const FUnitDef& D);
+	void Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult = 1.f);
 	void SpawnMote(const FVector& At, int32 Value, bool bFromSky);
 	void SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);
 	void SpawnSparks(const FVector& At, const FLinearColor& Color, int32 Count, float Speed, float Size = 0.07f);
@@ -534,11 +556,21 @@ private:
 	UPROPERTY()
 	TObjectPtr<APrismPiece> GrassPiece;
 	UPROPERTY()
+	TObjectPtr<APrismPiece> KeepPiece;   // the keep structure (left edge); tracked so BuildField can rebuild it
+	UPROPERTY()
 	TObjectPtr<UPrismSynthWave> Synth;
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> AudioOut;
 	FVector CamBase = FVector::ZeroVector;
 	float ShakeAmt = 0.f;   // seconds of shake left
+	// horizontal scrolling: on a field wider than Cols the camera pans along +X to follow the fight.
+	// CamPanX is the live offset (world uu) added to CamBase; it eases toward CamPanTarget, clamped to
+	// [0, (FieldCols - Cols) * Tile] so the view never slides past either end. On a standard board the
+	// clamp range is empty, so the camera stays fixed exactly as before.
+	float CamPanX = 0.f;
+	float CamPanTarget = 0.f;
+	float CamLookTimer = 0.f;   // seconds left on a "look at the incoming wave" pan toward the right edge
+	static constexpr float CamLookHold = 1.3f;   // how long that wave glance lingers before settling back
 	float LastBiteSfx = 0.f;
 	EPhase LastPhase = EPhase::Title;
 	int32 LastWave = 0;
@@ -622,6 +654,24 @@ private:
 	int32 ShGlowAmount = 0;               // the placed Sunhaven's GlowAmount (the value its motes carry)
 	int32 ShGlowMotes0 = 0;               // motes of that value on the board before forcing a glow (expect 0)
 	int32 ShGlowMotesMax = 0;             // most motes of that value seen at once after forcing a glow tick
+	// rank-up self-test: drop a defender's own card on it to merge Lv N -> N+1, scaling HP and damage by LevelMult
+	bool bRankPlacedOk = false;           // a fresh Shard Spitter was planted via the real card gesture (starts Lv1)
+	int32 RankLevelFinal = 0;             // its level after three more same-card drops (expect the MaxDefenderLevel cap)
+	bool bRankCapHeld = false;            // the fourth drop was refused at the cap (level held at MaxDefenderLevel)
+	float RankHP0 = 0.f;                  // the base (Lv1) HP of a Shard Spitter
+	float RankHPNow = 0.f;                // the leveled defender's HP (expect base x LevelMult(cap))
+	APrismPiece* RankTarget = nullptr;    // lone held enemy a single Lv-cap bolt strikes
+	float RankTargetHealth0 = 0.f;        // its HP+Armor+Shield at spawn
+	float RankTargetHealthLast = -1.f;    // sampled each tick while alive
+	bool bRankTargetSeen = false;         // the bolt target was observed alive after the shot
+	float RankBoltExpect = 0.f;           // expected loss = base BoltDamage x LevelMult(cap)
+
+	// glove ("Move" tool) self-test state
+	bool bGlovePlacedOk = false;          // a Glowbud was planted on the source tile to be moved
+	bool bGloveLifted = false;            // the glove picked it up: source tile emptied, carry armed
+	bool bGloveMovedOk = false;           // it was set down on the target tile, same live piece, carry cleared
+	FVector GloveMovedPos = FVector::ZeroVector;   // the moved piece's actor location after the drop
+	FVector GloveExpectPos = FVector::ZeroVector;  // the target tile's cell centre (what the piece should sit at)
 
 	// puzzle-test ("--puzzle-test FILE") state
 	FString PuzzleTestPath;
