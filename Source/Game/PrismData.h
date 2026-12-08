@@ -6,7 +6,10 @@
 namespace PrismConst
 {
 	constexpr int32 Rows = 6;
-	constexpr int32 Cols = 9;
+	constexpr int32 Cols = 9;                // the standard board width: one screen, no scrolling
+	constexpr int32 FrontierCols = 13;       // the selectable wide "Frontier" field: scrolls, ~1.44x the standard width
+	constexpr int32 MaxCols = 15;            // widest a scrolling field may be; sizes the Grid array
+	constexpr int32 MaxDefenderLevel = 3;    // in-run rank-up cap: drop a defender's own card on it to merge Lv N -> N+1
 	constexpr float Tile = 100.f;            // 1 tile = 1 m = 100 uu
 	// GameAPP.Awake 0x1807194b0: Application.targetFrameRate = 200 (0xc8) and Time.maximumDeltaTime = 0.1
 	// (0x3dcccccd @0x182a9cb24), set once at start-up and the same whatever the options say

@@ -1553,6 +1553,50 @@ void APrismDirector::BuildWorld()
 		Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 	}
 
+	// the width-dependent board (lawn, surroundings, murk zone, keep) lives in BuildField so a
+	// mode change can re-lay it at the chosen width; the pylons below are width-independent and stay here
+	BuildField();
+
+	// ---- ward pylons, one per lane
+	for (int32 r = 0; r < Rows; ++r)
+	{
+		APrismPiece* Py = NewPiece(FVector(PylonX * Tile, LaneY(r), 0.f));
+		if (!Py) continue;
+		FArt PF(Py, Assets);
+		PF.Part(EShape::Tile, FVector(0, 0, 6), FVector(0.42f, 0.42f, 0.14f), FLinearColor(0.38f, 0.36f, 0.4f));
+		PF.Part(EShape::Cylinder, FVector(0, 0, 30), FVector(0.15f, 0.15f, 0.42f), FLinearColor(0.5f, 0.48f, 0.52f), R0, -1, EMat::Gloss);
+		PF.Part(EShape::Torus, FVector(0, 0, 50), FVector(0.3f, 0.3f, 0.4f), FLinearColor(0.85f, 0.7f, 0.3f), R0, -1, EMat::Gloss, false);
+		PF.Part(EShape::Torus, FVector(0, 0, 14), FVector(0.3f, 0.3f, 0.4f), FLinearColor(0.3f, 0.28f, 0.32f), R0, -1, EMat::Gloss, false);
+		const int32 Bob = PF.Group(FVector(0, 0, 70));
+		PF.Anim(Bob, EAnim::Bob, 3.f, 0.5f, r * 1.2f);
+		const int32 Spin = PF.Group(FVector::ZeroVector, R0, Bob);
+		PF.Anim(Spin, EAnim::Spin, 60.f, 1.f, r * 40.f);
+		PF.Part(EShape::Gem, FVector::ZeroVector, FVector(0.16f, 0.16f, 0.28f), FLinearColor(0.3f, 1.4f, 1.9f), R0, Spin, EMat::Glow, false);
+		PF.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.3f), FLinearColor(0.3f, 0.9f, 1.f, 0.2f), R0, Bob, EMat::Ghost, false);
+		const int32 RingSpin = PF.Group(FVector(0, 0, 8));
+		PF.Anim(RingSpin, EAnim::Spin, -30.f, 1.f);
+		PF.Part(EShape::Ring, FVector::ZeroVector, FVector(0.6f, 0.6f, 0.6f), FLinearColor(0.3f, 1.2f, 1.6f), R0, RingSpin, EMat::Glow, false);
+		PylonPieces.Add(Py);
+	}
+}
+
+// (re)builds the width-dependent board at the current FieldCols. Called once from BuildWorld and
+// again whenever a run starts on a different width; the pylons (width-independent) stay in BuildWorld.
+// The RandomStream is re-seeded from the same constant each call, so the layout is deterministic.
+void APrismDirector::BuildField()
+{
+	using namespace PrismArtLocal;
+	using namespace PrismConst;
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	// tear down any field a previous build left, so a mode change can re-lay it at the new width
+	if (GrassPiece) { GrassPiece->Destroy(); GrassPiece = nullptr; }
+	if (KeepPiece)  { KeepPiece->Destroy();  KeepPiece  = nullptr; }
+
+	// a wider field pushes the enemy-arrival "murk" strip out past the extra columns
+	const float MurkShift = FieldEdgeShift() * Tile;
+
 	FRandomStream S(20261103);
 
 	// ---- ground and lawn
@@ -1574,7 +1618,7 @@ void APrismDirector::BuildWorld()
 	};
 	for (int32 r = 0; r < Rows; ++r)
 	{
-		for (int32 c = 0; c < Cols; ++c)
+		for (int32 c = 0; c < FieldCols; ++c)
 		{
 			const bool bAlt = ((r + c) % 2) == 0;
 			FLinearColor TC = bAlt ? FLinearColor(0.16f, 0.36f, 0.1f) : FLinearColor(0.2f, 0.43f, 0.12f);
@@ -1684,12 +1728,12 @@ void APrismDirector::BuildWorld()
 		F.Deco(EShape::Sphere, P0 + FVector(0, 3, H + 2), FVector(0.04f), FLinearColor(1.f, 0.85f, 0.2f), R0, -1, EMat::Gloss, false);
 	}
 
-	// ---- murk zone where enemies arrive (right side)
-	F.Deco(EShape::Cube, FVector(1180, 322, -4.7f), FVector(5.2f, 12.5f, 0.08f), FLinearColor(0.07f, 0.05f, 0.08f), R0, -1, EMat::Matte, false);
-	F.Deco(EShape::Cube, FVector(955, 322, -4.6f), FVector(0.6f, 12.5f, 0.08f), FLinearColor(0.1f, 0.12f, 0.06f), R0, -1, EMat::Matte, false);
+	// ---- murk zone where enemies arrive (right side); slides out so it stays past a wider field
+	F.Deco(EShape::Cube, FVector(1180 + MurkShift, 322, -4.7f), FVector(5.2f, 12.5f, 0.08f), FLinearColor(0.07f, 0.05f, 0.08f), R0, -1, EMat::Matte, false);
+	F.Deco(EShape::Cube, FVector(955 + MurkShift, 322, -4.6f), FVector(0.6f, 12.5f, 0.08f), FLinearColor(0.1f, 0.12f, 0.06f), R0, -1, EMat::Matte, false);
 	for (int32 i = 0; i < 26; ++i)
 	{
-		const FVector P0(940.f + S.FRandRange(0.f, 420.f), S.FRandRange(-350.f, 764.f), 0.f);
+		const FVector P0(940.f + MurkShift + S.FRandRange(0.f, 420.f), S.FRandRange(-350.f, 764.f), 0.f);
 		const int32 Kind = i % 4;
 		if (Kind == 0)
 		{
@@ -1715,7 +1759,7 @@ void APrismDirector::BuildWorld()
 	}
 	for (int32 i = 0; i < 8; ++i)
 	{
-		const int32 Wisp = F.Group(FVector(960.f + S.FRandRange(0.f, 350.f), S.FRandRange(-250.f, 704.f), S.FRandRange(30.f, 80.f)));
+		const int32 Wisp = F.Group(FVector(960.f + MurkShift + S.FRandRange(0.f, 350.f), S.FRandRange(-250.f, 704.f), S.FRandRange(30.f, 80.f)));
 		F.Anim(Wisp, EAnim::Bob, S.FRandRange(6.f, 12.f), S.FRandRange(0.2f, 0.4f), S.FRandRange(0.f, 6.f));
 		F.Deco(EShape::Sphere, FVector::ZeroVector, FVector(0.06f), FLinearColor(0.5f, 1.6f, 0.9f), R0, Wisp, EMat::Glow, false);
 		F.Deco(EShape::Sphere, FVector::ZeroVector, FVector(0.2f), FLinearColor(0.4f, 1.f, 0.7f, 0.18f), R0, Wisp, EMat::Ghost, false);
@@ -1724,6 +1768,7 @@ void APrismDirector::BuildWorld()
 	// ---- the keep on the left
 	if (APrismPiece* K = NewPiece(FVector(-170.f, 322.f, 0.f)))
 	{
+		KeepPiece = K;   // tracked so a width change can tear the field down and re-lay it
 		FArt KF(K, Assets);
 		const FLinearColor Stone(0.46f, 0.43f, 0.4f), StoneD(0.34f, 0.31f, 0.3f), Roof(0.45f, 0.15f, 0.18f);
 		KF.Deco(EShape::Cube, FVector(0, 0, 55), FVector(0.6f, 7.f, 1.1f), Stone, R0, -1, EMat::Matte, true);
@@ -1764,28 +1809,6 @@ void APrismDirector::BuildWorld()
 		// ivy
 		for (int32 k = 0; k < 14; ++k)
 			KF.Deco(EShape::BushB, FVector(30.f, S.FRandRange(-340.f, 340.f), S.FRandRange(10.f, 80.f)), FVector(0.25f, 0.3f, 0.3f), Mul(Moss, S.FRandRange(0.7f, 1.1f)), R0, -1, EMat::Matte, false);
-	}
-
-	// ---- ward pylons, one per lane
-	for (int32 r = 0; r < Rows; ++r)
-	{
-		APrismPiece* Py = NewPiece(FVector(PylonX * Tile, LaneY(r), 0.f));
-		if (!Py) continue;
-		FArt PF(Py, Assets);
-		PF.Part(EShape::Tile, FVector(0, 0, 6), FVector(0.42f, 0.42f, 0.14f), FLinearColor(0.38f, 0.36f, 0.4f));
-		PF.Part(EShape::Cylinder, FVector(0, 0, 30), FVector(0.15f, 0.15f, 0.42f), FLinearColor(0.5f, 0.48f, 0.52f), R0, -1, EMat::Gloss);
-		PF.Part(EShape::Torus, FVector(0, 0, 50), FVector(0.3f, 0.3f, 0.4f), FLinearColor(0.85f, 0.7f, 0.3f), R0, -1, EMat::Gloss, false);
-		PF.Part(EShape::Torus, FVector(0, 0, 14), FVector(0.3f, 0.3f, 0.4f), FLinearColor(0.3f, 0.28f, 0.32f), R0, -1, EMat::Gloss, false);
-		const int32 Bob = PF.Group(FVector(0, 0, 70));
-		PF.Anim(Bob, EAnim::Bob, 3.f, 0.5f, r * 1.2f);
-		const int32 Spin = PF.Group(FVector::ZeroVector, R0, Bob);
-		PF.Anim(Spin, EAnim::Spin, 60.f, 1.f, r * 40.f);
-		PF.Part(EShape::Gem, FVector::ZeroVector, FVector(0.16f, 0.16f, 0.28f), FLinearColor(0.3f, 1.4f, 1.9f), R0, Spin, EMat::Glow, false);
-		PF.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.3f), FLinearColor(0.3f, 0.9f, 1.f, 0.2f), R0, Bob, EMat::Ghost, false);
-		const int32 RingSpin = PF.Group(FVector(0, 0, 8));
-		PF.Anim(RingSpin, EAnim::Spin, -30.f, 1.f);
-		PF.Part(EShape::Ring, FVector::ZeroVector, FVector(0.6f, 0.6f, 0.6f), FLinearColor(0.3f, 1.2f, 1.6f), R0, RingSpin, EMat::Glow, false);
-		PylonPieces.Add(Py);
 	}
 }
 
