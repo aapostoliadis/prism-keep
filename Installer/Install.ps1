@@ -7,6 +7,7 @@ param(
     [string]$Target = '',          # where to install (default: %LOCALAPPDATA%\Programs\Prism Keep)
     [switch]$NoShortcuts,          # skip the Start menu and desktop shortcuts
     [switch]$NoRegister,           # skip the Installed apps entry
+    [switch]$NoPrereq,             # skip installing the bundled Visual C++ runtime
     [switch]$Quiet                 # no "press Enter" pause at the end
 )
 $ErrorActionPreference = 'Stop'
@@ -57,6 +58,29 @@ if ((Test-Path $SrcSaved) -and -not (Test-Path $DstSaved)) {
     & robocopy $SrcSaved $DstSaved *.txt *.csv /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
 }
 if (-not (Test-Path (Join-Path $Target 'Game.exe'))) { Done 1 'Copying failed: Game.exe is missing in the install folder.' }
+
+# 3b. install the Visual C++ runtime the game needs (bundled with the game; nothing is downloaded).
+#     UEPrereqSetup checks what is already present and exits quickly when nothing is needed, so this
+#     is a no-op on PCs that already have the runtime. The first install on a fresh PC may show a
+#     one-time Windows admin prompt. Never fatal: a failure here only prints how to run it by hand.
+if (-not $NoPrereq) {
+    $Prereq = Join-Path $Target 'Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe'
+    if (Test-Path $Prereq) {
+        Write-Host '  Making sure the Visual C++ runtime is installed...'
+        try {
+            $pp = Start-Process -FilePath $Prereq -ArgumentList '/quiet','/norestart' -Wait -PassThru
+            if ($pp.ExitCode -eq 0 -or $pp.ExitCode -eq 3010) {
+                Write-Host '  Runtime is ready.' -ForegroundColor Green
+            } else {
+                Write-Host "  Runtime installer returned code $($pp.ExitCode). If the game will not start, run this once:" -ForegroundColor Yellow
+                Write-Host "    $Prereq" -ForegroundColor Yellow
+            }
+        } catch {
+            Write-Host '  Could not run the runtime installer automatically. If the game will not start, run this once:' -ForegroundColor Yellow
+            Write-Host "    $Prereq" -ForegroundColor Yellow
+        }
+    }
+}
 
 # 4. the uninstaller goes into the install folder
 $Uninst = Join-Path $Here 'Uninstall.ps1'
