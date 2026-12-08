@@ -1376,7 +1376,10 @@ void APrismDirector::SaveScores() const
 void APrismDirector::LoadDiscovered()
 {
 	const TArray<FRecipe>& R = PrismData::Recipes();
-	Discovered.Init(false, R.Num());
+	// Recipes are shown up front: the Codex starts fully unlocked instead of gating each
+	// entry behind its first fusion, so card tooltips and the Codex book never show ?????? / ???.
+	// The CSV load below is now a no-op kept only for backward save compatibility; nothing is hidden.
+	Discovered.Init(true, R.Num());
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *DiscoveredFile())) return;
 	for (const FString& Raw : Lines)
