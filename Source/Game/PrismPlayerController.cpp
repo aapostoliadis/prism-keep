@@ -98,6 +98,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::C) && D->Phase == EPhase::Title) { D->StartDaily(); return; }   // C launches today's daily challenge
 	if (WasInputKeyJustPressed(EKeys::O) && D->Phase == EPhase::Title) D->OpenGameFolder();
 	if (WasInputKeyJustPressed(EKeys::I) && D->Phase == EPhase::Title) D->ShowSetupFile();
+	if (WasInputKeyJustPressed(EKeys::F) && D->Phase == EPhase::Title) { D->CycleField(); return; }   // F toggles the field: Classic <-> wide Frontier (in-game F is Step Speed, below)
 	if (WasInputKeyJustPressed(EKeys::SpaceBar)) D->CallNextWave();
 
 	const FKey Cards[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
@@ -106,6 +107,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(Cards[i])) D->HandleKeyCard(i);
 
 	if (WasInputKeyJustPressed(EKeys::Q)) D->HandleShovelKey();
+	if (WasInputKeyJustPressed(EKeys::E)) D->HandleGloveKey();
 	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
 	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
 	if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();

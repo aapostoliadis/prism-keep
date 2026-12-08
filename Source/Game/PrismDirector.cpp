@@ -232,6 +232,22 @@ void APrismDirector::BeginPlay()
 		}
 	}
 
+	{
+		// "--wide N" starts a scrolling field N columns wide (clamped to [Cols, MaxCols]); the camera
+		// pans to follow the fight. Omitted, or N <= Cols, keeps the standard single-screen board.
+		// Parsed before BuildWorld so the lawn is laid out at the full width.
+		const FString WideArg = ArgValue(TEXT("wide")).TrimStartAndEnd();
+		if (!WideArg.IsEmpty())
+		{
+			FieldCols = FMath::Clamp(FCString::Atoi(*WideArg), PrismConst::Cols, PrismConst::MaxCols);
+			WideOverride = FieldCols;   // pins this width for runs started this launch, over the Field toggle
+		}
+		// "--frontier" pre-selects the wide Frontier field on the title, exactly as the F pill would
+		// (screenshots, tests). Unlike --wide it leaves WideOverride clear, so a run started from here
+		// takes the real player path: StartMode reads bFrontier and re-lays the board at FrontierCols.
+		if (FString(FCommandLine::Get()).Contains(TEXT("-frontier"))) bFrontier = true;
+	}
+
 	if (!Assets.Load())
 	{
 		UE_LOG(LogTemp, Error, TEXT("Prism Keep: engine basic shapes are missing from the build"));
@@ -471,12 +487,40 @@ void APrismDirector::TickJuice(float RealDt)
 			const bool bBig = (Mode == EMode::BossRush) || (Wave % 10 == 0) || (TotalWaves > 0 && Wave >= TotalWaves);
 			Sfx(ESfx::Horn, bBig ? 1.f : 0.55f, bBig ? 0.85f : 1.f);
 			if (bBig) { Shake(); ScreenFlash(FLinearColor(0.7f, 0.35f, 1.f), 0.3f); }
+			// on a scrolling field, glance at the far edge so the player sees the wave arrive
+			if (FieldCols > PrismConst::Cols) CamLookTimer = CamLookHold;
 		}
 		LastWave = Wave; LastBossRound = BossRound;
 	}
 	if (Phase == EPhase::Title) { LastWave = 0; LastBossRound = 0; }
 
-	// camera shake around the fixed board camera
+	// horizontal auto-follow: on a field wider than one screen the camera eases along +X toward
+	// where the fight is. The pan range is [0, (FieldCols - Cols) * Tile]; on a standard board it is
+	// empty, CamPanX stays 0, and the framing is exactly as before.
+	{
+		const float PanSpan = (FieldCols - PrismConst::Cols) * PrismConst::Tile;
+		if (PanSpan > 0.f)
+		{
+			float FocusX;
+			if (CamLookTimer > 0.f)
+			{
+				// a fresh wave: glance at the far edge where the Murks are pouring in, then settle
+				CamLookTimer = FMath::Max(0.f, CamLookTimer - RealDt);
+				FocusX = FieldCols * PrismConst::Tile;
+			}
+			else if (Phase == EPhase::Playing && Near < 90.f)
+				FocusX = Near * PrismConst::Tile;   // the lead Murk: where the line is being held
+			else
+				FocusX = 0.f;                       // nothing pressing: rest back on the Keep
+			// centre the view on FocusX (one screen is Cols tiles wide), clamped inside the field
+			CamPanTarget = FMath::Clamp(FocusX - PrismConst::Cols * PrismConst::Tile * 0.5f, 0.f, PanSpan);
+		}
+		else CamPanTarget = 0.f;
+		// ease toward the target; a wave glance snaps a touch quicker than the settle back
+		CamPanX = FMath::FInterpTo(CamPanX, CamPanTarget, RealDt, CamLookTimer > 0.f ? 3.5f : 2.f);
+	}
+
+	// camera shake around the fixed board camera, plus the horizontal pan offset
 	if (Camera)
 	{
 		// same strength the whole time: a fresh random point in a small sphere each frame, then snap back
@@ -487,7 +531,7 @@ void APrismDirector::TickJuice(float RealDt)
 			ShakeAmt = FMath::Max(0.f, ShakeAmt - RealDt);
 		}
 		else ShakeAmt = 0.f;
-		Camera->SetActorLocation(CamBase + Off);
+		Camera->SetActorLocation(CamBase + Off + FVector(CamPanX, 0.f, 0.f));
 	}
 	UpdateMusic();
 }
@@ -579,7 +623,7 @@ void APrismDirector::SetupTitleDemo()
 void APrismDirector::ClearRun()
 {
 	for (int32 r = 0; r < Rows; ++r)
-		for (int32 c = 0; c < Cols; ++c)
+		for (int32 c = 0; c < FieldCols; ++c)
 			RemoveUnit(r, c);
 	for (FEnemy& E : Enemies) Dispose(E.Piece);
 	for (FBolt& B : Bolts) Dispose(B.Piece);
@@ -592,7 +636,9 @@ void APrismDirector::ClearRun()
 		Pylon[r] = true;
 		if (PylonPieces.IsValidIndex(r) && PylonPieces[r]) PylonPieces[r]->SetActorHiddenInGame(false);
 	}
-	SelectedCard = -1; bShovel = false; bPaused = false; bBook = false; bHelp = false;
+	SelectedCard = -1; bShovel = false; bGlove = false; bPaused = false; bBook = false; bHelp = false;
+	if (GloveHeld.Piece) Dispose(GloveHeld.Piece);   // a defender in the glove's hand isn't in the grid loop above
+	GloveHeld = FDefender(); GloveFromRow = GloveFromCol = -1;
 	for (float& C : CardCooldown) C = 0.f;
 	Wave = 0; BossRound = 0; RunTime = 0.f; BannerLeft = 0.f;
 	bDailyRun = false;   // a fresh run is not a daily until StartDaily re-arms it
@@ -601,6 +647,11 @@ void APrismDirector::ClearRun()
 void APrismDirector::StartMode(EMode M)
 {
 	ClearRun();
+	// apply the chosen field width and re-lay the board for it; a Classic run clears any pan a prior
+	// Frontier run left on the camera, a Frontier run lets the Tick pan/"look" logic take over
+	FieldCols = WideOverride > 0 ? WideOverride : (bFrontier ? PrismConst::FrontierCols : PrismConst::Cols);
+	BuildField();
+	CamPanX = 0.f; CamPanTarget = 0.f; CamLookTimer = 0.f;
 	Mode = M;
 	Phase = EPhase::Playing;
 	LastRank = -1; LastPoints = 0; bScores = false; bGraphics = false;
@@ -617,9 +668,9 @@ void APrismDirector::StartMode(EMode M)
 	Sfx(ESfx::Horn, 0.7f);
 	switch (M)
 	{
-	case EMode::Standard: Say(TEXT("Hold the six lanes for 20 waves"), 4.f, FLinearColor(0.6f, 0.95f, 1.f)); break;
-	case EMode::BossRush: Say(TEXT("Boss Rush: four rounds of giants"), 4.f, FLinearColor(1.f, 0.6f, 0.4f)); break;
-	case EMode::Endless:  Say(TEXT("Endless Murk: survive as long as you can"), 4.f, FLinearColor(0.85f, 0.6f, 1.f)); break;
+	case EMode::Standard: Say(bFrontier ? TEXT("Frontier: hold the wide front for 20 waves") : TEXT("Hold the six lanes for 20 waves"), 4.f, FLinearColor(0.6f, 0.95f, 1.f)); break;
+	case EMode::BossRush: Say(bFrontier ? TEXT("Frontier Boss Rush: four rounds of giants") : TEXT("Boss Rush: four rounds of giants"), 4.f, FLinearColor(1.f, 0.6f, 0.4f)); break;
+	case EMode::Endless:  Say(bFrontier ? TEXT("Frontier Endless: survive the wide murk") : TEXT("Endless Murk: survive as long as you can"), 4.f, FLinearColor(0.85f, 0.6f, 1.f)); break;
 	}
 }
 
@@ -645,7 +696,7 @@ FBox2D APrismDirector::CardRect(int32 Index) const
 	// now sits below the cards, not beside them). If the full tray (every card + the shovel
 	// slot) would run off the right edge, squeeze the pitch/width so the last slot stops a
 	// hair short of it — the tray stays on-screen at any aspect.
-	const int32 Slots = PrismData::CardUnits().Num() + 1;   // + shovel
+	const int32 Slots = PrismData::CardUnits().Num() + 2;   // + shovel + glove
 	const float RightLimit = ViewSize.X - 8.f * s;
 	const float NaturalRight = StartX + (Slots - 1) * Pitch + W;
 	if (NaturalRight > RightLimit && RightLimit > StartX + W)
@@ -822,6 +873,26 @@ void APrismDirector::CycleMutator()
 	if (!bTestRun) FFileHelper::SaveStringToFile(PrismData::Mutator(CurMutator).Name, *MutatorFile());
 }
 
+FBox2D APrismDirector::FieldButtonRect() const
+{
+	// Centred on its own row just below the Mutator|Daily pair, so the title's lower block reads
+	// Difficulty|Puzzles / Mutator|Daily / Field. A single wide pill - it is a plain two-way toggle.
+	const float s = UiScale();
+	const float Cx = ViewSize.X * 0.5f;
+	const FVector2D C(Cx, MenuButtonRect(2).Max.Y + 178 * s);
+	return FBox2D(C - FVector2D(140 * s, 15 * s), C + FVector2D(140 * s, 15 * s));
+}
+
+void APrismDirector::CycleField()
+{
+	// Classic <-> Frontier on the title screen. Only flips the flag; the width is applied (and the
+	// board re-laid) at run start in StartMode, so the title board and its demo stay at Classic width
+	// while the choice is pending. Puzzles always force Classic regardless of this.
+	if (Phase != EPhase::Title) return;
+	bFrontier = !bFrontier;
+	Sfx(ESfx::Click, 0.8f, bFrontier ? 1.15f : 0.9f);
+}
+
 // ---- daily seeded challenge: one fixed mutator per calendar day, same for every launch that day ----
 int32 APrismDirector::DailySeedToday() const
 {
@@ -920,6 +991,11 @@ void APrismDirector::StartPuzzle(int32 Index)
 	const FPuzzleDef& P = All[PuzzleIndex];
 
 	ClearRun();
+	// puzzles are authored for the standard single-screen board: force Classic width (unless a dev
+	// "--wide" override pins it), re-lay the board, and drop any camera pan a prior Frontier run left
+	FieldCols = WideOverride > 0 ? WideOverride : PrismConst::Cols;
+	BuildField();
+	CamPanX = 0.f; CamPanTarget = 0.f; CamLookTimer = 0.f;
 	Mode = EMode::Puzzle;
 	Phase = EPhase::Playing;
 	LastRank = -1; LastPoints = 0; bScores = false; bGraphics = false; bDifficulty = false; bPuzzle = false;
@@ -936,7 +1012,7 @@ void APrismDirector::StartPuzzle(int32 Index)
 
 	// the authored board: units the player starts with in place
 	for (const FPuzzlePlace& Pl : P.Preplaced)
-		if (Pl.Row >= 0 && Pl.Row < Rows && Pl.Col >= 0 && Pl.Col < Cols)
+		if (Pl.Row >= 0 && Pl.Row < Rows && Pl.Col >= 0 && Pl.Col < FieldCols)
 			PlaceUnit(Pl.Row, Pl.Col, Pl.Unit);
 
 	// the whole enemy script is queued up front; TickWaves drains Pending by Delay, and the
@@ -1419,7 +1495,7 @@ bool APrismDirector::ScreenToCell(const FVector2D& Screen, int32& Row, int32& Co
 	const FVector P = O + D * (-O.Z / D.Z);
 	Col = FMath::FloorToInt(P.X / Tile);
 	Row = FMath::FloorToInt(P.Y / Lane);
-	return Row >= 0 && Row < Rows && Col >= 0 && Col < Cols;
+	return Row >= 0 && Row < Rows && Col >= 0 && Col < FieldCols;
 }
 
 float APrismDirector::Progress() const
@@ -1523,6 +1599,7 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		if (DifficultyButtonRect().IsInside(Screen)) { ToggleDifficulty(); return; }
 		if (PuzzleButtonRect().IsInside(Screen)) { TogglePuzzle(); return; }
 		if (MutatorButtonRect().IsInside(Screen)) { CycleMutator(); return; }
+		if (FieldButtonRect().IsInside(Screen)) { CycleField(); return; }
 		if (DailyButtonRect().IsInside(Screen)) { Sfx(ESfx::Click); StartDaily(); return; }
 		for (int32 i = 0; i < 3; ++i)
 			if (MenuButtonRect(i).IsInside(Screen)) { Sfx(ESfx::Click); StartMode((EMode)i); return; }
@@ -1554,7 +1631,14 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 	{
 		if (CardRect(i).IsInside(Screen)) { HandleKeyCard(i); return; }
 	}
-	if (CardRect(NumCards).IsInside(Screen)) { HandleShovelKey(); return; }
+	if (CardRect(NumCards).IsInside(Screen))
+	{
+		// the trash can doubles as a drop target: dropping a glove-carried defender on it deletes the defender
+		if (bGlove && GloveFromRow >= 0) TrashHeld();
+		else HandleShovelKey();
+		return;
+	}
+	if (CardRect(NumCards + 1).IsInside(Screen)) { HandleGloveKey(); return; }
 
 	int32 R, C;
 	if (ScreenToCell(Screen, R, C)) TryPlace(R, C);
@@ -1567,8 +1651,10 @@ void APrismDirector::HandleCancel()
 	if (bGraphics) { bGraphics = false; return; }
 	if (bDifficulty) { bDifficulty = false; return; }
 	if (bBook) { bBook = false; return; }
+	GloveReturn();
 	SelectedCard = -1;
 	bShovel = false;
+	bGlove = false;
 }
 
 void APrismDirector::HandleKeyCard(int32 Index)
@@ -1580,7 +1666,9 @@ void APrismDirector::HandleKeyCard(int32 Index)
 	}
 	if (Phase != EPhase::Playing || !PrismData::CardUnits().IsValidIndex(Index)) return;
 	if (!CardAllowed(Index)) { Sfx(ESfx::Click, 0.5f, 0.7f); return; }   // locked out of this puzzle's loadout
+	GloveReturn();
 	bShovel = false;
+	bGlove = false;
 	SelectedCard = (SelectedCard == Index) ? -1 : Index;
 	Sfx(ESfx::Click, 0.7f, SelectedCard >= 0 ? 1.1f : 0.9f);
 }
@@ -1588,9 +1676,52 @@ void APrismDirector::HandleKeyCard(int32 Index)
 void APrismDirector::HandleShovelKey()
 {
 	if (Phase != EPhase::Playing) return;
+	GloveReturn();
 	SelectedCard = -1;
+	bGlove = false;
 	bShovel = !bShovel;
 	Sfx(ESfx::Click, 0.7f, bShovel ? 0.8f : 0.9f);
+}
+
+void APrismDirector::HandleGloveKey()
+{
+	if (Phase != EPhase::Playing) return;
+	// leaving the tool while still holding a defender sets it back where it came from
+	if (bGlove) GloveReturn();
+	SelectedCard = -1;
+	bShovel = false;
+	bGlove = !bGlove;
+	Sfx(ESfx::Click, 0.7f, bGlove ? 0.8f : 0.9f);
+}
+
+void APrismDirector::GloveReturn()
+{
+	if (GloveFromRow < 0 || GloveFromCol < 0) return;   // carrying nothing
+	// the lifted piece never moved from its origin cell, so restoring the cell record is enough
+	if (Grid[GloveFromRow][GloveFromCol].Type == EUnit::None)
+	{
+		Grid[GloveFromRow][GloveFromCol] = GloveHeld;
+		if (GloveHeld.Piece) { GloveHeld.Piece->SetActorLocation(CellCenter(GloveFromRow, GloveFromCol, 0.f)); GloveHeld.Piece->Kick(0.6f); }
+	}
+	else if (GloveHeld.Piece)
+	{
+		Dispose(GloveHeld.Piece);   // origin was refilled somehow; don't leak the carried actor
+	}
+	GloveHeld = FDefender();
+	GloveFromRow = GloveFromCol = -1;
+}
+
+void APrismDirector::TrashHeld()
+{
+	if (GloveFromRow < 0 || GloveFromCol < 0) return;   // carrying nothing to toss
+	// a puff of dust rises from the tile the piece was lifted off, then the carried actor is disposed
+	SpawnSparks(CellCenter(GloveFromRow, GloveFromCol, 10.f), FLinearColor(0.55f, 0.42f, 0.25f), 12, 220.f, 0.06f);
+	if (GloveHeld.Piece) Dispose(GloveHeld.Piece);
+	GloveHeld = FDefender();
+	GloveFromRow = GloveFromCol = -1;
+	bGlove = false;
+	Sfx(ESfx::Shovel);
+	Say(TEXT("Tossed in the trash"), 1.3f, FLinearColor(1.f, 0.7f, 0.4f));
 }
 
 void APrismDirector::TogglePause()
@@ -1634,6 +1765,12 @@ void APrismDirector::HandleMenu()
 
 // ------------------------------------------------------------------ placing and fusing
 
+// rank-up scaling: Lv1 = x1.00 (baseline, so an un-ranked board is unchanged), Lv2 = x1.35, Lv3 = x1.70
+static float LevelMult(int32 Level)
+{
+	return 1.f + 0.35f * float(FMath::Max(0, Level - 1));
+}
+
 bool APrismDirector::TryPlace(int32 Row, int32 Col)
 {
 	FDefender& Cell = Grid[Row][Col];
@@ -1648,6 +1785,30 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		bShovel = false;
 		return true;
 	}
+	if (bGlove)
+	{
+		if (GloveFromRow < 0)
+		{
+			// first click: lift the defender off this tile. The cell record is saved and cleared
+			// WITHOUT disposing the actor, so the same live piece travels to wherever it is set down.
+			if (Cell.Type == EUnit::None) { Sfx(ESfx::Error); Say(TEXT("Nothing here to move"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+			GloveHeld = Cell;
+			GloveFromRow = Row; GloveFromCol = Col;
+			Cell = FDefender();
+			if (GloveHeld.Piece) { GloveHeld.Piece->Kick(1.f); GloveHeld.Piece->Flash(0.15f); }
+			Sfx(ESfx::Click, 0.8f, 1.2f);
+			return true;
+		}
+		// second click: set the carried defender down. Only an empty tile accepts it.
+		if (Cell.Type != EUnit::None) { Sfx(ESfx::Error); Say(TEXT("That tile is taken"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+		Cell = GloveHeld;
+		if (Cell.Piece) { Cell.Piece->SetActorLocation(CellCenter(Row, Col, 0.f)); Cell.Piece->Kick(1.f); Cell.Piece->Flash(0.15f); }
+		GloveHeld = FDefender();
+		GloveFromRow = GloveFromCol = -1;
+		bGlove = false;
+		Sfx(ESfx::Plant);
+		return true;
+	}
 	if (SelectedCard < 0) return false;
 	const EUnit CardType = PrismData::CardUnits()[SelectedCard];
 	const FUnitDef& D = PrismData::Unit(CardType);
@@ -1659,6 +1820,32 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		PlaceUnit(Row, Col, CardType);
 		Sfx(ESfx::Plant);
 		Pop(CellCenter(Row, Col, 90.f), FString::Printf(TEXT("-%d"), int32(D.Cost)), FLinearColor(0.75f, 0.85f, 1.f), 0.8f);
+	}
+	else if (Cell.Type == CardType)
+	{
+		// rank-up: dropping a defender's own card on it merges the two into one higher rank (Lv N -> N+1)
+		if (Cell.Level >= PrismConst::MaxDefenderLevel)
+		{
+			Sfx(ESfx::Error);
+			Say(FString::Printf(TEXT("%s is already at max rank (Lv %d)"), *D.Name, PrismConst::MaxDefenderLevel), 2.f, FLinearColor(1.f, 0.7f, 0.4f));
+			return false;
+		}
+		Cell.Level++;
+		Cell.HP = D.HP * LevelMult(Cell.Level);   // the merge restores it to the new, higher max
+		if (Cell.Piece)
+		{
+			// the crystal grows and brightens a step with each rank, so the board reads the level at a glance
+			Cell.Piece->SetBaseScale(FVector(1.f + 0.12f * float(Cell.Level - 1)));
+			Cell.Piece->SetBrightness(1.f + 0.28f * float(Cell.Level - 1));
+			Cell.Piece->Kick(1.f);
+			Cell.Piece->Flash(0.3f);
+		}
+		SpawnFx(CellCenter(Row, Col, 50.f), 1.1f, PrismData::Unit(Cell.Type).Color * 2.f, 0.4f, 1.5f);
+		SpawnRing(CellCenter(Row, Col, 6.f), 1.0f, PrismData::Unit(Cell.Type).Color * 2.5f, 0.55f, 2.0f);
+		SpawnSparks(CellCenter(Row, Col, 60.f), PrismData::Unit(Cell.Type).Color * 3.f, 14, 280.f, 0.06f);
+		Sfx(ESfx::Fuse);
+		Pop(CellCenter(Row, Col, 120.f), FString::Printf(TEXT("Lv %d"), Cell.Level), FLinearColor(1.f, 0.9f, 0.5f), 1.2f);
+		Say(FString::Printf(TEXT("%s ranked up to Lv %d!"), *D.Name, Cell.Level), 2.f, FLinearColor(1.f, 0.92f, 0.6f));
 	}
 	else
 	{
@@ -1784,17 +1971,35 @@ void APrismDirector::UpdateHoverHint()
 	{
 		const EUnit Held = PrismData::CardUnits()[SelectedCard];
 		for (int32 r = 0; r < Rows && !bHoverFuseAvail; ++r)
-			for (int32 c = 0; c < Cols; ++c)
+			for (int32 c = 0; c < FieldCols; ++c)
 			{
-				const EUnit T = Grid[r][c].Type;
-				if (T != EUnit::None && PrismData::RecipeIndex(T, Held) >= 0) { bHoverFuseAvail = true; break; }
+				const FDefender& Gd = Grid[r][c];
+				// nudge if the held card either fuses with this defender or ranks it up (its own kind, below the cap)
+				if (Gd.Type != EUnit::None &&
+					(PrismData::RecipeIndex(Gd.Type, Held) >= 0 || (Gd.Type == Held && Gd.Level < PrismConst::MaxDefenderLevel)))
+				{ bHoverFuseAvail = true; break; }
 			}
 	}
 	if (Phase != EPhase::Playing || HoverRow < 0) return;
 	const FDefender& Cell = Grid[HoverRow][HoverCol];
 	if (bShovel)
 	{
-		if (Cell.Type != EUnit::None) { HoverHint = FString::Printf(TEXT("Remove %s"), *PrismData::Unit(Cell.Type).Name); bHoverHintGood = true; }
+		if (Cell.Type != EUnit::None) { HoverHint = FString::Printf(TEXT("Trash %s"), *PrismData::Unit(Cell.Type).Name); bHoverHintGood = true; }
+		return;
+	}
+	if (bGlove)
+	{
+		if (GloveFromRow < 0)
+		{
+			// not yet carrying: any occupied tile can be lifted
+			if (Cell.Type != EUnit::None) { HoverHint = FString::Printf(TEXT("Move %s"), *PrismData::Unit(Cell.Type).Name); bHoverHintGood = true; }
+		}
+		else
+		{
+			// carrying: an empty tile is a valid drop, an occupied one is not
+			if (Cell.Type == EUnit::None) { HoverHint = FString::Printf(TEXT("Place %s here"), *PrismData::Unit(GloveHeld.Type).Name); bHoverHintGood = true; }
+			else HoverHint = TEXT("Tile taken");
+		}
 		return;
 	}
 	if (SelectedCard < 0 || Cell.Type == EUnit::None) return;
@@ -1807,6 +2012,15 @@ void APrismDirector::UpdateHoverHint()
 		HoverResult = Result;          // the HUD draws a ghost of this result on the hovered cell
 		HoverCellRow = HoverRow;
 		HoverCellCol = HoverCol;
+	}
+	else if (Cell.Type == Card)
+	{
+		if (Cell.Level < PrismConst::MaxDefenderLevel)
+		{
+			HoverHint = FString::Printf(TEXT("Rank up to Lv %d"), Cell.Level + 1);
+			bHoverHintGood = true;
+		}
+		else HoverHint = FString::Printf(TEXT("%s is at max rank"), *PrismData::Unit(Cell.Type).Name);
 	}
 	else HoverHint = TEXT("No fusion");
 }
@@ -1831,7 +2045,7 @@ void APrismDirector::Simulate(float Dt)
 	if (SkyTimer <= 0.f)
 	{
 		SkyTimer = (Mode == EMode::BossRush) ? SkyMoteIntervalBossRush : SkyMoteInterval;
-		const FVector At = CellCenter(Rng.RandRange(0, Rows - 1), Rng.RandRange(SkyMoteFirstCol, Cols - 1), 650.f) + FVector(Rng.FRandRange(-30.f, 30.f), Rng.FRandRange(-20.f, 20.f), 0.f);
+		const FVector At = CellCenter(Rng.RandRange(0, Rows - 1), Rng.RandRange(SkyMoteFirstCol, FieldCols - 1), 650.f) + FVector(Rng.FRandRange(-30.f, 30.f), Rng.FRandRange(-20.f, 20.f), 0.f);
 		SpawnMote(At, SkyMoteValue, true);
 	}
 
@@ -1870,7 +2084,7 @@ void APrismDirector::TickWaves(float Dt)
 		{
 			const FPendingSpawn S = Pending[i];
 			Pending.RemoveAt(i);
-			SpawnEnemy(S.Type, S.Row, SpawnX + Rng.FRandRange(0.f, 0.3f));
+			SpawnEnemy(S.Type, S.Row, SpawnEdgeX() + Rng.FRandRange(0.f, 0.3f));
 		}
 	}
 	if (bAutomated) return;   // the self-test spawns its own enemy
@@ -1942,6 +2156,7 @@ void APrismDirector::SpawnWave(int32 W)
 	float Budget = WaveBudgetUnit * ((Mode == EMode::Endless) ? 1.f + W : 1.f + FMath::FloorToFloat(0.8f * W));
 	if (Mode == EMode::Endless && W > 20) Budget *= FMath::Pow(EndlessGrowth, float(W - 20));
 	Budget *= ActiveDiff().BudgetMult;   // difficulty scales how much a wave spends (puzzles read Normal)
+	Budget *= float(FieldCols) / float(PrismConst::Cols);   // a wider Frontier field scales the wave up to fill the extra columns (1.0 on Classic)
 	if (bFlag) Budget = FMath::CeilToFloat(Budget * FlagMultiplier);
 
 	// pick weights and costs come from the original's enemy data (ZombieDataManager.LoadData 0x18072e4a0)
@@ -2168,11 +2383,12 @@ void APrismDirector::TickDefenders(float Dt)
 {
 	for (int32 r = 0; r < Rows; ++r)
 	{
-		for (int32 c = 0; c < Cols; ++c)
+		for (int32 c = 0; c < FieldCols; ++c)
 		{
 			FDefender& Df = Grid[r][c];
 			if (Df.Type == EUnit::None) continue;
 			const FUnitDef& D = PrismData::Unit(Df.Type);
+			const float LvMult = LevelMult(Df.Level);   // rank-up damage multiplier (1.0 at Lv1, so un-ranked play is unchanged)
 			const float Cx = c + 0.5f;
 			Df.Age += Dt;
 
@@ -2203,8 +2419,8 @@ void APrismDirector::TickDefenders(float Dt)
 					{
 						// the whole lane goes up in flame, straight past shields
 						for (FEnemy& E : Enemies)
-							if (!E.bDead && EnemyCoversRow(E, r) && E.X <= Cols + 0.8f) DamageEnemy(E, D.BlastDamage, 0.f, true);
-						for (int32 k = 0; k < Cols; ++k)
+							if (!E.bDead && EnemyCoversRow(E, r) && E.X <= FieldCols + 0.8f) DamageEnemy(E, D.BlastDamage * LvMult, 0.f, true);
+						for (int32 k = 0; k < FieldCols; ++k)
 						{
 							SpawnFx(CellCenter(r, k, 40.f), 0.7f, FLinearColor(3.f, 0.9f, 0.15f, 0.75f), 0.55f + 0.03f * k, 1.7f);
 							SpawnSparks(CellCenter(r, k, 30.f), FLinearColor(3.f, 1.3f, 0.25f), 5, 260.f);
@@ -2216,7 +2432,7 @@ void APrismDirector::TickDefenders(float Dt)
 					else
 					{
 						const bool bWholeBoard = D.BlastRadius >= Rows;   // Rime Prism: freezes every enemy on the board
-						Blast(r, Cx, bWholeBoard ? 12.f : 1.5f, D.BlastRadius, D.BlastDamage, D.FreezeSec, D.Color * 2.f);
+						Blast(r, Cx, bWholeBoard ? 12.f : 1.5f, D.BlastRadius, D.BlastDamage * LvMult, D.FreezeSec, D.Color * 2.f);
 					}
 					RemoveUnit(r, c);
 				}
@@ -2243,7 +2459,7 @@ void APrismDirector::TickDefenders(float Dt)
 				const FEnemy* Hit = nullptr;
 				for (const FEnemy& E : Enemies)
 				{
-					if (E.bDead || !EnemyCoversRow(E, r) || E.X > TargetableX) continue;
+					if (E.bDead || !EnemyCoversRow(E, r) || E.X > TargetEdgeX()) continue;
 					const float d = FMath::Abs(E.X - Cx);
 					if (d < D.TriggerRange && (!Hit || d < FMath::Abs(Hit->X - Cx))) Hit = &E;
 				}
@@ -2252,7 +2468,7 @@ void APrismDirector::TickDefenders(float Dt)
 					const bool bLeaper = D.TriggerRange > 0.6f;   // Slamstone jumps onto its target
 					const float At = bLeaper ? Hit->X : Cx;
 					const bool bWideBlast = D.BlastRadius > 0;
-					Blast(r, At, bWideBlast ? 1.5f : 0.6f, D.BlastRadius, D.BlastDamage, D.FreezeSec, bLeaper ? FLinearColor(0.5f, 0.45f, 0.35f, 0.7f) : D.Color * 2.f);
+					Blast(r, At, bWideBlast ? 1.5f : 0.6f, D.BlastRadius, D.BlastDamage * LvMult, D.FreezeSec, bLeaper ? FLinearColor(0.5f, 0.45f, 0.35f, 0.7f) : D.Color * 2.f);
 					if (bLeaper) { SpawnSparks(FVector(At * Tile, LaneY(r), 12.f), FLinearColor(0.45f, 0.4f, 0.3f), 18, 320.f, 0.09f); Sfx(ESfx::Smash, 1.f, 0.8f); Shake(); }
 					RemoveUnit(r, c);
 				}
@@ -2298,7 +2514,7 @@ void APrismDirector::TickDefenders(float Dt)
 						if (E.bDead || !E.bBiting || !EnemyCoversRow(E, r)) continue;
 						const float d = E.X - Cx;
 						const float Reach = BiteReach * FMath::Max(1.f, PrismData::Enemy(E.Type).Scale * 0.45f) + 0.05f;
-						if (d >= -0.1f && d <= Reach) { DamageEnemy(E, D.SlamDamage, 0.f, true); bAny = true; }
+						if (d >= -0.1f && d <= Reach) { DamageEnemy(E, D.SlamDamage * LvMult, 0.f, true); bAny = true; }
 					}
 					if (bAny)
 					{
@@ -2317,7 +2533,7 @@ void APrismDirector::TickDefenders(float Dt)
 				if (Df.BurstLeft > 0)
 				{
 					Df.BurstTimer -= Dt;
-					if (Df.BurstTimer <= 0.f) { FireBolt(r, c, D); Df.BurstLeft--; Df.BurstTimer = D.BoltSpacing; if (Df.Piece) Df.Piece->Kick(0.5f); }
+					if (Df.BurstTimer <= 0.f) { FireBolt(r, c, D, -1.f, 1.f, 0.f, LvMult); Df.BurstLeft--; Df.BurstTimer = D.BoltSpacing; if (Df.Piece) Df.Piece->Kick(0.5f); }
 				}
 				Df.FireTimer -= Dt;
 				if (Df.FireTimer <= 0.f)
@@ -2327,30 +2543,30 @@ void APrismDirector::TickDefenders(float Dt)
 					for (const FEnemy& E : Enemies)
 					{
 						if (E.bDead || !EnemyCoversRow(E, r)) continue;
-						if (E.X > Cx - 0.3f && E.X <= TargetableX && (!Nearest || E.X < Nearest->X)) Nearest = &E;
+						if (E.X > Cx - 0.3f && E.X <= TargetEdgeX() && (!Nearest || E.X < Nearest->X)) Nearest = &E;
 						if (D.BackBolts > 0 && E.X <= Cx - 0.3f && E.X > DefeatX) bBehind = true;
 					}
 					const bool bShoots = D.Bolts > 0 || D.bLobbed;
 					const bool bSprayNow = D.SprayRange > 0.f && Nearest && Nearest->X <= Cx + D.SprayRange;
 					if (bBehind)
 					{
-						for (int32 k = 0; k < D.BackBolts; ++k) FireBolt(r, c, D, -1.f, -1.f, 0.25f * k);
+						for (int32 k = 0; k < D.BackBolts; ++k) FireBolt(r, c, D, -1.f, -1.f, 0.25f * k, LvMult);
 						if (!Nearest) Df.FireTimer = D.FireInterval;
 					}
 					if (Nearest && (bShoots || bSprayNow))
 					{
-						if (bSprayNow) Spray(r, Cx, D);
+						if (bSprayNow) Spray(r, Cx, D, LvMult);
 						if (bShoots)
 						{
 							if (D.bLobbed)
 							{
 								const FEnemyDef& ND = PrismData::Enemy(Nearest->Type);
 								const float Lead = Nearest->bRage ? ND.RageSpeed : ND.Speed;   // about 1 s of flight
-								FireBolt(r, c, D, FMath::Max(Cx + 0.3f, Nearest->X - Lead));
+								FireBolt(r, c, D, FMath::Max(Cx + 0.3f, Nearest->X - Lead), 1.f, 0.f, LvMult);
 							}
 							else
 							{
-								FireBolt(r, c, D);
+								FireBolt(r, c, D, -1.f, 1.f, 0.f, LvMult);
 								Df.BurstLeft = D.Bolts - 1;
 								Df.BurstTimer = D.BoltSpacing;
 							}
@@ -2365,12 +2581,12 @@ void APrismDirector::TickDefenders(float Dt)
 	}
 }
 
-void APrismDirector::Spray(int32 Row, float Cx, const FUnitDef& D)
+void APrismDirector::Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult)
 {
 	// mist hits everything in reach and seeps straight through shields
 	for (FEnemy& E : Enemies)
-		if (!E.bDead && EnemyCoversRow(E, Row) && E.X >= Cx - 0.3f && E.X <= Cx + D.SprayRange + 0.2f && E.X <= TargetableX + 0.3f)
-			DamageEnemy(E, D.SprayDamage, D.SlowSec, true);
+		if (!E.bDead && EnemyCoversRow(E, Row) && E.X >= Cx - 0.3f && E.X <= Cx + D.SprayRange + 0.2f && E.X <= TargetEdgeX() + 0.3f)
+			DamageEnemy(E, D.SprayDamage * DmgMult, D.SlowSec, true);
 	const FLinearColor Mist = D.SlowSec > 0.f ? FLinearColor(0.75f, 0.92f, 1.f, 0.5f) : FLinearColor(0.8f, 0.6f, 1.f, 0.45f);
 	for (int32 k = 0; k < 7; ++k)
 	{
@@ -2383,17 +2599,17 @@ void APrismDirector::Spray(int32 Row, float Cx, const FUnitDef& D)
 	BoltHits++;
 }
 
-void APrismDirector::FireBolt(int32 Row, int32 Col, const FUnitDef& D, float LobTarget, float Dir, float Offset)
+void APrismDirector::FireBolt(int32 Row, int32 Col, const FUnitDef& D, float LobTarget, float Dir, float Offset, float DmgMult)
 {
 	FBolt B;
 	B.Row = Row;
 	B.Dir = Dir;
 	B.X = Dir > 0.f ? Col + 0.8f - Offset : Col + 0.2f + Offset;
-	B.Damage = D.BoltDamage;
+	B.Damage = D.BoltDamage * DmgMult;   // rank-up scales the bolt's direct hit and its splash alike
 	B.Slow = D.SlowSec;
 	B.bFreezeMeter = D.bFreezeMeter;
 	B.SplashR = D.SplashRadius;
-	B.SplashD = D.SplashDamage;
+	B.SplashD = D.SplashDamage * DmgMult;
 	B.ChainCount = D.ChainCount;
 	B.ChainRange = D.ChainRange;
 	B.ChainFalloff = D.ChainFalloff;
@@ -2451,7 +2667,7 @@ void APrismDirector::TickBolts(float Dt)
 			float Best = 0.f;
 			for (FEnemy& E : Enemies)
 			{
-				if (E.bDead || !EnemyCoversRow(E, B.Row) || E.X > TargetableX + 0.3f || (B.Skip && E.Piece == B.Skip)) continue;
+				if (E.bDead || !EnemyCoversRow(E, B.Row) || E.X > TargetEdgeX() + 0.3f || (B.Skip && E.Piece == B.Skip)) continue;
 			if (E.bUnder) continue;   // a burrower underground is out of reach even from above
 				const FEnemyDef& ED = PrismData::Enemy(E.Type);
 				const float Dist = FMath::Abs(E.X - B.TargetX);
@@ -2474,11 +2690,11 @@ void APrismDirector::TickBolts(float Dt)
 			{
 				// Bullet_cabbage_fire.HitZombie 0x180b02080: one small shell per tile on lanes row-1..row+1 and
 				// columns col-1..col+1 inside the board (centre tile included), each with damage / 3
-				const int32 HitCol = FMath::Clamp(FMath::FloorToInt(HitX), 0, Cols - 1);
+				const int32 HitCol = FMath::Clamp(FMath::FloorToInt(HitX), 0, FieldCols - 1);
 				for (int32 r = B.Row - LobBurstSpan; r <= B.Row + LobBurstSpan; ++r)
 					for (int32 c = HitCol - LobBurstSpan; c <= HitCol + LobBurstSpan; ++c)
 					{
-						if (r < 0 || r >= Rows || c < 0 || c >= Cols) continue;
+						if (r < 0 || r >= Rows || c < 0 || c >= FieldCols) continue;
 						FBolt S;
 						S.Row = r;
 						S.bLobbed = true;
@@ -2523,7 +2739,7 @@ void APrismDirector::TickBolts(float Dt)
 		FEnemy* Target = nullptr;
 		for (FEnemy& E : Enemies)
 		{
-			if (E.bDead || !EnemyCoversRow(E, B.Row) || E.X > TargetableX + 0.3f) continue;
+			if (E.bDead || !EnemyCoversRow(E, B.Row) || E.X > TargetEdgeX() + 0.3f) continue;
 			// a straight bolt flies past a drifter overhead and a burrower still underground
 			if (E.bUnder || IsFlying(E)) continue;
 			const float S = PrismData::Enemy(E.Type).Scale;
@@ -2594,7 +2810,7 @@ void APrismDirector::TickBolts(float Dt)
 			}
 			B.bDead = true;
 		}
-		else if (B.X > 10.5f || B.X < DefeatX - 0.5f) B.bDead = true;
+		else if (B.X > BulletMaxX() || B.X < DefeatX - 0.5f) B.bDead = true;
 		if (!B.bDead && B.Piece) B.Piece->SetActorLocation(FVector(B.X * Tile, LaneY(B.Row), 45.f));
 	}
 	for (FBolt& B : Bolts) if (B.bDead) Dispose(B.Piece);
@@ -2673,7 +2889,7 @@ void APrismDirector::TickSweeps(float Dt)
 			if (PrismData::Enemy(E.Type).bBoss) DamageEnemy(E, PylonBossDamage);
 			else KillEnemy(E);
 		}
-		if (S.X > Cols + 1.f) S.bDead = true;
+		if (S.X > FieldCols + 1.f) S.bDead = true;
 		else if (S.Piece)
 		{
 			S.Piece->SetActorLocation(FVector(S.X * Tile, LaneY(S.Row), 40.f));
@@ -2748,7 +2964,7 @@ void APrismDirector::TickEnemies(float Dt)
 			for (int32 r = 0; r < Rows && (IsFlying(E) || E.bUnder); ++r)
 			{
 				if (!EnemyCoversRow(E, r)) continue;
-				for (int32 c = 0; c < Cols; ++c)
+				for (int32 c = 0; c < FieldCols; ++c)
 				{
 					const FDefender& Df = Grid[r][c];
 					if (Df.Type == EUnit::None) continue;
@@ -2787,7 +3003,7 @@ void APrismDirector::TickEnemies(float Dt)
 		for (int32 r = 0; r < Rows; ++r)
 		{
 			if (!EnemyCoversRow(E, r)) continue;
-			for (int32 c = Cols - 1; c >= 0; --c)
+			for (int32 c = FieldCols - 1; c >= 0; --c)
 			{
 				const FDefender& Df = Grid[r][c];
 				if (Df.Type == EUnit::None) continue;
@@ -2909,7 +3125,7 @@ void APrismDirector::TickEnemies(float Dt)
 			}
 			// a siphon bleeds the player's glow reserve in a timed pulse while it is on the field: it taxes the
 				// economy rather than a defender, so leaving one alive is expensive. drains only what you have (clamped at 0).
-				if (D.DrainDps > 0.f && Phase == EPhase::Playing && Glow > 0.f && E.X < PrismConst::TargetableX)
+				if (D.DrainDps > 0.f && Phase == EPhase::Playing && Glow > 0.f && E.X < TargetEdgeX())
 				{
 					E.DrainTimer -= Dt;
 					if (E.DrainTimer <= 0.f)
@@ -3543,6 +3759,55 @@ void APrismDirector::TickSelfTest(float Dt)
 		ShGlowAmount = PrismData::Unit(EUnit::Sunhaven).GlowAmount;
 		for (const FMote& M : Motes) { if (M.Value == ShGlowAmount && !M.bDead) { ShGlowMotes0++; } }
 		Grid[5][4].GlowTimer = 0.05f;
+		// Rank-up proof: plant a fresh Shard Spitter through the real card gesture (it starts Lv1), then drop the Shard
+		// Spitter card on it three more times. The first two merges raise it Lv1 -> 2 -> 3; the third must be refused at
+		// the MaxDefenderLevel cap. Capture the final level and HP (expect base HP x LevelMult(cap)), then remove the
+		// standing unit so it fires no stray bolts, and fire ONE lone Lv-cap Shard Spitter bolt up lane 0 from column 6
+		// at an isolated frozen Murkling at X=8.0 -- the only lane-0 enemy above that origin (the lob bounce target sits
+		// at X~5.6) and far beyond every chain/splash on the board -- so the HP it loses is exactly the rank-scaled bolt.
+		CardCooldown[1] = 0.f; Glow = 2000.f;            // affordable for the fresh plant
+		HandleClick(CardRect(1).GetCenter());
+		ClickCell(0, 1);
+		bRankPlacedOk = Grid[0][1].Type == EUnit::Spitter && Grid[0][1].Level == 1;
+		RankHP0 = PrismData::Unit(EUnit::Spitter).HP;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			CardCooldown[1] = 0.f; Glow = 2000.f;        // keep the Shard Spitter card affordable for each merge attempt
+			HandleClick(CardRect(1).GetCenter());
+			ClickCell(0, 1);
+		}
+		RankLevelFinal = Grid[0][1].Level;               // expect the MaxDefenderLevel cap after two merges + one refusal
+		RankHPNow = Grid[0][1].HP;                        // expect base HP x LevelMult(cap)
+		bRankCapHeld = (RankLevelFinal == PrismConst::MaxDefenderLevel);
+		RemoveUnit(0, 1);                                 // clear the leveled unit so only our one bolt drives the damage measure
+		{
+			FEnemy& T = SpawnEnemy(EEnemy::Murkling, 0, 8.0f); T.FreezeLeft = 100.f;
+			RankTarget = T.Piece; RankTargetHealth0 = T.HP + T.Armor + T.Shield;
+		}
+		RankBoltExpect = PrismData::Unit(EUnit::Spitter).BoltDamage * LevelMult(PrismConst::MaxDefenderLevel);
+		FireBolt(0, 6, PrismData::Unit(EUnit::Spitter), -1.f, 1.f, 0.f, LevelMult(PrismConst::MaxDefenderLevel));
+
+		// ---- Glove ("Move" tool): plant a Glowbud on an untouched lane-4 tile (lane 4 carries no defender -- only
+		// frozen enemies, which a non-shooting Glowbud ignores), then use the real tool gestures to lift it and set
+		// it down two tiles over. The SAME live piece must travel: source empties, target holds the Glowbud, the
+		// carried piece pointer is preserved (moved, not rebuilt), the actor sits at the new cell centre, and the
+		// carry/tool flags clear. Remove it afterward so the board is untouched for stage-5 sampling.
+		CardCooldown[0] = 0.f; Glow = 2000.f;
+		HandleClick(CardRect(0).GetCenter());            // select the Glowbud card
+		ClickCell(4, 1);                                 // plant it on the source tile
+		APrismPiece* GlovePieceBefore = Grid[4][1].Piece;
+		bGlovePlacedOk = Grid[4][1].Type == EUnit::Glowbud && GlovePieceBefore != nullptr;
+		HandleGloveKey();                                // arm the Move tool
+		ClickCell(4, 1);                                 // lift the Glowbud off its tile
+		bGloveLifted = bGlove && GloveFromRow == 4 && GloveFromCol == 1
+			&& Grid[4][1].Type == EUnit::None && GloveHeld.Piece == GlovePieceBefore;
+		ClickCell(4, 3);                                 // set it down on an empty tile
+		bGloveMovedOk = Grid[4][3].Type == EUnit::Glowbud && Grid[4][1].Type == EUnit::None
+			&& Grid[4][3].Piece == GlovePieceBefore && GloveFromRow < 0 && !bGlove;
+		GloveMovedPos = Grid[4][3].Piece ? Grid[4][3].Piece->GetActorLocation() : FVector::ZeroVector;
+		GloveExpectPos = CellCenter(4, 3, 0.f);
+		RemoveUnit(4, 3);                                // leave the board as we found it
+
 		TestStage = 5;
 		return;
 	}
@@ -3582,6 +3847,11 @@ void APrismDirector::TickSelfTest(float Dt)
 				bRsTargetSeen = true;
 				RsTargetHealthLast = E.HP + E.Armor + E.Shield;
 				RsFreezeMeterLast = FMath::Max(RsFreezeMeterLast, E.FreezeMeter);
+			}
+			if (RankTarget && E.Piece == RankTarget && !E.bDead)
+			{
+				bRankTargetSeen = true;
+				RankTargetHealthLast = E.HP + E.Armor + E.Shield;
 			}
 		}
 		// Sunhaven pays out its glow motes a tick after we forced its timer; count the motes of the
@@ -3725,6 +3995,36 @@ void APrismDirector::WriteSelfTest()
 		S.bPassed = bShFusedOk && (ShGlowMotes0 == 0) && (ShGlowMotesMax >= 3);
 		S.Detail = FString::Printf(TEXT("TwinGlowbud + Basalt fused into Sunhaven (%s); with no %d-value motes on the board beforehand (%d), forcing one glow tick spawned %d of them (expect at least 3 = GlowCount)"),
 			bShFusedOk ? TEXT("ok") : TEXT("failed"), ShGlowAmount, ShGlowMotes0, ShGlowMotesMax);
+		TestSteps.Add(S);
+	}
+	{
+		// Resolve the rank-up bolt. The leveled Shard Spitter was removed, so the only thing that can damage the
+		// isolated lane-0 target at X=8.0 is our one Lv-cap bolt (no splash, no chain): any HP it lost is that bolt,
+		// and it must equal base BoltDamage x LevelMult(cap). We also assert the merge reached the cap and refused
+		// the over-cap drop, and that the merged unit's HP was rescaled to base HP x LevelMult(cap).
+		float RankFinal = RankTargetHealthLast;
+		for (const FEnemy& E : Enemies)
+			if (RankTarget && E.Piece == RankTarget && !E.bDead) { RankFinal = E.HP + E.Armor + E.Shield; }
+		const float RankLost = (RankFinal >= 0.f) ? RankTargetHealth0 - RankFinal : -1.f;
+		const float ExpectHP = RankHP0 * LevelMult(PrismConst::MaxDefenderLevel);
+		FStep S; S.Name = TEXT("rankup");
+		S.bPassed = bRankPlacedOk && RankLevelFinal == PrismConst::MaxDefenderLevel && bRankCapHeld
+			&& FMath::IsNearlyEqual(RankHPNow, ExpectHP, 0.5f)
+			&& bRankTargetSeen && FMath::IsNearlyEqual(RankLost, RankBoltExpect, 0.5f);
+		S.Detail = FString::Printf(TEXT("planted a Lv1 Shard Spitter via the card gesture (%s), dropped its own card to merge it to Lv %d (cap %d, over-cap drop %s); its HP rescaled to %.0f (expect base %.0f x %.2f = %.0f); one Lv-cap bolt cost the isolated lane-0 target %.0f HP (expect %.0f = %.0f x %.2f)"),
+			bRankPlacedOk ? TEXT("ok") : TEXT("failed"), RankLevelFinal, PrismConst::MaxDefenderLevel, bRankCapHeld ? TEXT("refused") : TEXT("LEAKED"),
+			RankHPNow, RankHP0, LevelMult(PrismConst::MaxDefenderLevel), ExpectHP,
+			RankLost, RankBoltExpect, PrismData::Unit(EUnit::Spitter).BoltDamage, LevelMult(PrismConst::MaxDefenderLevel));
+		TestSteps.Add(S);
+	}
+	{
+		FStep S; S.Name = TEXT("glovemove");
+		S.bPassed = bGlovePlacedOk && bGloveLifted && bGloveMovedOk && GloveMovedPos.Equals(GloveExpectPos, 1.f);
+		S.Detail = FString::Printf(TEXT("planted a Glowbud at (4,1) via the card gesture (%s); armed the Move tool and lifted it (%s: source emptied, same live piece carried); dropped it on empty (4,3) (%s: target holds the Glowbud, same piece pointer, source empty, carry/tool cleared); the piece actor sits at the new cell centre (%s)"),
+			bGlovePlacedOk ? TEXT("ok") : TEXT("failed"),
+			bGloveLifted ? TEXT("ok") : TEXT("failed"),
+			bGloveMovedOk ? TEXT("ok") : TEXT("failed"),
+			GloveMovedPos.Equals(GloveExpectPos, 1.f) ? TEXT("ok") : TEXT("off"));
 		TestSteps.Add(S);
 	}
 	{
