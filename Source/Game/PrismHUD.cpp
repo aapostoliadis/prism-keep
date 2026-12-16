@@ -661,11 +661,13 @@ void APrismHUD::DrawHUD()
 		else if (D->bGraphics) DrawGraphics(D, s);
 		else if (D->bDifficulty) DrawDifficulty(D, s);
 		else if (D->bPuzzle) DrawPuzzle(D, s);
+		else if (D->bCampaign) DrawCampaign(D, s);
 		return;
 	}
 
 	DrawAtmosphere(D, s);
 	DrawWorldBits(D, s);
+	DrawFog(D, s);
 	DrawJuice(D, s);
 	DrawTopBar(D, s);
 	DrawProgress(D, s);
@@ -776,7 +778,7 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 	// "How to play", "High scores" and "Graphics" pills
 	auto Pill = [&](const FBox2D& Hb, const FLinearColor& C, const TCHAR* Icon, const FString& Label, const TCHAR* Key)
 	{
-		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && Hb.IsInside(D->Mouse);
+		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && !D->bCampaign && Hb.IsInside(D->Mouse);
 		const float X = float(Hb.Min.X), Y = float(Hb.Min.Y), W = float(Hb.GetSize().X), H = float(Hb.GetSize().Y);
 		if (bHot) Halo(Canvas, X, Y, W, H, H * 0.5f, 10 * s, WithA(C, 0.3f));
 		Glass(X, Y, W, H, H * 0.5f, s, bHot ? WithA(Lit(C, 1.2f), 0.95f) : WithA(C, 0.6f), WithA(C, 0.2f), WithA(C, bHot ? 0.4f : 0.18f), false);
@@ -802,7 +804,7 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 		const FBox2D Pb = D->PuzzleButtonRect();
 		const FLinearColor PuzAcc(0.55f, 0.8f, 0.95f);
 		const float X = float(Pb.Min.X), Y = float(Pb.Min.Y), W = float(Pb.GetSize().X), H = float(Pb.GetSize().Y);
-		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && Pb.IsInside(D->Mouse);
+		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && !D->bCampaign && Pb.IsInside(D->Mouse);
 		if (bHot) Halo(Canvas, X, Y, W, H, H * 0.5f, 12 * s, WithA(PuzAcc, 0.4f));
 		Glass(X, Y, W, H, H * 0.5f, s, bHot ? GoldHi : RimTop, bHot ? WithA(Gold, 0.7f) : RimBot, WithA(PuzAcc, bHot ? 0.5f : 0.3f), false);
 		RRect(Canvas, X + 1.5f * s, Y + 1.5f * s, W - 3 * s, H - 3 * s, FMath::Max(H * 0.5f - 1.5f * s, 0.f), WithA(PuzAcc, bHot ? 0.24f : 0.14f), WithA(PuzAcc, bHot ? 0.16f : 0.08f));
@@ -824,6 +826,9 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 	// Pill weight as Difficulty/Mutator. Teal to stand apart from Help's green; "=" reads as the wider ground.
 	Pill(D->FieldButtonRect(), FLinearColor(0.4f, 0.82f, 0.76f), TEXT("="),
 		FString::Printf(TEXT("Field: %s"), D->bFrontier ? TEXT("Frontier") : TEXT("Classic")), TEXT("F"));
+	// Campaign launcher beside Field: the level map with its five boards, progress shown in the label
+	Pill(D->CampaignButtonRect(), FLinearColor(0.98f, 0.7f, 0.4f), TEXT("^"),
+		FString::Printf(TEXT("Campaign: %d/%d cleared"), D->CampaignCleared, PrismData::Levels().Num()), TEXT("W"));
 	FadeLine(Canvas, Cx - 380 * s, Cx + 380 * s, Ht - 46 * s, 1.f, WithA(Dim, 0.4f));
 	Txt(TEXT("Six lanes, one keep.  Hold the light until the Murk breaks.      Press  H  for how to play."),
 		Cx, Ht - 28 * s, 13 * s, Dim, 1);
@@ -1609,10 +1614,13 @@ void APrismHUD::DrawAtmosphere(APrismDirector* D, float s)
 {
 	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY;
 	const bool bTitle = D->Phase == EPhase::Title;
+	const bool bNight = !bTitle && D->CurBoard == EBoard::Night;
+	// Duskhollow: a deep blue dusk over the whole garden, and no sunbeams
+	if (bNight) VRect(Canvas, 0, 0, Wd, Ht, FLinearColor(0.01f, 0.02f, 0.09f, 0.66f), FLinearColor(0.02f, 0.01f, 0.07f, 0.5f));
 
 	// slow warm sunbeams slanting in from the top left
 	const FLinearColor Beam(1.f, 0.88f, 0.62f, 1.f);
-	for (int32 i = 0; i < 4; ++i)
+	for (int32 i = 0; i < (bNight ? 0 : 4); ++i)
 	{
 		const float Sway = FMath::Sin(Now * 0.11f + i * 1.7f) * 30.f * s;
 		const float Breath = 0.6f + 0.4f * FMath::Sin(Now * 0.23f + i * 2.3f);
@@ -2324,4 +2332,148 @@ void APrismHUD::DrawPuzzle(APrismDirector* D, float s)
 	const float Tw2 = TxtWidth(CloseP, 11 * s);
 	KeyCap(Cx - (Tw2 + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
 	Txt(CloseP, Cx - (Tw2 + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
+}
+
+// ---------------------------------------------------------------- campaign
+
+void APrismHUD::DrawCampaign(APrismDirector* D, float s)
+{
+	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY;
+	VRect(Canvas, 0, 0, Wd, Ht, FLinearColor(0.f, 0.01f, 0.03f, 0.55f), FLinearColor(0.f, 0.01f, 0.03f, 0.78f));
+	const FBox2D P = D->CampaignPanelRect();
+	const float X = float(P.Min.X), Y = float(P.Min.Y), W = float(P.GetSize().X), H = float(P.GetSize().Y), Cx = X + W * 0.5f;
+	const FLinearColor Amber(0.98f, 0.7f, 0.4f);
+	Glass(X, Y, W, H, 22 * s, s, WithA(Lit(Amber, 1.2f), 0.85f), WithA(Amber, 0.25f), WithA(Amber, 0.10f));
+	Ornate(Canvas, X, Y, W, H, s, WithA(Gold, 0.95f), Now);
+	Twinkle(Canvas, Cx, Y, 22 * s * (0.85f + 0.15f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.95f));
+
+	const TArray<FLevelDef>& Lv = PrismData::Levels();
+	const TArray<EUnit>& Cards = PrismData::CardUnits();
+	auto CardName = [&](int32 C) { return Cards.IsValidIndex(C) ? PrismData::Unit(Cards[C]).Name : FString(); };
+	// shrink a line so it never spills out of its box
+	auto Fit = [&](const FString& Str, float Px, float Room, bool bBold) { return FMath::Min(Px, Px * Room / FMath::Max(TxtWidth(Str, Px, bBold), 1.f)); };
+	float Kw = 0.f;
+
+	if (!Lv.IsValidIndex(D->CampaignPick))
+	{
+		// ---- the level map: one column per board, three levels down each
+		TxtGlow(TEXT("Campaign"), Cx, Y + 40 * s, 32 * s, FLinearColor(1.f, 0.95f, 0.88f), Amber, 5 * s, 1);
+		Txt(FString::Printf(TEXT("Five boards, %d levels - %d cleared. Every first clear opens a new card."), Lv.Num(), D->CampaignCleared),
+			Cx, Y + 68 * s, 12 * s, Dim, 1);
+		for (int32 Wi = 0; Wi < int32(EBoard::Count); ++Wi)
+		{
+			const FBoardDef& B = PrismData::Board(EBoard(Wi));
+			const FBox2D T = D->LevelRect(Wi * 3);
+			const float Tx = float(T.Min.X + T.Max.X) * 0.5f, Room = float(T.GetSize().X);
+			Txt(B.Name, Tx, Y + 94 * s, Fit(B.Name, 15 * s, Room, true), Lit(B.Tint, 1.2f), 1, true);
+			Txt(B.Rule, Tx, Y + 112 * s, Fit(B.Rule, 10 * s, Room, false), WithA(Lit(B.Tint, 1.05f), 0.85f), 1);
+		}
+		for (int32 L = 0; L < Lv.Num(); ++L)
+		{
+			const FLevelDef& Def = Lv[L];
+			const FBox2D Rb = D->LevelRect(L);
+			const float Rx = float(Rb.Min.X), Ry = float(Rb.Min.Y), Rw = float(Rb.GetSize().X), Rh = float(Rb.GetSize().Y), Mx = Rx + Rw * 0.5f;
+			const bool bOpen = D->LevelOpen(L), bDone = L < D->CampaignCleared;
+			const bool bHot = bOpen && !D->bAutomated && Rb.IsInside(D->Mouse);
+			const FLinearColor C = bOpen ? PrismData::Board(Def.Board).Tint : FLinearColor(0.35f, 0.37f, 0.42f);
+			if (bHot) Halo(Canvas, Rx, Ry, Rw, Rh, 12 * s, 8 * s, WithA(C, 0.3f));
+			Glass(Rx, Ry, Rw, Rh, 12 * s, s,
+				bHot ? WithA(Lit(C, 1.2f), 0.95f) : WithA(C, bOpen ? 0.55f : 0.3f),
+				WithA(C, 0.15f), WithA(C, bHot ? 0.2f : (bOpen ? 0.09f : 0.04f)), false);
+			const FString Num = FString::Printf(TEXT("%d-%d"), L / 3 + 1, L % 3 + 1);
+			Txt(Num, Rx + 10 * s, Ry + 14 * s, 10 * s, WithA(Lit(C, 1.1f), bOpen ? 0.9f : 0.5f), 0, true);
+			if (bDone) Gem(Canvas, Rx + Rw - 14 * s, Ry + 14 * s, 6 * s, GoldHi);
+			Txt(Def.Name, Mx, Ry + 34 * s, Fit(Def.Name, 14 * s, Rw - 14 * s, true), bOpen ? (bHot ? FLinearColor::White : Lit(C, 1.2f)) : WithA(Dim, 0.6f), 1, true);
+			if (!bOpen)
+			{
+				Txt(TEXT("Locked"), Mx, Ry + 58 * s, 11 * s, WithA(Dim, 0.6f), 1);
+				continue;
+			}
+			Txt(FString::Printf(TEXT("%d waves  -  %d cards"), Def.Waves, Def.Slots), Mx, Ry + 54 * s, 10.5f * s, WithA(Ink, 0.75f), 1);
+			const FString Reward = Def.Unlock >= 0 ? (bDone ? FString::Printf(TEXT("Won: %s"), *CardName(Def.Unlock)) : FString::Printf(TEXT("New card: %s"), *CardName(Def.Unlock)))
+				: (bDone ? FString(TEXT("Cleared")) : FString(TEXT("No new card")));
+			Txt(Reward, Mx, Ry + 72 * s, Fit(Reward, 10.5f * s, Rw - 14 * s, false), bDone ? WithA(Gold, 0.85f) : GoldHi, 1);
+		}
+		const FString Close = TEXT("click a level to pick its cards; click outside, Esc or W to close");
+		const float Tw = TxtWidth(Close, 11 * s);
+		KeyCap(Cx - (Tw + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
+		Txt(Close, Cx - (Tw + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
+		return;
+	}
+
+	// ---- the card picker for one level
+	const FLevelDef& Def = Lv[D->CampaignPick];
+	const FBoardDef& B = PrismData::Board(Def.Board);
+	TxtGlow(Def.Name, Cx, Y + 38 * s, 28 * s, FLinearColor(1.f, 0.95f, 0.88f), B.Tint, 4 * s, 1);
+	Txt(FString::Printf(TEXT("%s  -  %s"), *B.Name, *B.Rule), Cx, Y + 62 * s, 12 * s, Lit(B.Tint, 1.15f), 1, true);
+	Txt(Def.Blurb, Cx, Y + 79 * s, Fit(Def.Blurb, 11.5f * s, W - 60 * s, false), WithA(Ink, 0.8f), 1);
+	const int32 Picked = D->CampaignLoadout.Num();
+	Txt(FString::Printf(TEXT("Bring up to %d cards:  %d chosen"), Def.Slots, Picked), Cx, Y + 97 * s, 12.5f * s, Picked >= Def.Slots ? GoldHi : Lit(Amber, 1.1f), 1, true);
+
+	for (int32 Ci = 0; Ci < Cards.Num(); ++Ci)
+	{
+		const FUnitDef& U = PrismData::Unit(Cards[Ci]);
+		const FBox2D Rb = D->PickCardRect(Ci);
+		const float Rx = float(Rb.Min.X), Ry = float(Rb.Min.Y), Rw = float(Rb.GetSize().X), Rh = float(Rb.GetSize().Y), Mx = Rx + Rw * 0.5f;
+		const bool bUn = D->CardUnlocked(Ci), bSel = D->CampaignLoadout.Contains(Ci);
+		const bool bHot = bUn && !D->bAutomated && Rb.IsInside(D->Mouse);
+		const FLinearColor Body = bUn ? WithA(U.Color, 1.f) : FLinearColor(0.3f, 0.32f, 0.36f);
+		if (bSel) Halo(Canvas, Rx, Ry, Rw, Rh, 10 * s, 8 * s, WithA(Gold, 0.5f));
+		else if (bHot) Halo(Canvas, Rx, Ry, Rw, Rh, 10 * s, 7 * s, WithA(Cyan, 0.3f));
+		const FLinearColor Top = Mix(FLinearColor(0.06f, 0.08f, 0.13f, 0.97f), WithA(Lit(Body, 0.55f), 0.97f), bUn ? 0.45f : 0.15f);
+		RRect(Canvas, Rx, Ry, Rw, Rh, 10 * s, Top, FLinearColor(0.02f, 0.025f, 0.05f, 0.97f));
+		Stroke(Canvas, Rx, Ry, Rw, Rh, 10 * s, bSel ? 2.f : 1.f, bSel ? GoldHi : WithA(Body, 0.5f), bSel ? Gold : WithA(Body, 0.15f));
+		const float Py = Ry + 6 * s, Ph = 56 * s;
+		UTextureRenderTarget2D* Pic = bUn ? D->Portrait(Ci) : nullptr;
+		if (Pic) DrawTexture(Pic, Rx + 6 * s, Py, Rw - 12 * s, Ph, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
+		else
+		{
+			Disc(Canvas, Mx, Py + Ph * 0.5f, 24 * s, WithA(Body, 0.4f), WithA(Body, 0.f), false);
+			Gem(Canvas, Mx, Py + Ph * 0.5f, 15 * s, Body);
+		}
+		Txt(U.Name, Mx, Ry + Rh - 32 * s, Fit(U.Name, 11.5f * s, Rw - 10 * s, true), bUn ? (bHot || bSel ? FLinearColor::White : Ink) : WithA(Dim, 0.6f), 1, true);
+		if (bUn) Txt(FString::Printf(TEXT("%d"), U.Cost), Mx, Ry + Rh - 14 * s, 11 * s, GoldHi, 1, true);
+		else Txt(TEXT("Locked"), Mx, Ry + Rh - 14 * s, 10 * s, WithA(Dim, 0.6f), 1);
+		if (bSel) Gem(Canvas, Rx + Rw - 12 * s, Ry + 12 * s, 6 * s, GoldHi);
+	}
+
+	auto Btn = [&](const FBox2D& Bb, const TCHAR* Label, const TCHAR* Key, const FLinearColor& C, bool bEnabled)
+	{
+		const float Bx = float(Bb.Min.X), By = float(Bb.Min.Y), Bw = float(Bb.GetSize().X), Bh = float(Bb.GetSize().Y);
+		const bool bHot = bEnabled && !D->bAutomated && Bb.IsInside(D->Mouse);
+		if (bHot) Halo(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, 10 * s, WithA(C, 0.35f));
+		Glass(Bx, By, Bw, Bh, Bh * 0.5f, s, bHot ? WithA(Lit(C, 1.2f), 0.95f) : WithA(C, bEnabled ? 0.65f : 0.25f), WithA(C, 0.2f), WithA(C, bHot ? 0.3f : 0.14f), false);
+		Txt(Label, Bx + Bw * 0.5f - 12 * s, By + Bh * 0.5f, 14 * s, bEnabled ? (bHot ? FLinearColor::White : Lit(C, 1.15f)) : WithA(Dim, 0.6f), 1, true);
+		float K = 0.f; KeyCap(Bx + Bw - 30 * s, By + Bh * 0.5f, Key, s, K);
+	};
+	Btn(D->PickBackRect(), TEXT("Back"), TEXT("Esc"), FLinearColor(0.6f, 0.7f, 0.85f), true);
+	Btn(D->PickStartRect(), TEXT("Start level"), TEXT("Enter"), Green, Picked > 0);
+}
+
+// Greyveil: a bank of mist rolls over the far columns, so the Murk is only seen once it is close.
+void APrismHUD::DrawFog(APrismDirector* D, float s)
+{
+	if (D->CurBoard != EBoard::Fog) return;
+	const float X0 = float(D->FieldCols - PrismConst::FogCols) * Tile, X1 = float(D->FieldCols) * Tile + 260.f;
+	const float Y0 = -80.f, Y1 = Rows * Lane + 80.f, Z = 70.f;
+	FVector2D A, B, C, E;
+	if (!D->ProjectToScreen(FVector(X0 - 60.f, Y0, Z), A) || !D->ProjectToScreen(FVector(X1, Y0, Z), B)
+		|| !D->ProjectToScreen(FVector(X1, Y1, Z), C) || !D->ProjectToScreen(FVector(X0 - 60.f, Y1, Z), E)) return;
+	const FLinearColor Mist(0.6f, 0.64f, 0.66f, 1.f);
+	// soft leading edge one tile wide, then solid mist to the board's end
+	FVector2D Am, Em;
+	D->ProjectToScreen(FVector(X0 + 60.f, Y0, Z), Am);
+	D->ProjectToScreen(FVector(X0 + 60.f, Y1, Z), Em);
+	Quad(A, Am, Em, E, WithA(Mist, 0.f), WithA(Mist, 0.9f), WithA(Mist, 0.9f), WithA(Mist, 0.f));
+	Quad(Am, B, C, Em, WithA(Mist, 0.9f), WithA(Mist, 0.93f), WithA(Mist, 0.93f), WithA(Mist, 0.9f));
+	// a fringe of drifting wisps so the edge breathes instead of sitting as a hard band
+	for (int32 i = 0; i < 18; ++i)
+	{
+		const float Ty = FMath::Lerp(Y0, Y1, (i + 0.5f) / 18.f);
+		const float Tx = X0 - 20.f + FMath::Sin(Now * 0.35f + i * 1.9f) * 45.f;
+		FVector2D Sc;
+		if (!D->ProjectToScreen(FVector(Tx, Ty, Z), Sc)) continue;
+		Disc(Canvas, Sc.X, Sc.Y, (34.f + 14.f * FMath::Sin(Now * 0.5f + i)) * s, WithA(Mist, 0.45f), WithA(Mist, 0.f), false);
+	}
+	Flush(Canvas);
 }

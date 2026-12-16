@@ -189,7 +189,7 @@ public:
 	void ToggleBook();
 	void HandleRestart();
 	void HandleMenu();
-	void StartMode(EMode M);
+	void StartMode(EMode M, int32 Level = -1);   // Level >= 0 runs that campaign level (Standard rules, its board and waves)
 	void ToggleFast();           // F: next speed gear, Shift+F: previous
 	void StepSpeed(int32 Dir);
 	void ToggleSlowMo();         // T: 0.2x slow motion on/off
@@ -272,7 +272,35 @@ public:
 	FBox2D PuzzleButtonRect() const;            // "Puzzles" on the title screen
 	FBox2D PuzzlePanelRect() const;
 	FBox2D PuzzleOptionRect(int32 Index) const;
-	bool CardAllowed(int32 Index) const;        // false for cards outside the active puzzle's loadout
+	bool CardAllowed(int32 Index) const;        // false for cards outside the active puzzle's / level's loadout
+
+	// ---- campaign (own design; worlds of levels, each with a board rule, cards unlocked as you clear them) ----
+	EBoard CurBoard = EBoard::Day;   // the running field's rule
+	int32 BoardOverride = -1;        // "--board name": force a board on plain Standard runs (testing / screenshots)
+	int32 CampaignLevel = -1;        // index into Levels() of the running level, -1 when not a campaign run
+	int32 CampaignCleared = 0;       // levels cleared so far (level i is open when i <= CampaignCleared)
+	bool bCampaign = false;          // level map open (title screen)
+	int32 CampaignPick = -1;         // -1 shows the map; otherwise the level whose card picker is open
+	TArray<int32> CampaignLoadout;   // CardUnits() indices chosen for the picked / running level
+	int32 PendingLevelStart = -1;    // "--level N" CLI: auto-start that level on BeginPlay
+	int32 PendingPickerShot = -1;    // "--level-picker N" CLI: open that level's card picker on BeginPlay
+	void ToggleCampaign();
+	void OpenLevelPicker(int32 Level);
+	void ToggleLoadoutCard(int32 CardIdx);
+	void StartLevel(int32 Level);
+	void CompleteLevel();                        // a won level: open the next one, announce its card unlock
+	void AutoLoadout(int32 Level);               // fill the loadout with unlocked cards up to the level's slots
+	bool CardUnlocked(int32 CardIdx) const;
+	bool LevelOpen(int32 Level) const { return Level >= 0 && Level <= CampaignCleared; }
+	bool IsWater(int32 Row) const { return CurBoard == EBoard::Water && (Row == PrismConst::WaterRowA || Row == PrismConst::WaterRowB); }
+	void LoadCampaign();
+	void SaveCampaign() const;
+	FBox2D CampaignButtonRect() const;          // "Campaign" on the title screen
+	FBox2D CampaignPanelRect() const;
+	FBox2D LevelRect(int32 Level) const;        // a level tile on the map
+	FBox2D PickCardRect(int32 CardIdx) const;   // a card toggle in the picker
+	FBox2D PickStartRect() const;
+	FBox2D PickBackRect() const;
 
 	// ---- where the game lives on this PC (title screen line; O opens it) ----
 	static FString GameFolder();   // full Windows path of the folder holding Game.exe
@@ -459,6 +487,7 @@ private:
 	int32 PortraitTurn = 0;
 	float PortraitWait = 0.f;
 	int32 CodexTurn = 0;
+	bool bCampaignDevFlags = false;  // --level / --level-picker / --campaign-cleared faked progress: don't save it
 	bool bTestRun = false;          // screenshot or self-test: never read or write the saved choice
 
 	// ActiveDiff() composition cache (see ActiveDiff/ActiveMut). EffKey* start at Count

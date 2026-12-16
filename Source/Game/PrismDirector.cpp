@@ -201,6 +201,32 @@ void APrismDirector::BeginPlay()
 			for (int32 L = 0; L < (int32)EMutator::Count; ++L)
 				if (PrismData::Mutator((EMutator)L).Name.Equals(MutArg, ESearchCase::IgnoreCase)) { CurMutator = (EMutator)L; break; }
 	}
+	LoadCampaign();
+	{
+		// "--board day|night|water|fog|roof" plays plain runs on that board (tests, screenshots).
+		// "--campaign-cleared N" pretends N levels are cleared for this run; "-campaign-menu" opens the map;
+		// "--level-picker N" opens level N's card picker; "--level N" drops straight into level N (1-based).
+		const FString BoardArg = ArgValue(TEXT("board")).TrimStartAndEnd();
+		static const TCHAR* BoardKeys[] = { TEXT("day"), TEXT("night"), TEXT("water"), TEXT("fog"), TEXT("roof") };
+		for (int32 b = 0; b < (int32)EBoard::Count; ++b)
+			if (BoardArg.Equals(BoardKeys[b], ESearchCase::IgnoreCase)) BoardOverride = b;
+		const FString ClrArg = ArgValue(TEXT("campaign-cleared")).TrimStartAndEnd();
+		if (!ClrArg.IsEmpty()) bCampaignDevFlags = true;
+		if (!ClrArg.IsEmpty()) CampaignCleared = FMath::Clamp(FCString::Atoi(*ClrArg), 0, PrismData::Levels().Num());
+		if (FString(FCommandLine::Get()).Contains(TEXT("-campaign-menu"))) bCampaign = true;
+		const FString PickArg = ArgValue(TEXT("level-picker")).TrimStartAndEnd();
+		if (!PickArg.IsEmpty())
+		{
+			const int32 N = FCString::Atoi(*PickArg) - 1;
+			if (PrismData::Levels().IsValidIndex(N)) { bCampaignDevFlags = true; CampaignCleared = FMath::Max(CampaignCleared, N); bCampaign = true; CampaignPick = N; AutoLoadout(N); }
+		}
+		const FString LvArg = ArgValue(TEXT("level")).TrimStartAndEnd();
+		if (!LvArg.IsEmpty())
+		{
+			const int32 N = FCString::Atoi(*LvArg) - 1;
+			if (PrismData::Levels().IsValidIndex(N)) { bCampaignDevFlags = true; CampaignCleared = FMath::Max(CampaignCleared, N); PendingLevelStart = N; }
+		}
+	}
 	if (FString(FCommandLine::Get()).Contains(TEXT("-puzzle-menu"))) bPuzzle = true;   // opens the board picker for a screenshot
 	{
 		// "--puzzle N" auto-starts board N (1-based) on load, for screenshots and tests
@@ -258,7 +284,8 @@ void APrismDirector::BeginPlay()
 	ApplyGraphics();
 	SetupTitleDemo();
 	if (Camera) CamBase = Camera->GetActorLocation();
-	if (PendingPuzzleStart >= 0) { bPuzzle = false; StartPuzzle(PendingPuzzleStart); }   // "--puzzle N": drop straight into the board
+	if (PendingLevelStart >= 0) { AutoLoadout(PendingLevelStart); StartLevel(PendingLevelStart); }   // "--level N"
+	else if (PendingPuzzleStart >= 0) { bPuzzle = false; StartPuzzle(PendingPuzzleStart); }   // "--puzzle N": drop straight into the board
 	else if (bPendingDailyStart) { StartDaily(); }                                        // "--daily": drop straight into today's daily run
 
 	// one endless synth stream carries every sound effect and both music loops
@@ -477,7 +504,12 @@ void APrismDirector::TickJuice(float RealDt)
 	{
 		if (Phase == EPhase::Won) { Sfx(ESfx::Win); ScreenFlash(FLinearColor(1.f, 0.85f, 0.45f), 0.7f); }
 		else if (Phase == EPhase::Lost) { Sfx(ESfx::Lose); Shake(); ScreenFlash(FLinearColor(0.6f, 0.15f, 0.8f), 0.6f); }
-		if ((Phase == EPhase::Won || Phase == EPhase::Lost) && !bAutomated) RecordScore();
+		if (CampaignLevel >= 0)
+		{
+			// campaign levels are pass/fail: a win opens the next level and may hand out a new card
+			if (Phase == EPhase::Won) CompleteLevel();
+		}
+		else if ((Phase == EPhase::Won || Phase == EPhase::Lost) && !bAutomated) RecordScore();
 		LastPhase = Phase;
 	}
 	if (Phase == EPhase::Playing && (Wave != LastWave || BossRound != LastBossRound))
@@ -644,12 +676,19 @@ void APrismDirector::ClearRun()
 	bDailyRun = false;   // a fresh run is not a daily until StartDaily re-arms it
 }
 
-void APrismDirector::StartMode(EMode M)
+void APrismDirector::StartMode(EMode M, int32 Level)
 {
 	ClearRun();
+	// a campaign level is a Standard run with its own board rule, wave count and card loadout;
+	// any other run uses the plain Day board (or the "--board" test override)
+	const bool bLevel = PrismData::Levels().IsValidIndex(Level);
+	CampaignLevel = bLevel ? Level : -1;
+	if (bLevel) M = EMode::Standard;
+	CurBoard = bLevel ? PrismData::Levels()[Level].Board : (BoardOverride >= 0 ? (EBoard)BoardOverride : EBoard::Day);
 	// apply the chosen field width and re-lay the board for it; a Classic run clears any pan a prior
-	// Frontier run left on the camera, a Frontier run lets the Tick pan/"look" logic take over
-	FieldCols = WideOverride > 0 ? WideOverride : (bFrontier ? PrismConst::FrontierCols : PrismConst::Cols);
+	// Frontier run left on the camera, a Frontier run lets the Tick pan/"look" logic take over.
+	// Campaign levels are authored for the Classic width, like puzzles.
+	FieldCols = WideOverride > 0 ? WideOverride : ((bFrontier && !bLevel) ? PrismConst::FrontierCols : PrismConst::Cols);
 	BuildField();
 	CamPanX = 0.f; CamPanTarget = 0.f; CamLookTimer = 0.f;
 	Mode = M;
@@ -666,6 +705,16 @@ void APrismDirector::StartMode(EMode M)
 	ComboCount = 0; ComboTimer = 0.f; ComboShowLeft = 0.f; Pops.Reset(); ShakeAmt = 0.f;
 	ShotsFired = 0; BoltHits = 0; Kills = 0; Fusions = 0; MotesCollected = 0; PeakCombo = 0; ComboScore = 0; LanesBreached = 0;
 	Sfx(ESfx::Horn, 0.7f);
+	if (bLevel)
+	{
+		const FLevelDef& L = PrismData::Levels()[Level];
+		const FBoardDef& B = PrismData::Board(L.Board);
+		Glow = L.StartGlow;
+		TotalWaves = L.Waves;
+		bCampaign = false; CampaignPick = -1;
+		Say(FString::Printf(TEXT("%s - %s"), *L.Name, *B.Rule), 4.f, B.Tint);
+		return;
+	}
 	switch (M)
 	{
 	case EMode::Standard: Say(bFrontier ? TEXT("Frontier: hold the wide front for 20 waves") : TEXT("Hold the six lanes for 20 waves"), 4.f, FLinearColor(0.6f, 0.95f, 1.f)); break;
@@ -782,6 +831,7 @@ void APrismDirector::ToggleGraphics()
 	bHelp = false;
 	bScores = false;
 	bDifficulty = false;
+	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bGraphics ? 1.15f : 0.9f);
 }
 
@@ -799,6 +849,7 @@ void APrismDirector::ToggleScores()
 	bHelp = false;
 	bGraphics = false;
 	bDifficulty = false;
+	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bScores ? 1.15f : 0.9f);
 }
 
@@ -839,6 +890,7 @@ void APrismDirector::ToggleDifficulty()
 	bScores = false;
 	bGraphics = false;
 	bPuzzle = false;
+	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bDifficulty ? 1.15f : 0.9f);
 }
 
@@ -879,7 +931,7 @@ FBox2D APrismDirector::FieldButtonRect() const
 	// Difficulty|Puzzles / Mutator|Daily / Field. A single wide pill - it is a plain two-way toggle.
 	const float s = UiScale();
 	const float Cx = ViewSize.X * 0.5f;
-	const FVector2D C(Cx, MenuButtonRect(2).Max.Y + 178 * s);
+	const FVector2D C(Cx - 150 * s, MenuButtonRect(2).Max.Y + 178 * s);   // pairs with Campaign, left of centre
 	return FBox2D(C - FVector2D(140 * s, 15 * s), C + FVector2D(140 * s, 15 * s));
 }
 
@@ -972,12 +1024,14 @@ void APrismDirector::TogglePuzzle()
 	bScores = false;
 	bGraphics = false;
 	bDifficulty = false;
+	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bPuzzle ? 1.15f : 0.9f);
 }
 
 bool APrismDirector::CardAllowed(int32 Index) const
 {
-	// outside puzzles every card is fair game; a puzzle restricts play to its authored loadout
+	// a campaign level plays only the cards picked for it; a puzzle only its authored loadout
+	if (CampaignLevel >= 0) return CampaignLoadout.Contains(Index);
 	if (Mode != EMode::Puzzle) return true;
 	if (!PrismData::Puzzles().IsValidIndex(PuzzleIndex)) return true;
 	return PrismData::Puzzles()[PuzzleIndex].Loadout.Contains(Index);
@@ -994,6 +1048,8 @@ void APrismDirector::StartPuzzle(int32 Index)
 	// puzzles are authored for the standard single-screen board: force Classic width (unless a dev
 	// "--wide" override pins it), re-lay the board, and drop any camera pan a prior Frontier run left
 	FieldCols = WideOverride > 0 ? WideOverride : PrismConst::Cols;
+	CampaignLevel = -1;
+	CurBoard = EBoard::Day;   // puzzles are authored on the open daytime lawn
 	BuildField();
 	CamPanX = 0.f; CamPanTarget = 0.f; CamLookTimer = 0.f;
 	Mode = EMode::Puzzle;
@@ -1030,6 +1086,161 @@ void APrismDirector::StartPuzzle(int32 Index)
 
 	Sfx(ESfx::Horn, 0.7f);
 	Say(FString::Printf(TEXT("%s - %s"), *P.Name, *P.Goal), 4.f, P.Tint);
+}
+
+// ---- campaign: a map of worlds (one board rule each), a card picker per level, cards unlocked as levels fall ----
+static FString CampaignFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Campaign.txt")); }
+
+void APrismDirector::LoadCampaign()
+{
+	CampaignCleared = 0;
+	if (bTestRun) return;
+	FString Txt;
+	if (!FFileHelper::LoadFileToString(Txt, *CampaignFile())) return;
+	CampaignCleared = FMath::Clamp(FCString::Atoi(*Txt.TrimStartAndEnd()), 0, PrismData::Levels().Num());
+}
+
+void APrismDirector::SaveCampaign() const
+{
+	// the dev switches fake progress for one run; never let that leak into the real save
+	if (!bTestRun && !bCampaignDevFlags) FFileHelper::SaveStringToFile(FString::FromInt(CampaignCleared), *CampaignFile());
+}
+
+bool APrismDirector::CardUnlocked(int32 CardIdx) const
+{
+	if (PrismData::StarterCards().Contains(CardIdx)) return true;
+	const TArray<FLevelDef>& L = PrismData::Levels();
+	for (int32 j = 0; j < CampaignCleared && j < L.Num(); ++j)
+		if (L[j].Unlock == CardIdx) return true;
+	return false;
+}
+
+void APrismDirector::AutoLoadout(int32 Level)
+{
+	CampaignLoadout.Reset();
+	if (!PrismData::Levels().IsValidIndex(Level)) return;
+	const FLevelDef& L = PrismData::Levels()[Level];
+	const TArray<EUnit>& Cards = PrismData::CardUnits();
+	// on a roof only lobbers and non-shooters can go on bare slate (see TryPlace): lobbers claim slots
+	// first (the only damage that works there), then non-shooters, then the rest; every other board
+	// fills the slots in card order
+	auto Rank = [&](int32 i)
+	{
+		const FUnitDef& U = PrismData::Unit(Cards[i]);
+		if (L.Board != EBoard::Roof) return 0;
+		return U.bLobbed ? 0 : (U.Bolts == 0 ? 1 : 2);
+	};
+	for (int32 Pass = 0; Pass < 3; ++Pass)
+		for (int32 i = 0; i < Cards.Num() && CampaignLoadout.Num() < L.Slots; ++i)
+			if (CardUnlocked(i) && Rank(i) == Pass && !CampaignLoadout.Contains(i)) CampaignLoadout.Add(i);
+	CampaignLoadout.Sort();   // keep the top-bar keys in card order
+}
+
+void APrismDirector::ToggleCampaign()
+{
+	if (Phase != EPhase::Title) return;
+	bCampaign = !bCampaign;
+	CampaignPick = -1;
+	bHelp = false; bScores = false; bGraphics = false; bDifficulty = false; bPuzzle = false;
+	Sfx(ESfx::Click, 0.8f, bCampaign ? 1.15f : 0.9f);
+}
+
+void APrismDirector::OpenLevelPicker(int32 Level)
+{
+	if (!LevelOpen(Level) || !PrismData::Levels().IsValidIndex(Level)) { Sfx(ESfx::Error); return; }
+	CampaignPick = Level;
+	AutoLoadout(Level);
+	Sfx(ESfx::Click, 0.9f, 1.15f);
+}
+
+void APrismDirector::ToggleLoadoutCard(int32 CardIdx)
+{
+	if (!PrismData::Levels().IsValidIndex(CampaignPick) || !CardUnlocked(CardIdx)) { Sfx(ESfx::Error); return; }
+	if (CampaignLoadout.Remove(CardIdx) > 0) { Sfx(ESfx::Click, 0.8f, 0.9f); return; }
+	if (CampaignLoadout.Num() >= PrismData::Levels()[CampaignPick].Slots) { Sfx(ESfx::Error); return; }
+	CampaignLoadout.Add(CardIdx);
+	CampaignLoadout.Sort();   // keep the top-bar keys in card order
+	Sfx(ESfx::Click, 0.8f, 1.15f);
+}
+
+void APrismDirector::StartLevel(int32 Level)
+{
+	if (!LevelOpen(Level) || !PrismData::Levels().IsValidIndex(Level)) return;
+	if (CampaignLoadout.Num() == 0) { Sfx(ESfx::Error); return; }   // Start is greyed out with no cards picked
+	bCampaign = false;
+	CampaignPick = -1;
+	StartMode(EMode::Standard, Level);
+}
+
+void APrismDirector::CompleteLevel()
+{
+	const TArray<FLevelDef>& L = PrismData::Levels();
+	if (!L.IsValidIndex(CampaignLevel)) return;
+	const bool bFirst = CampaignLevel + 1 > CampaignCleared;
+	CampaignCleared = FMath::Max(CampaignCleared, FMath::Min(CampaignLevel + 1, L.Num()));
+	SaveCampaign();
+	const int32 U = L[CampaignLevel].Unlock;
+	if (bFirst && PrismData::CardUnits().IsValidIndex(U))
+		Say(FString::Printf(TEXT("New card unlocked: %s"), *PrismData::Unit(PrismData::CardUnits()[U]).Name), 5.f, FLinearColor(1.f, 0.86f, 0.4f));
+	else if (CampaignLevel + 1 >= L.Num())
+		Say(TEXT("The whole campaign is cleared!"), 5.f, FLinearColor(1.f, 0.86f, 0.4f));
+}
+
+FBox2D APrismDirector::CampaignButtonRect() const
+{
+	// shares the +178 row with the Field pill, right of centre
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f + 150 * s, MenuButtonRect(2).Max.Y + 178 * s);
+	return FBox2D(C - FVector2D(140 * s, 15 * s), C + FVector2D(140 * s, 15 * s));
+}
+
+FBox2D APrismDirector::CampaignPanelRect() const
+{
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f, ViewSize.Y * 0.5f + 8 * s);
+	return FBox2D(C - FVector2D(380 * s, 236 * s), C + FVector2D(380 * s, 236 * s));
+}
+
+FBox2D APrismDirector::LevelRect(int32 Level) const
+{
+	// five world columns, three levels stacked in each
+	const float s = UiScale();
+	const FBox2D P = CampaignPanelRect();
+	const int32 World = FMath::Clamp(Level / 3, 0, 4), Row = FMath::Clamp(Level % 3, 0, 2);
+	const float ColW = (float(P.Max.X - P.Min.X) - 40 * s) / 5.f;
+	const float X0 = float(P.Min.X) + 20 * s + World * ColW + 5 * s;
+	const float Y0 = float(P.Min.Y) + 128 * s + Row * 98 * s;
+	return FBox2D(FVector2D(X0, Y0), FVector2D(X0 + ColW - 10 * s, Y0 + 88 * s));
+}
+
+FBox2D APrismDirector::PickCardRect(int32 CardIdx) const
+{
+	// a 7 + 6 grid of card toggles
+	const float s = UiScale();
+	const FBox2D P = CampaignPanelRect();
+	const int32 Row = CardIdx / 7, Col = CardIdx % 7;
+	const float W = 96 * s, H = 108 * s, Gap = 6 * s;
+	const int32 InRow = Row == 0 ? 7 : FMath::Max(1, PrismData::CardUnits().Num() - 7);
+	const float RowW = InRow * W + (InRow - 1) * Gap;
+	const float X0 = float(P.Min.X + P.Max.X) * 0.5f - RowW * 0.5f + Col * (W + Gap);
+	const float Y0 = float(P.Min.Y) + 112 * s + Row * (H + Gap);
+	return FBox2D(FVector2D(X0, Y0), FVector2D(X0 + W, Y0 + H));
+}
+
+FBox2D APrismDirector::PickStartRect() const
+{
+	const float s = UiScale();
+	const FBox2D P = CampaignPanelRect();
+	const FVector2D C(float(P.Min.X + P.Max.X) * 0.5f + 110 * s, float(P.Max.Y) - 40 * s);
+	return FBox2D(C - FVector2D(96 * s, 18 * s), C + FVector2D(96 * s, 18 * s));
+}
+
+FBox2D APrismDirector::PickBackRect() const
+{
+	const float s = UiScale();
+	const FBox2D P = CampaignPanelRect();
+	const FVector2D C(float(P.Min.X + P.Max.X) * 0.5f - 110 * s, float(P.Max.Y) - 40 * s);
+	return FBox2D(C - FVector2D(96 * s, 18 * s), C + FVector2D(96 * s, 18 * s));
 }
 
 static FString DifficultyFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Difficulty.txt")); }
@@ -1461,6 +1672,7 @@ void APrismDirector::ToggleHelp()
 	bScores = false;
 	bGraphics = false;
 	bDifficulty = false;
+	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bHelp ? 1.15f : 0.9f);
 }
 
@@ -1594,8 +1806,26 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		if (!PuzzlePanelRect().IsInside(Screen)) { bPuzzle = false; Sfx(ESfx::Click, 0.6f, 0.9f); }
 		return;
 	}
+	if (bCampaign && Phase == EPhase::Title)
+	{
+		if (CampaignPick < 0)
+		{
+			// the map: an open level opens its card picker; outside the panel closes the map
+			for (int32 L = 0; L < PrismData::Levels().Num(); ++L)
+				if (LevelRect(L).IsInside(Screen)) { OpenLevelPicker(L); return; }
+			if (!CampaignPanelRect().IsInside(Screen)) ToggleCampaign();
+			return;
+		}
+		// the picker: toggle cards, Start, or Back to the map
+		for (int32 i = 0; i < PrismData::CardUnits().Num(); ++i)
+			if (PickCardRect(i).IsInside(Screen)) { ToggleLoadoutCard(i); return; }
+		if (PickStartRect().IsInside(Screen)) { Sfx(ESfx::Click); StartLevel(CampaignPick); return; }
+		if (PickBackRect().IsInside(Screen) || !CampaignPanelRect().IsInside(Screen)) { CampaignPick = -1; Sfx(ESfx::Click, 0.6f, 0.9f); }
+		return;
+	}
 	if (Phase == EPhase::Title)
 	{
+		if (CampaignButtonRect().IsInside(Screen)) { ToggleCampaign(); return; }
 		if (HelpButtonRect().IsInside(Screen)) { HelpPage = 0; ToggleHelp(); return; }
 		if (ScoresButtonRect().IsInside(Screen)) { ToggleScores(); return; }
 		if (GraphicsButtonRect().IsInside(Screen)) { ToggleGraphics(); return; }
@@ -1756,13 +1986,17 @@ void APrismDirector::HandleRestart()
 {
 	if (Phase == EPhase::Title) return;
 	if (Mode == EMode::Puzzle) StartPuzzle(PuzzleIndex);   // replay the same board, not a blank StartMode
-	else StartMode(Mode);
+	else StartMode(Mode, CampaignLevel);                   // a campaign level replays the same level and loadout
 }
 
 void APrismDirector::HandleMenu()
 {
 	ClearRun();
+	if (CampaignLevel >= 0) { bCampaign = true; CampaignPick = -1; }   // back from a level lands on the map
+	CampaignLevel = -1;
 	Phase = EPhase::Title;
+	// the title always shows the daytime lawn, whatever board the last level used
+	if (CurBoard != EBoard::Day) { CurBoard = EBoard::Day; BuildField(); }
 	SetupTitleDemo();
 }
 
@@ -1816,13 +2050,26 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 	const EUnit CardType = PrismData::CardUnits()[SelectedCard];
 	const FUnitDef& D = PrismData::Unit(CardType);
 	if (CardCooldown[SelectedCard] > 0.f) { Sfx(ESfx::Error); Say(TEXT("That card is still recharging"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
-	if (Glow < D.Cost) { Sfx(ESfx::Error); Say(TEXT("Not enough glow"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+	// board rules only bite on a bare cell: ranking up or fusing onto a defender already there is always allowed
+	const bool bBare = Cell.Type == EUnit::None;
+	const int32 Raft = (bBare && IsWater(Row)) ? PrismConst::RaftCost : 0;
+	if (bBare && CurBoard == EBoard::Roof && D.Bolts > 0 && !D.bLobbed)
+	{
+		Sfx(ESfx::Error); Say(TEXT("Only lobbers can fire over the roof"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false;
+	}
+	if (Glow < D.Cost + Raft)
+	{
+		Sfx(ESfx::Error);
+		Say(Raft > 0 ? FString::Printf(TEXT("Not enough glow (+%d for a raft)"), Raft) : FString(TEXT("Not enough glow")), 1.5f, FLinearColor(1.f, 0.7f, 0.4f));
+		return false;
+	}
 
-	if (Cell.Type == EUnit::None)
+	if (bBare)
 	{
 		PlaceUnit(Row, Col, CardType);
 		Sfx(ESfx::Plant);
-		Pop(CellCenter(Row, Col, 90.f), FString::Printf(TEXT("-%d"), int32(D.Cost)), FLinearColor(0.75f, 0.85f, 1.f), 0.8f);
+		Pop(CellCenter(Row, Col, 90.f), FString::Printf(TEXT("-%d"), int32(D.Cost) + Raft), FLinearColor(0.75f, 0.85f, 1.f), 0.8f);
+		Glow -= Raft;
 	}
 	else if (Cell.Type == CardType)
 	{
@@ -2045,7 +2292,7 @@ void APrismDirector::Simulate(float Dt)
 	if (DiscoverFlash > 0.f) { DiscoverFlash -= Dt; if (DiscoverFlash <= 0.f) { DiscoverFlash = 0.f; NewlyDiscovered = -1; } }
 
 	SkyTimer -= Dt;
-	if (SkyTimer <= 0.f)
+	if (SkyTimer <= 0.f && CurBoard != EBoard::Night)   // Night boards get no glow from the sky
 	{
 		SkyTimer = (Mode == EMode::BossRush) ? SkyMoteIntervalBossRush : SkyMoteInterval;
 		const FVector At = CellCenter(Rng.RandRange(0, Rows - 1), Rng.RandRange(SkyMoteFirstCol, FieldCols - 1), 650.f) + FVector(Rng.FRandRange(-30.f, 30.f), Rng.FRandRange(-20.f, 20.f), 0.f);
@@ -2207,7 +2454,7 @@ void APrismDirector::SpawnWave(int32 W)
 		Pending.Add(S);
 		++N;
 	}
-	const bool bColossus = (Mode == EMode::Standard && W == TotalWaves) || (Mode == EMode::Endless && W % 15 == 0);
+	const bool bColossus = (Mode == EMode::Standard && CampaignLevel < 0 && W == TotalWaves) || (Mode == EMode::Endless && W % 15 == 0);
 	if (bColossus)
 	{
 		FPendingSpawn S; S.Type = EEnemy::Colossus; S.Row = Rng.RandRange(1, 3); S.Delay = 2.f;

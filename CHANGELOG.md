@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added � Campaign with five boards
+
+- **Campaign map** (W on the title screen, or the "Campaign" pill): 15 levels in five
+  worlds of three. Clear a level to open the next one. Progress is saved in
+  `Saved/Campaign.txt`.
+- **Five board rules**, one per world:
+  - **Sunmeadow (Day)**: the plain lawn.
+  - **Duskhollow (Night)**: a dark blue dusk, and no glow falls from the sky.
+  - **Tidewater (Water)**: rows 2 and 3 are flooded. A defender there needs a raft,
+    which costs +25 glow.
+  - **Greyveil (Fog)**: mist hides the right four columns.
+  - **Slatecrown (Roof)**: only lobbers and defenders that don't shoot can go on bare
+    slate. Shooters must go on top of another defender.
+- **Card picker before each level**: each level has a slot count (4 to 8). Pick that
+  many unlocked cards, or start with the suggested set. On roof levels the suggested
+  set puts placeable cards first.
+- **New cards are earned**: you start with Glowbud and Shard Spitter. Clearing a level
+  for the first time unlocks the card it shows under "New card".
+- Test switches: `--level N`, `--level-picker N`, `-campaign-menu`,
+  `--campaign-cleared N` and `--board day|night|water|fog|roof`.
+
 ## [1.26.0] — 2026-11-20
 
 ### Added — Seventh wave of tier-2 apex fusions

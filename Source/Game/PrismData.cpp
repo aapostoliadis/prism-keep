@@ -644,6 +644,52 @@ namespace PrismData
 		return P;
 	}
 
+	const FBoardDef& Board(EBoard B)
+	{
+		static const FBoardDef Defs[] = {
+			{ TEXT("Sunmeadow"),  TEXT("Open sky: glow drifts down on its own"),        FLinearColor(1.f, 0.82f, 0.35f) },
+			{ TEXT("Duskhollow"), TEXT("Night: no glow falls from the sky"),            FLinearColor(0.55f, 0.5f, 1.f) },
+			{ TEXT("Tidewater"),  TEXT("Flooded lanes need a raft (+25 glow)"), FLinearColor(0.3f, 0.75f, 1.f) },
+			{ TEXT("Greyveil"),   TEXT("Fog hides the far side of the field"),          FLinearColor(0.75f, 0.8f, 0.85f) },
+			{ TEXT("Slatecrown"), TEXT("Rooftop: only lobbers can fire from bare slate"), FLinearColor(0.95f, 0.5f, 0.35f) },
+		};
+		const int32 I = FMath::Clamp((int32)B, 0, (int32)EBoard::Count - 1);
+		return Defs[I];
+	}
+
+	const TArray<FLevelDef>& Levels()
+	{
+		static const TArray<FLevelDef> L = []
+		{
+			auto Mk = [](const TCHAR* N, EBoard B, int32 W, float G, int32 S, int32 U, const TCHAR* Bl)
+			{ FLevelDef D; D.Name = N; D.Board = B; D.Waves = W; D.StartGlow = G; D.Slots = S; D.Unlock = U; D.Blurb = Bl; return D; };
+			TArray<FLevelDef> T;
+			T.Add(Mk(TEXT("First Light"),    EBoard::Day,   5,  300.f, 4,  2, TEXT("Plant glowbuds, hold the meadow.")));
+			T.Add(Mk(TEXT("Clover Rise"),    EBoard::Day,   7,  300.f, 5,  3, TEXT("A walling stone joins you.")));
+			T.Add(Mk(TEXT("Hearth Gate"),    EBoard::Day,   9,  300.f, 5,  4, TEXT("Sparks crackle along the lanes.")));
+			T.Add(Mk(TEXT("Lantern Moss"),   EBoard::Night, 8,  400.f, 6,  9, TEXT("No sky glow - every mote is earned.")));
+			T.Add(Mk(TEXT("Owl Hollow"),     EBoard::Night, 10, 400.f, 6,  5, TEXT("Mistcaps thrive in the dark.")));
+			T.Add(Mk(TEXT("Moonless March"), EBoard::Night, 12, 400.f, 6,  6, TEXT("A long night. Spend wisely.")));
+			T.Add(Mk(TEXT("Reed Ferry"),     EBoard::Water, 10, 300.f, 7,  7, TEXT("The middle lanes are flooded.")));
+			T.Add(Mk(TEXT("Silt Narrows"),   EBoard::Water, 12, 300.f, 7, 11, TEXT("Rafts cost glow - plan the banks.")));
+			T.Add(Mk(TEXT("Floodmark"),      EBoard::Water, 14, 300.f, 7, 10, TEXT("High water, heavy waves.")));
+			T.Add(Mk(TEXT("Ashen Mist"),     EBoard::Fog,   12, 300.f, 8,  8, TEXT("You cannot see what is coming.")));
+			T.Add(Mk(TEXT("Veil Crossing"),  EBoard::Fog,   14, 300.f, 8, 12, TEXT("Listen for the march.")));
+			T.Add(Mk(TEXT("Blind Bastion"),  EBoard::Fog,   16, 300.f, 8, -1, TEXT("Hold the line in the murk.")));
+			T.Add(Mk(TEXT("Gutter Climb"),   EBoard::Roof,  14, 350.f, 8, -1, TEXT("Lob from the slates.")));
+			T.Add(Mk(TEXT("Chimney Row"),    EBoard::Roof,  16, 350.f, 8, -1, TEXT("Stack lobbers, wall the edge.")));
+			T.Add(Mk(TEXT("Crown of Slate"), EBoard::Roof,  20, 350.f, 8, -1, TEXT("The last stand of the Keep.")));
+			return T;
+		}();
+		return L;
+	}
+
+	const TArray<int32>& StarterCards()
+	{
+		static const TArray<int32> S = { 0, 1 };
+		return S;
+	}
+
 	EUnit FuseResult(EUnit Placed, EUnit Card)
 	{
 		for (const FRecipe& R : Recipes())

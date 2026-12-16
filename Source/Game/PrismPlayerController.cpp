@@ -90,6 +90,18 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->TogglePuzzle();
 		return;
 	}
+	if (D->bCampaign && D->Phase == EPhase::Title)
+	{
+		// level map: Esc / W / Space close it; in the card picker Enter starts the level and Esc goes back to the map
+		if (D->CampaignPick >= 0)
+		{
+			if (WasInputKeyJustPressed(EKeys::Enter)) D->StartLevel(D->CampaignPick);
+			else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace)) D->CampaignPick = -1;
+		}
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::W) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleCampaign();
+		return;
+	}
+	if (WasInputKeyJustPressed(EKeys::W) && D->Phase == EPhase::Title) { D->ToggleCampaign(); return; }   // W opens the campaign map
 	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
 	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
 	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();

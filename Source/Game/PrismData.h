@@ -9,7 +9,11 @@ namespace PrismConst
 	constexpr int32 Cols = 9;                // the standard board width: one screen, no scrolling
 	constexpr int32 FrontierCols = 13;       // the selectable wide "Frontier" field: scrolls, ~1.44x the standard width
 	constexpr int32 MaxCols = 15;            // widest a scrolling field may be; sizes the Grid array
-	constexpr int32 MaxDefenderLevel = 3;    // in-run rank-up cap: drop a defender's own card on it to merge Lv N -> N+1
+	constexpr int32 FogCols = 4;             // Fog boards hide this many right-hand columns
+	constexpr int32 WaterRowA = 2;           // Water boards flood these two middle lanes
+	constexpr int32 WaterRowB = 3;
+	constexpr int32 RaftCost = 25;           // extra glow to float a defender on an empty water cell
+	constexpr int32 MaxDefenderLevel = 3;   // in-run rank-up cap: drop a defender's own card on it to merge Lv N -> N+1
 	constexpr float Tile = 100.f;            // 1 tile = 1 m = 100 uu
 	// GameAPP.Awake 0x1807194b0: Application.targetFrameRate = 200 (0xc8) and Time.maximumDeltaTime = 0.1
 	// (0x3dcccccd @0x182a9cb24), set once at start-up and the same whatever the options say
@@ -375,8 +379,32 @@ struct FPuzzleDef
 	FString Blurb;                   // short flavour / hint for the picker
 };
 
+// Board rules for the campaign (and the --board test flag)
+enum class EBoard : uint8 { Day, Night, Water, Fog, Roof, Count };
+
+struct FBoardDef
+{
+	FString Name;
+	FString Rule;            // one-line rule shown on the level map
+	FLinearColor Tint;       // accent colour for the map and HUD
+};
+
+struct FLevelDef
+{
+	FString Name;
+	EBoard Board = EBoard::Day;
+	int32 Waves = 5;
+	float StartGlow = 300.f;
+	int32 Slots = 6;         // how many cards the player may bring
+	int32 Unlock = -1;       // CardUnits() index granted on first clear, or -1
+	FString Blurb;
+};
+
 namespace PrismData
 {
+	const FBoardDef& Board(EBoard B);
+	const TArray<FLevelDef>& Levels();
+	const TArray<int32>& StarterCards();   // CardUnits() indices open before any level is cleared
 	const FUnitDef& Unit(EUnit U);
 	const FEnemyDef& Enemy(EEnemy E);
 	const FDifficultyDef& Difficulty(EDifficulty D);

@@ -58,6 +58,8 @@ private:
 	void DrawGraphics(APrismDirector* D, float s);     // the Ultra / Medium / Low picker
 	void DrawDifficulty(APrismDirector* D, float s);   // the Easy / Normal / Veteran / Merciless picker
 	void DrawPuzzle(APrismDirector* D, float s);       // the hand-authored-board picker
+	void DrawCampaign(APrismDirector* D, float s);     // level map and pre-level card picker
+	void DrawFog(APrismDirector* D, float s);          // Greyveil board: mist over the right-hand columns
 	// One of the guide's pictures (Content/HelpShots), captured from the game itself with "--help-shots".
 	// Name is "page1".."page4" or "keys"; the sharper 2x file is used on large screens.
 	UTexture2D* HelpPicture(const FString& Name, float s);

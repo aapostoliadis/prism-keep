@@ -62,6 +62,7 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Standard Run**: 20 waves. Waves 10 and 20 are big ones, and the last wave brings the Murk Colossus.
 - **Boss Rush**: four rounds of giants. You start with lots of glow.
 - **Endless Murk**: waves keep getting bigger. The game remembers your best wave while it stays open.
+- **Campaign** (W): 15 levels in five worlds: Sunmeadow, Duskhollow (night: no glow from the sky), Tidewater (rows 2 and 3 need a raft, +25 glow), Greyveil (fog hides the right four columns) and Slatecrown (only lobbers and non-shooters on bare slate). Before each level you pick a set number of cards. You start with two cards and win a new one for each level you clear the first time. Progress is saved in `Saved/Campaign.txt`.
 
 ## Running it
 

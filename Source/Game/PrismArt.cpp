@@ -1621,7 +1621,22 @@ void APrismDirector::BuildField()
 		for (int32 c = 0; c < FieldCols; ++c)
 		{
 			const bool bAlt = ((r + c) % 2) == 0;
+			// campaign boards re-skin the tiles: flooded lanes, roof slate, a darker night lawn, a grey fog lawn
+			if (IsWater(r))
+			{
+				const FLinearColor WC = Mul(bAlt ? FLinearColor(0.05f, 0.2f, 0.38f) : FLinearColor(0.07f, 0.25f, 0.45f), S.FRandRange(0.94f, 1.06f));
+				F.Deco(EShape::Tile, CellCenter(r, c, -8.f), FVector(0.99f, 0.99f * Lane / Tile, 0.1f), WC, R0, -1, EMat::Gloss, false);
+				continue;   // open water: no grass or flowers
+			}
+			if (CurBoard == EBoard::Roof)
+			{
+				const FLinearColor SC = Mul(bAlt ? FLinearColor(0.42f, 0.2f, 0.16f) : FLinearColor(0.5f, 0.26f, 0.2f), S.FRandRange(0.92f, 1.08f));
+				F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.14f), SC, R0, -1, EMat::Matte, false);
+				continue;   // bare slate: no grass
+			}
 			FLinearColor TC = bAlt ? FLinearColor(0.16f, 0.36f, 0.1f) : FLinearColor(0.2f, 0.43f, 0.12f);
+			if (CurBoard == EBoard::Night) TC = Mul(TC, 0.55f);
+			else if (CurBoard == EBoard::Fog) TC = FLinearColor::LerpUsingHSV(TC, FLinearColor(0.3f, 0.33f, 0.3f), 0.4f);
 			TC = Mul(TC, S.FRandRange(0.94f, 1.06f));
 			F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.12f), TC, R0, -1, EMat::Matte, false);
 			// jittered grid so the tufts cover the tile evenly without lining up
