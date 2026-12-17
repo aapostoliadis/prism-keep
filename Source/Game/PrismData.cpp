@@ -235,6 +235,39 @@ namespace
 		{ FUnitDef& D = U(EUnit::Sunhaven); D.Name = TEXT("Sunhaven"); D.HP = 2200;   // TwinGlowbud + Basalt: armored glow economy
 		  D.GlowInterval = 16; D.GlowAmount = 30; D.GlowCount = 3; D.GlowFirst = 6;
 		  D.Color = FLinearColor(0.95f, 0.75f, 0.2f); D.Accent = FLinearColor(0.42f, 0.4f, 0.5f); D.Blurb = TEXT("2200 HP glow well: +90 glow every 16 s"); }
+		// ordered tier-1 pairs: the same two bases give a different unit depending on which one is placed first
+		{ FUnitDef& D = U(EUnit::Glowcairn); D.Name = TEXT("Glowcairn"); D.HP = 2000;   // Glowbud (placed) + Basalt
+		  D.GlowInterval = 25; D.GlowAmount = 25; D.GlowFirst = 6;
+		  D.Color = FLinearColor(0.88f, 0.66f, 0.2f); D.Accent = FLinearColor(0.36f, 0.32f, 0.36f); D.Blurb = TEXT("Armored glow: 2000 HP, +25 / 25 s"); }
+		{ FUnitDef& D = U(EUnit::Beaconrock); D.Name = TEXT("Beaconrock"); D.HP = 5000; D.bSlowBiters = true;   // Basalt (placed) + Glowbud
+		  D.Color = FLinearColor(0.4f, 0.34f, 0.3f); D.Accent = FLinearColor(1.0f, 0.8f, 0.3f); D.Blurb = TEXT("5000 HP wall, its glare slows biters"); }
+		{ FUnitDef& D = U(EUnit::Fusebloom); D.Name = TEXT("Fusebloom"); D.HP = 300;   // Spark (placed) + Flare
+		  D.bMine = true; D.ArmTime = 6; D.ArmTimeMax = 8; D.BlastDamage = 2400; D.BlastRadius = 1;
+		  D.Color = FLinearColor(1.0f, 0.42f, 0.55f); D.Accent = FLinearColor(1.0f, 0.85f, 0.3f); D.Blurb = TEXT("Quick-arming mine, 2400 dmg 3x3"); }
+		{ FUnitDef& D = U(EUnit::Arcflare); D.Name = TEXT("Arcflare"); D.HP = 300;   // Flare (placed) + Spark
+		  D.bBomb = true; D.ArmTime = 1.0f; D.BlastDamage = 900; D.BlastRadius = 2;
+		  D.Color = FLinearColor(0.95f, 0.36f, 0.7f); D.Accent = FLinearColor(0.7f, 0.5f, 1.0f); D.Blurb = TEXT("Bursts 900 dmg across 5x5"); }
+		// tier-3 ultimates: made by carrying one placed apex onto another with the Move tool.
+		// Cost here is NOT a card price (no card makes these): it is the glow fee paid for the ultimate fusion.
+		{ FUnitDef& D = U(EUnit::Lumenarch); D.Name = TEXT("Lumenarch"); D.Cost = 300; D.HP = 600;   // Solspire + Sunwell; Cost = fusion fee
+		  D.FireInterval = 0.8f; D.Bolts = 1; D.BoltDamage = 90; D.GlowInterval = 16; D.GlowAmount = 30; D.GlowCount = 3; D.GlowFirst = 6; D.GlowJitterSec = 2;
+		  D.Color = FLinearColor(1.0f, 0.78f, 0.28f); D.Accent = FLinearColor(1.0f, 0.95f, 0.6f); D.Blurb = TEXT("90 dmg bolts, +90 glow every 16 s"); }
+		{ FUnitDef& D = U(EUnit::Stormlattice); D.Name = TEXT("Stormlattice"); D.Cost = 350; D.HP = 600;   // Voltstorm + Rimestorm; Cost = fusion fee
+		  D.FireInterval = 1.0f; D.Bolts = 2; D.BoltDamage = 45; D.SplashRadius = 1.0f; D.SplashDamage = 45;
+		  D.ChainCount = 4; D.ChainRange = 2.2f; D.ChainFalloff = 0.65f; D.SlowSec = PrismConst::SlowSeconds; D.bFreezeMeter = true;
+		  D.Color = FLinearColor(0.5f, 0.7f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Freezing chain storm, arcs to 4 foes"); }
+		{ FUnitDef& D = U(EUnit::Aegisfold); D.Name = TEXT("Aegisfold"); D.Cost = 300; D.HP = 24000;   // Bulwark + Ironclad; Cost = fusion fee
+		  D.FireInterval = 1.2f; D.Bolts = 4; D.BoltDamage = 30; D.ContactDps = 40;
+		  D.Color = FLinearColor(0.5f, 0.48f, 0.6f); D.Accent = FLinearColor(0.3f, 0.95f, 1.0f); D.Blurb = TEXT("24000 HP fortress, 4 bolts, burns biters"); }
+		{ FUnitDef& D = U(EUnit::Cinderfall); D.Name = TEXT("Cinderfall"); D.Cost = 300; D.HP = 300;   // Cindermortar + Magmapult; Cost = fusion fee
+		  D.FireInterval = 1.0f; D.Bolts = 1; D.bLobbed = true; D.BoltDamage = 150; D.SplashRadius = 1.4f; D.SplashDamage = 150;
+		  D.Color = FLinearColor(0.95f, 0.28f, 0.04f); D.Accent = FLinearColor(1.0f, 0.78f, 0.3f); D.Blurb = TEXT("Lobbed 150 dmg, wide splash"); }
+		{ FUnitDef& D = U(EUnit::Hoarveil); D.Name = TEXT("Hoarveil"); D.Cost = 300; D.HP = 300;   // Blizzard + Whiteout; Cost = fusion fee
+		  D.FireInterval = 1.2f; D.SprayRange = 7.0f; D.SprayDamage = 95; D.SlowSec = PrismConst::SlowSeconds;
+		  D.Color = FLinearColor(0.82f, 0.92f, 1.0f); D.Accent = FLinearColor(0.6f, 0.75f, 1.0f); D.Blurb = TEXT("Freezing mist 95 dmg, long range"); }
+		{ FUnitDef& D = U(EUnit::Quakespire); D.Name = TEXT("Quakespire"); D.Cost = 250; D.HP = 9000;   // SlamKeep + Thornkeep; Cost = fusion fee
+		  D.SlamDamage = 360; D.SlamInterval = 1.4f; D.ContactDps = 50;
+		  D.Color = FLinearColor(0.36f, 0.3f, 0.34f); D.Accent = FLinearColor(0.9f, 0.45f, 1.0f); D.Blurb = TEXT("9000 HP, slams 360, thorns 50/s"); }
 		return T;
 	}
 
@@ -339,6 +372,18 @@ namespace
 			// my own additions - the original has no matching pair
 			{ EUnit::Glowbud, EUnit::Glowbud, EUnit::TwinGlowbud, false },
 			{ EUnit::Bastion, EUnit::Basalt, EUnit::Citadel, false },
+			// ordered pairs: placing order picks the result (each pair unused in both orders before)
+			{ EUnit::Glowbud, EUnit::Basalt, EUnit::Glowcairn, true },
+			{ EUnit::Basalt, EUnit::Glowbud, EUnit::Beaconrock, true },
+			{ EUnit::Spark, EUnit::Flare, EUnit::Fusebloom, true },
+			{ EUnit::Flare, EUnit::Spark, EUnit::Arcflare, true },
+			// alternates: a second route to an existing apex
+			{ EUnit::CryoTrap, EUnit::Rime, EUnit::Glaciermine, false },
+			{ EUnit::Bastion, EUnit::Spark, EUnit::Thornkeep, false },
+			{ EUnit::Mistspitter, EUnit::Rime, EUnit::Whiteout, false },
+			{ EUnit::Boulderpult, EUnit::Flare, EUnit::Magmapult, false },
+			{ EUnit::TwinGlowbud, EUnit::Spitter, EUnit::Sunflare, false },
+			{ EUnit::Gulpstone, EUnit::Spitter, EUnit::Maweater, false },
 			// tier-2 apex fusions: a tier-1 fusion (placed) + a base card (dropped) -> a scaled-up apex
 			{ EUnit::GatlingPrism, EUnit::Spark, EUnit::Prismstorm, false },
 			{ EUnit::Citadel, EUnit::Spitter, EUnit::AegisKeep, false },
@@ -378,6 +423,13 @@ namespace
 			{ EUnit::Boulderpult, EUnit::Cinderpod, EUnit::Cinderboulder, false },
 			{ EUnit::Hoarfang, EUnit::Spark, EUnit::Rimestorm, false },
 			{ EUnit::TwinGlowbud, EUnit::Basalt, EUnit::Sunhaven, false },
+			// tier-3 ultimates: apex + apex, carried with the Move tool (either one may be the carried one)
+			{ EUnit::Solspire, EUnit::Sunwell, EUnit::Lumenarch, false },
+			{ EUnit::Voltstorm, EUnit::Rimestorm, EUnit::Stormlattice, false },
+			{ EUnit::Bulwark, EUnit::Ironclad, EUnit::Aegisfold, false },
+			{ EUnit::Cindermortar, EUnit::Magmapult, EUnit::Cinderfall, false },
+			{ EUnit::Blizzard, EUnit::Whiteout, EUnit::Hoarveil, false },
+			{ EUnit::SlamKeep, EUnit::Thornkeep, EUnit::Quakespire, false },
 		};
 	}
 
@@ -651,7 +703,7 @@ namespace PrismData
 			{ TEXT("Duskhollow"), TEXT("Night: no glow falls from the sky"),            FLinearColor(0.55f, 0.5f, 1.f) },
 			{ TEXT("Tidewater"),  TEXT("Flooded lanes need a raft (+25 glow)"), FLinearColor(0.3f, 0.75f, 1.f) },
 			{ TEXT("Greyveil"),   TEXT("Fog hides the far side of the field"),          FLinearColor(0.75f, 0.8f, 0.85f) },
-			{ TEXT("Slatecrown"), TEXT("Rooftop: only lobbers can fire from bare slate"), FLinearColor(0.95f, 0.5f, 0.35f) },
+			{ TEXT("Slatecrown"), TEXT("Roof: no straight shooters on bare slate"), FLinearColor(0.95f, 0.5f, 0.35f) },
 		};
 		const int32 I = FMath::Clamp((int32)B, 0, (int32)EBoard::Count - 1);
 		return Defs[I];
@@ -709,5 +761,160 @@ namespace PrismData
 			if (!R[i].bOrdered && R[i].A == Card && R[i].B == Placed) return i;
 		}
 		return -1;
+	}
+
+	int32 Tier(EUnit U)
+	{
+		if (U == EUnit::None) return -1;
+		if (CardUnits().Contains(U)) return 0;
+		if (U >= EUnit::Prismstorm && U <= EUnit::Sunhaven) return 2;
+		if (U >= EUnit::Lumenarch && U <= EUnit::Quakespire) return 3;
+		return 1;
+	}
+
+	EDrop ResolveCardDrop(EUnit Placed, int32 Level, EUnit Card, bool bForceRank, int32& OutRecipe)
+	{
+		OutRecipe = -1;
+		if (Placed == EUnit::None) return EDrop::Place;
+		const int32 Idx = RecipeIndex(Placed, Card);
+		if (Placed == Card)
+		{
+			if (Idx >= 0 && !bForceRank) { OutRecipe = Idx; return EDrop::Fuse; }
+			return Level >= PrismConst::MaxDefenderLevel ? EDrop::MaxRank : EDrop::RankUp;
+		}
+		if (Idx >= 0) { OutRecipe = Idx; return EDrop::Fuse; }
+		return EDrop::NoRecipe;
+	}
+
+	FString RecipeKey(int32 RecipeIdx)
+	{
+		if (!Recipes().IsValidIndex(RecipeIdx)) return FString();
+		const FRecipe& R = Recipes()[RecipeIdx];
+		return Unit(R.A).Name + TEXT("+") + Unit(R.B).Name + TEXT(">") + Unit(R.Result).Name;
+	}
+
+	int32 RecipeFromKey(const FString& Key)
+	{
+		for (int32 i = 0; i < Recipes().Num(); ++i)
+			if (RecipeKey(i) == Key) return i;
+		return -1;
+	}
+
+	int32 WaysTotal(EUnit Result)
+	{
+		int32 N = 0;
+		for (const FRecipe& R : Recipes())
+			if (R.Result == Result) ++N;
+		return N;
+	}
+
+	const TCHAR* CardKeyLabel(int32 CardIdx)
+	{
+		static const TCHAR* Labels[] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"),
+			TEXT("8"), TEXT("9"), TEXT("0"), TEXT("-"), TEXT("="), TEXT("Bk") };
+		static_assert(UE_ARRAY_COUNT(Labels) == NumCardKeys, "one badge per card hotkey");
+		return (CardIdx >= 0 && CardIdx < (int32)UE_ARRAY_COUNT(Labels)) ? Labels[CardIdx] : TEXT("");
+	}
+
+	FString SerializeDiscovered(const TArray<bool>& Fused)
+	{
+		FString Out = TEXT("#v2\n");
+		for (int32 i = 0; i < Recipes().Num() && i < Fused.Num(); ++i)
+			if (Fused[i]) Out += RecipeKey(i) + TEXT("\n");
+		return Out;
+	}
+
+	void ParseDiscovered(const TArray<FString>& Lines, TArray<bool>& Fused)
+	{
+		const TArray<FRecipe>& R = Recipes();
+		Fused.Init(false, R.Num());
+		const bool bV2 = Lines.Num() > 0 && Lines[0].TrimStartAndEnd() == TEXT("#v2");
+		for (int32 l = bV2 ? 1 : 0; l < Lines.Num(); ++l)
+		{
+			const FString Line = Lines[l].TrimStartAndEnd();
+			if (Line.IsEmpty() || Line.StartsWith(TEXT("#"))) continue;
+			if (bV2)
+			{
+				const int32 Idx = RecipeFromKey(Line);
+				if (Idx >= 0) Fused[Idx] = true;
+				continue;
+			}
+			// legacy: a result name; credit only its first recipe (the original route)
+			for (int32 i = 0; i < R.Num(); ++i)
+				if (Unit(R[i].Result).Name == Line) { Fused[i] = true; break; }
+		}
+	}
+
+	int32 FacetsForClear(int32 LevelIdx, bool bFirst)
+	{
+		return bFirst ? 10 + 2 * LevelIdx : 3 + LevelIdx / 3;
+	}
+
+	static const TCHAR* const MetaItemKeys[3] = { TEXT("item.lens"), TEXT("item.rind"), TEXT("item.quick") };
+
+	FString SerializeMeta(const FMeta& M)
+	{
+		FString S = FString::Printf(TEXT("version=1\nfacets=%d\n"), M.Facets);
+		for (int32 k = 0; k < 3; ++k) S += FString::Printf(TEXT("%s=%d\n"), MetaItemKeys[k], M.Ranks[k]);
+		return S;
+	}
+
+	bool ParseMeta(const FString& Text, FMeta& Out)
+	{
+		bool bAny = false;
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		for (const FString& Raw : Lines)
+		{
+			FString Key, Val;
+			if (!Raw.TrimStartAndEnd().Split(TEXT("="), &Key, &Val)) continue;
+			Key.TrimStartAndEndInline(); Val.TrimStartAndEndInline();
+			if (Val.IsEmpty() || !Val.IsNumeric()) continue;
+			const int32 V = FCString::Atoi(*Val);
+			if (Key == TEXT("facets")) { Out.Facets = FMath::Max(0, V); bAny = true; continue; }
+			for (int32 k = 0; k < 3; ++k)
+				if (Key == MetaItemKeys[k]) { Out.Ranks[k] = FMath::Clamp(V, 0, 3); bAny = true; }
+		}
+		return bAny;
+	}
+
+	int32 ShopCost(int32 Rank)
+	{
+		static const int32 Costs[ItemMaxRank] = { 20, 50, 100 };
+		return (Rank >= 0 && Rank < ItemMaxRank) ? Costs[Rank] : -1;
+	}
+
+	const TCHAR* ItemName(int32 Item)
+	{
+		static const TCHAR* const Names[NumItems] = { TEXT("Prism Lens"), TEXT("Quartz Rind"), TEXT("Quickglass") };
+		return (Item >= 0 && Item < NumItems) ? Names[Item] : TEXT("");
+	}
+
+	const TCHAR* ItemEffect(int32 Item)
+	{
+		static const TCHAR* const Effects[NumItems] = {
+			TEXT("One defender: damage x1.25"),
+			TEXT("One defender: max HP x1.5, healed to full"),
+			TEXT("One defender: fire, slam and glow intervals x0.8") };
+		return (Item >= 0 && Item < NumItems) ? Effects[Item] : TEXT("");
+	}
+
+	const TCHAR* ItemShort(int32 Item)
+	{
+		static const TCHAR* const Names[NumItems] = { TEXT("Lens"), TEXT("Rind"), TEXT("Quickglass") };
+		return (Item >= 0 && Item < NumItems) ? Names[Item] : TEXT("");
+	}
+
+	bool ItemApplies(int32 Item, EUnit T)
+	{
+		if (T == EUnit::None) return false;
+		const FUnitDef& U = Unit(T);
+		switch (Item)
+		{
+		case 0: return U.Bolts > 0 || U.SprayDamage > 0.f || U.SlamDamage > 0.f || U.ContactDps > 0.f || U.BlastDamage > 0.f;
+		case 1: return true;
+		case 2: return U.FireInterval > 0.f || U.SlamInterval > 0.f || U.GlowInterval > 0.f;
+		default: return false;
+		}
 	}
 }

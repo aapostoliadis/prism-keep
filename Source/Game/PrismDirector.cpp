@@ -202,6 +202,7 @@ void APrismDirector::BeginPlay()
 				if (PrismData::Mutator((EMutator)L).Name.Equals(MutArg, ESearchCase::IgnoreCase)) { CurMutator = (EMutator)L; break; }
 	}
 	LoadCampaign();
+	LoadMeta();
 	{
 		// "--board day|night|water|fog|roof" plays plain runs on that board (tests, screenshots).
 		// "--campaign-cleared N" pretends N levels are cleared for this run; "-campaign-menu" opens the map;
@@ -225,6 +226,22 @@ void APrismDirector::BeginPlay()
 		{
 			const int32 N = FCString::Atoi(*LvArg) - 1;
 			if (PrismData::Levels().IsValidIndex(N)) { bCampaignDevFlags = true; CampaignCleared = FMath::Max(CampaignCleared, N); PendingLevelStart = N; }
+		}
+	}
+	{
+		// "--facets N" pretends to hold N Facets for this run (never saved); "-facet-shop" opens the shop
+		const FString FcArg = ArgValue(TEXT("facets")).TrimStartAndEnd();
+		if (!FcArg.IsEmpty()) { bCampaignDevFlags = true; Facets = FMath::Max(0, FCString::Atoi(*FcArg)); }
+		if (FString(FCommandLine::Get()).Contains(TEXT("-facet-shop"))) { CloseTitleOverlays(nullptr); bShop = true; }
+		// "--items a,b,c" pretends to own those item shop ranks (never saved), so runs start with their charges
+		const FString ItArg = ArgValue(TEXT("items")).TrimStartAndEnd();
+		if (!ItArg.IsEmpty())
+		{
+			TArray<FString> Parts;
+			ItArg.ParseIntoArray(Parts, TEXT(","));
+			bCampaignDevFlags = true;
+			for (int32 k = 0; k < PrismData::NumItems; ++k)
+				ItemRanks[k] = Parts.IsValidIndex(k) ? FMath::Clamp(FCString::Atoi(*Parts[k]), 0, PrismData::ItemMaxRank) : 0;
 		}
 	}
 	if (FString(FCommandLine::Get()).Contains(TEXT("-puzzle-menu"))) bPuzzle = true;   // opens the board picker for a screenshot
@@ -341,6 +358,9 @@ void APrismDirector::BeginPlay()
 			PlaceUnit(1, 1, EUnit::Glowbud); PlaceUnit(1, 3, EUnit::Spitter);
 			PlaceUnit(3, 1, EUnit::Basalt);  PlaceUnit(3, 3, EUnit::Rime);
 			bBook = true;
+			// "--codex-tab N" opens the book on tab N (1 Fusions, 2 Apex, 3 Ultimate)
+			const FString TabArg = ArgValue(TEXT("codex-tab"));
+			if (!TabArg.IsEmpty()) BookTab = FMath::Clamp(FCString::Atoi(*TabArg) - 1, 0, BookTabs - 1);
 			bComboShot = true;   // hold the staged board under automation while the book is open
 			bAutomated = true;   // silence the live input controller so its Tab/B poll can't toggle the book shut before the shot
 		}
@@ -668,7 +688,7 @@ void APrismDirector::ClearRun()
 		Pylon[r] = true;
 		if (PylonPieces.IsValidIndex(r) && PylonPieces[r]) PylonPieces[r]->SetActorHiddenInGame(false);
 	}
-	SelectedCard = -1; bShovel = false; bGlove = false; bPaused = false; bBook = false; bHelp = false;
+	SelectedCard = -1; bShovel = false; bGlove = false; bPaused = false; bBook = false; bHelp = false; ArmedItem = -1;
 	if (GloveHeld.Piece) Dispose(GloveHeld.Piece);   // a defender in the glove's hand isn't in the grid loop above
 	GloveHeld = FDefender(); GloveFromRow = GloveFromCol = -1;
 	for (float& C : CardCooldown) C = 0.f;
@@ -694,6 +714,8 @@ void APrismDirector::StartMode(EMode M, int32 Level)
 	Mode = M;
 	Phase = EPhase::Playing;
 	LastRank = -1; LastPoints = 0; bScores = false; bGraphics = false;
+	LastFacetAward = 0; bShop = false;
+	for (int32 k = 0; k < PrismData::NumItems; ++k) ItemCharges[k] = FMath::Clamp(ItemRanks[k], 0, PrismData::ItemMaxRank);   // fresh charges every run
 	Glow = (M == EMode::BossRush) ? StartGlowBossRush : StartGlow;
 	TotalWaves = (M == EMode::Standard) ? StandardWaves : (M == EMode::BossRush ? BossRushRounds : 0);
 	WaveTimer = FirstWaveDelay;
@@ -736,6 +758,14 @@ FBox2D APrismDirector::GlowRect() const
 	return FBox2D(FVector2D(8 * s, 8 * s), FVector2D(100 * s, 112 * s));
 }
 
+FBox2D APrismDirector::ItemRect(int32 Item) const
+{
+	// the free left column under the glow counter, clear of DrawProgress on the right
+	const float s = UiScale();
+	const float Y = (120.f + 52.f * Item) * s;
+	return FBox2D(FVector2D(8 * s, Y), FVector2D(100 * s, Y + 48 * s));
+}
+
 FBox2D APrismDirector::CardRect(int32 Index) const
 {
 	const float s = UiScale();
@@ -763,6 +793,87 @@ FBox2D APrismDirector::MenuButtonRect(int32 Index) const
 	const float s = UiScale();
 	const FVector2D C(ViewSize.X * 0.5f, ViewSize.Y * 0.5f + Index * 70.f * s);
 	return FBox2D(C - FVector2D(170 * s, 28 * s), C + FVector2D(170 * s, 28 * s));
+}
+
+TArray<int32> APrismDirector::BookRows(int32 Tab)
+{
+	TArray<int32> Out;
+	const TArray<FRecipe>& Rs = PrismData::Recipes();
+	for (int32 i = 0; i < Rs.Num(); ++i)
+		if (BookTabOf(i) == Tab) Out.Add(i);
+	return Out;
+}
+
+int32 APrismDirector::BookTabOf(int32 RecipeIdx)
+{
+	// tabs follow the result's tier: 1 Fusions, 2 Apex, 3 Ultimate (no recipe yields a tier-0 card unit)
+	if (!PrismData::Recipes().IsValidIndex(RecipeIdx)) return 0;
+	return FMath::Clamp(PrismData::Tier(PrismData::Recipes()[RecipeIdx].Result) - 1, 0, BookTabs - 1);
+}
+
+FBox2D APrismDirector::BookPanelRect() const
+{
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f, ViewSize.Y * 0.5f);
+	return FBox2D(C - FVector2D(450 * s, 280 * s), C + FVector2D(450 * s, 280 * s));
+}
+
+FBox2D APrismDirector::BookTabRect(int32 Tab) const
+{
+	// three pills across the 300-wide index column, under the title
+	const float s = UiScale();
+	const FVector2D Min = BookPanelRect().Min + FVector2D(34 * s + Tab * 102 * s, 58 * s);
+	return FBox2D(Min, Min + FVector2D(96 * s, 24 * s));
+}
+
+FBox2D APrismDirector::BookRowRect(int32 Slot) const
+{
+	const float s = UiScale();
+	const int32 Col = Slot / BookRowsPerCol, Row = Slot % BookRowsPerCol;
+	const FVector2D Min = BookPanelRect().Min + FVector2D(34 * s + Col * 150 * s - 2 * s, 94 * s + Row * 23 * s);
+	return FBox2D(Min, Min + FVector2D(146 * s, 23 * s));
+}
+
+int32 APrismDirector::BookFeatured() const
+{
+	const TArray<int32> OnTab = BookRows(BookTab);
+	if (OnTab.Contains(BookSel)) return BookSel;
+	if (OnTab.Contains(NewlyDiscovered)) return NewlyDiscovered;
+	return OnTab.Num() > 0 ? OnTab[0] : 0;
+}
+
+bool APrismDirector::HandleBookClick(const FVector2D& Screen)
+{
+	for (int32 t = 0; t < BookTabs; ++t)
+		if (BookTabRect(t).IsInside(Screen))
+		{
+			if (t != BookTab) { BookTab = t; BookSel = -1; }
+			Sfx(ESfx::Click, 0.6f, 1.1f);
+			return true;
+		}
+	const TArray<int32> OnTab = BookRows(BookTab);
+	for (int32 Slot = 0; Slot < OnTab.Num(); ++Slot)
+		if (BookRowRect(Slot).IsInside(Screen)) { BookSel = OnTab[Slot]; Sfx(ESfx::Click, 0.5f, 1.2f); return true; }
+	if (BookPanelRect().IsInside(Screen)) return true;   // a click on the page itself keeps the book open
+	bBook = false;
+	Sfx(ESfx::Click, 0.6f);
+	return false;
+}
+
+void APrismDirector::BookTurn(int32 Dir)
+{
+	BookTab = (BookTab + Dir + BookTabs) % BookTabs;
+	BookSel = -1;
+	Sfx(ESfx::Click, 0.6f, 1.1f);
+}
+
+void APrismDirector::BookStep(int32 Dir)
+{
+	const TArray<int32> OnTab = BookRows(BookTab);
+	if (OnTab.Num() == 0) return;
+	const int32 At = FMath::Max(0, OnTab.Find(BookFeatured()));
+	BookSel = OnTab[(At + Dir + OnTab.Num()) % OnTab.Num()];
+	Sfx(ESfx::Click, 0.5f, 1.2f);
 }
 
 FBox2D APrismDirector::HelpPanelRect() const
@@ -827,11 +938,8 @@ FBox2D APrismDirector::GraphicsOptionRect(int32 Level) const
 void APrismDirector::ToggleGraphics()
 {
 	if (Phase != EPhase::Title) return;
+	CloseTitleOverlays(&bGraphics);
 	bGraphics = !bGraphics;
-	bHelp = false;
-	bScores = false;
-	bDifficulty = false;
-	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bGraphics ? 1.15f : 0.9f);
 }
 
@@ -845,11 +953,8 @@ FBox2D APrismDirector::ScoresPanelRect() const
 void APrismDirector::ToggleScores()
 {
 	if (Phase != EPhase::Title) return;
+	CloseTitleOverlays(&bScores);
 	bScores = !bScores;
-	bHelp = false;
-	bGraphics = false;
-	bDifficulty = false;
-	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bScores ? 1.15f : 0.9f);
 }
 
@@ -885,12 +990,8 @@ FBox2D APrismDirector::DifficultyOptionRect(EDifficulty D) const
 void APrismDirector::ToggleDifficulty()
 {
 	if (Phase != EPhase::Title) return;
+	CloseTitleOverlays(&bDifficulty);
 	bDifficulty = !bDifficulty;
-	bHelp = false;
-	bScores = false;
-	bGraphics = false;
-	bPuzzle = false;
-	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bDifficulty ? 1.15f : 0.9f);
 }
 
@@ -1019,12 +1120,8 @@ FBox2D APrismDirector::PuzzleOptionRect(int32 Index) const
 void APrismDirector::TogglePuzzle()
 {
 	if (Phase != EPhase::Title) return;
+	CloseTitleOverlays(&bPuzzle);
 	bPuzzle = !bPuzzle;
-	bHelp = false;
-	bScores = false;
-	bGraphics = false;
-	bDifficulty = false;
-	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bPuzzle ? 1.15f : 0.9f);
 }
 
@@ -1055,6 +1152,8 @@ void APrismDirector::StartPuzzle(int32 Index)
 	Mode = EMode::Puzzle;
 	Phase = EPhase::Playing;
 	LastRank = -1; LastPoints = 0; bScores = false; bGraphics = false; bDifficulty = false; bPuzzle = false;
+	LastFacetAward = 0; bShop = false;
+	for (int32 k = 0; k < PrismData::NumItems; ++k) ItemCharges[k] = 0;   // puzzles stay fair: no item charges
 	Glow = P.StartGlow;
 	TotalWaves = 0;                 // a puzzle has no wave counter; the goal is the whole script
 	WaveTimer = 0.f;
@@ -1106,6 +1205,86 @@ void APrismDirector::SaveCampaign() const
 	if (!bTestRun && !bCampaignDevFlags) FFileHelper::SaveStringToFile(FString::FromInt(CampaignCleared), *CampaignFile());
 }
 
+static FString MetaFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Meta.txt")); }
+
+void APrismDirector::LoadMeta()
+{
+	Facets = 0;
+	for (int32 k = 0; k < PrismData::NumItems; ++k) ItemRanks[k] = 0;
+	if (bTestRun) return;
+	FString Txt;
+	if (!FFileHelper::LoadFileToString(Txt, *MetaFile())) return;
+	FMeta M;
+	if (!PrismData::ParseMeta(Txt, M)) return;
+	Facets = M.Facets;
+	for (int32 k = 0; k < PrismData::NumItems; ++k) ItemRanks[k] = M.Ranks[k];
+}
+
+void APrismDirector::SaveMeta() const
+{
+	// same gates as SaveCampaign: tests and faked progress never touch the real save
+	if (bTestRun || bCampaignDevFlags) return;
+	FMeta M;
+	M.Facets = Facets;
+	for (int32 k = 0; k < PrismData::NumItems; ++k) M.Ranks[k] = ItemRanks[k];
+	FFileHelper::SaveStringToFile(PrismData::SerializeMeta(M), *MetaFile());
+}
+
+void APrismDirector::CloseTitleOverlays(bool* Keep)
+{
+	bool* const All[] = { &bHelp, &bScores, &bGraphics, &bDifficulty, &bPuzzle, &bCampaign, &bShop };
+	for (bool* B : All)
+		if (B != Keep) *B = false;
+}
+
+void APrismDirector::ToggleShop()
+{
+	if (Phase != EPhase::Title) return;
+	const bool bFromMap = bCampaign;
+	CloseTitleOverlays(&bShop);
+	bShop = !bShop;
+	if (bShop) bShopFromCampaign = bFromMap;
+	else { bCampaign = bShopFromCampaign; bShopFromCampaign = false; }   // back to the map it was opened from
+	CampaignPick = -1;
+	Sfx(ESfx::Click, 0.8f, bShop ? 1.15f : 0.9f);
+}
+
+bool APrismDirector::BuyItem(int32 Item)
+{
+	if (Item < 0 || Item >= PrismData::NumItems) return false;
+	const int32 Cost = PrismData::ShopCost(ItemRanks[Item]);
+	if (Cost < 0 || Facets < Cost) { Sfx(ESfx::Error); return false; }
+	Facets -= Cost;
+	++ItemRanks[Item];
+	SaveMeta();
+	Sfx(ESfx::Collect, 0.9f, 1.f + 0.1f * ItemRanks[Item]);
+	return true;
+}
+
+FBox2D APrismDirector::ShopButtonRect() const
+{
+	// top-right corner of the Campaign map header
+	const float s = UiScale();
+	const FBox2D P = CampaignPanelRect();
+	return FBox2D(FVector2D(P.Max.X - 196 * s, P.Min.Y + 24 * s), FVector2D(P.Max.X - 24 * s, P.Min.Y + 56 * s));
+}
+
+FBox2D APrismDirector::ShopPanelRect() const
+{
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f, ViewSize.Y * 0.5f + 8 * s);
+	return FBox2D(C - FVector2D(340 * s, 220 * s), C + FVector2D(340 * s, 220 * s));
+}
+
+FBox2D APrismDirector::ShopBuyRect(int32 Item) const
+{
+	// right end of the item's row; rows start under the title rule, 94 apart
+	const float s = UiScale();
+	const FBox2D P = ShopPanelRect();
+	const float Cy = float(P.Min.Y) + (92 + 42) * s + Item * 94 * s;
+	return FBox2D(FVector2D(P.Max.X - 168 * s, Cy - 18 * s), FVector2D(P.Max.X - 44 * s, Cy + 18 * s));
+}
+
 bool APrismDirector::CardUnlocked(int32 CardIdx) const
 {
 	if (PrismData::StarterCards().Contains(CardIdx)) return true;
@@ -1139,9 +1318,9 @@ void APrismDirector::AutoLoadout(int32 Level)
 void APrismDirector::ToggleCampaign()
 {
 	if (Phase != EPhase::Title) return;
+	CloseTitleOverlays(&bCampaign);
 	bCampaign = !bCampaign;
 	CampaignPick = -1;
-	bHelp = false; bScores = false; bGraphics = false; bDifficulty = false; bPuzzle = false;
 	Sfx(ESfx::Click, 0.8f, bCampaign ? 1.15f : 0.9f);
 }
 
@@ -1177,6 +1356,9 @@ void APrismDirector::CompleteLevel()
 	const TArray<FLevelDef>& L = PrismData::Levels();
 	if (!L.IsValidIndex(CampaignLevel)) return;
 	const bool bFirst = CampaignLevel + 1 > CampaignCleared;
+	LastFacetAward = PrismData::FacetsForClear(CampaignLevel, bFirst);
+	Facets += LastFacetAward;
+	SaveMeta();
 	CampaignCleared = FMath::Max(CampaignCleared, FMath::Min(CampaignLevel + 1, L.Num()));
 	SaveCampaign();
 	const int32 U = L[CampaignLevel].Unlock;
@@ -1580,36 +1762,24 @@ void APrismDirector::SaveScores() const
 }
 
 // --- Fusion Codex discovery ---------------------------------------------------
-// Discovered is index-aligned to PrismData::Recipes(), but it persists by the
-// recipe's RESULT name (each result is unique), so reordering or appending
-// BuildRecipes() never remaps saved unlocks.
+// Discovered is index-aligned to PrismData::Recipes() and means "fused at least once". It persists
+// by recipe key ("A+B>Result", v2 file), so reordering or appending BuildRecipes() never remaps it;
+// a legacy file of result names is migrated by PrismData::ParseDiscovered.
 
 void APrismDirector::LoadDiscovered()
 {
-	const TArray<FRecipe>& R = PrismData::Recipes();
-	// Recipes are shown up front: the Codex starts fully unlocked instead of gating each
-	// entry behind its first fusion, so card tooltips and the Codex book never show ?????? / ???.
-	// The CSV load below is now a no-op kept only for backward save compatibility; nothing is hidden.
-	Discovered.Init(true, R.Num());
+	// Recipes are still shown up front: card tooltips and the Codex list every entry (no ?????? / ???),
+	// and the ones not fused yet are drawn dimmed. So everything starts unfused here.
+	Discovered.Init(false, PrismData::Recipes().Num());
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *DiscoveredFile())) return;
-	for (const FString& Raw : Lines)
-	{
-		const FString Name = Raw.TrimStartAndEnd();
-		if (Name.IsEmpty()) continue;
-		for (int32 i = 0; i < R.Num(); ++i)
-			if (PrismData::Unit(R[i].Result).Name == Name) { Discovered[i] = true; break; }
-	}
+	PrismData::ParseDiscovered(Lines, Discovered);
 }
 
 void APrismDirector::SaveDiscovered() const
 {
 	if (bTestRun || bAutomated) return;   // screenshot / self-test runs never touch the saved progress
-	const TArray<FRecipe>& R = PrismData::Recipes();
-	FString Out;
-	for (int32 i = 0; i < R.Num() && i < Discovered.Num(); ++i)
-		if (Discovered[i]) Out += PrismData::Unit(R[i].Result).Name + TEXT("\n");
-	FFileHelper::SaveStringToFile(Out, *DiscoveredFile());
+	FFileHelper::SaveStringToFile(PrismData::SerializeDiscovered(Discovered), *DiscoveredFile());
 }
 
 bool APrismDirector::IsDiscovered(int32 RecipeIdx) const
@@ -1629,6 +1799,14 @@ int32 APrismDirector::DiscoveredCount() const
 {
 	int32 N = 0;
 	for (bool b : Discovered) if (b) ++N;
+	return N;
+}
+
+int32 APrismDirector::WaysKnown(EUnit Result) const
+{
+	const TArray<FRecipe>& R = PrismData::Recipes();
+	int32 N = 0;
+	for (int32 i = 0; i < R.Num(); ++i) if (R[i].Result == Result && IsDiscovered(i)) ++N;
 	return N;
 }
 
@@ -1667,12 +1845,9 @@ int32 APrismDirector::HoverCard() const
 void APrismDirector::ToggleHelp()
 {
 	if (Phase == EPhase::Won || Phase == EPhase::Lost) return;
+	CloseTitleOverlays(&bHelp);
 	bHelp = !bHelp;
 	bBook = false;
-	bScores = false;
-	bGraphics = false;
-	bDifficulty = false;
-	bCampaign = false;
 	Sfx(ESfx::Click, 0.8f, bHelp ? 1.15f : 0.9f);
 }
 
@@ -1737,6 +1912,9 @@ TArray<float> APrismDirector::FlagMarks() const
 
 FString APrismDirector::ModeName() const
 {
+	// a campaign level is named after the level, not the run mode it borrows
+	if (PrismData::Levels().IsValidIndex(CampaignLevel))
+		return FString::Printf(TEXT("Level %d - %s"), CampaignLevel + 1, *PrismData::Levels()[CampaignLevel].Name);
 	switch (Mode)
 	{
 	case EMode::Standard: return TEXT("Standard Run");
@@ -1806,11 +1984,20 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		if (!PuzzlePanelRect().IsInside(Screen)) { bPuzzle = false; Sfx(ESfx::Click, 0.6f, 0.9f); }
 		return;
 	}
+	if (bShop)
+	{
+		// a row's buy button buys its next rank; a click outside the panel closes the shop
+		for (int32 k = 0; k < PrismData::NumItems; ++k)
+			if (ShopBuyRect(k).IsInside(Screen)) { BuyItem(k); return; }
+		if (!ShopPanelRect().IsInside(Screen)) ToggleShop();
+		return;
+	}
 	if (bCampaign && Phase == EPhase::Title)
 	{
 		if (CampaignPick < 0)
 		{
 			// the map: an open level opens its card picker; outside the panel closes the map
+			if (ShopButtonRect().IsInside(Screen)) { ToggleShop(); return; }
 			for (int32 L = 0; L < PrismData::Levels().Num(); ++L)
 				if (LevelRect(L).IsInside(Screen)) { OpenLevelPicker(L); return; }
 			if (!CampaignPanelRect().IsInside(Screen)) ToggleCampaign();
@@ -1844,7 +2031,7 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		else if (MenuButtonRect(2).IsInside(Screen)) { Sfx(ESfx::Click); HandleMenu(); }
 		return;
 	}
-	if (bBook) { bBook = false; Sfx(ESfx::Click, 0.6f); return; }
+	if (bBook) { HandleBookClick(Screen); return; }
 	if (bPaused) { bPaused = false; Sfx(ESfx::Click, 0.6f); return; }
 
 	// glow motes first: they sit on top of everything
@@ -1859,6 +2046,8 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 			return;
 		}
 	}
+	for (int32 k = 0; k < PrismData::NumItems; ++k)
+		if (ItemShown(k) && ItemRect(k).IsInside(Screen)) { HandleItemKey(k); return; }
 	const int32 NumCards = PrismData::CardUnits().Num();
 	for (int32 i = 0; i < NumCards; ++i)
 	{
@@ -1883,11 +2072,13 @@ void APrismDirector::HandleCancel()
 	if (bScores) { bScores = false; return; }
 	if (bGraphics) { bGraphics = false; return; }
 	if (bDifficulty) { bDifficulty = false; return; }
+	if (bShop) { bShop = false; bCampaign = bShopFromCampaign; bShopFromCampaign = false; return; }
 	if (bBook) { bBook = false; return; }
 	GloveReturn();
 	SelectedCard = -1;
 	bShovel = false;
 	bGlove = false;
+	ArmedItem = -1;
 }
 
 void APrismDirector::HandleKeyCard(int32 Index)
@@ -1902,6 +2093,7 @@ void APrismDirector::HandleKeyCard(int32 Index)
 	GloveReturn();
 	bShovel = false;
 	bGlove = false;
+	ArmedItem = -1;
 	SelectedCard = (SelectedCard == Index) ? -1 : Index;
 	Sfx(ESfx::Click, 0.7f, SelectedCard >= 0 ? 1.1f : 0.9f);
 }
@@ -1912,6 +2104,7 @@ void APrismDirector::HandleShovelKey()
 	GloveReturn();
 	SelectedCard = -1;
 	bGlove = false;
+	ArmedItem = -1;
 	bShovel = !bShovel;
 	Sfx(ESfx::Click, 0.7f, bShovel ? 0.8f : 0.9f);
 }
@@ -1923,8 +2116,20 @@ void APrismDirector::HandleGloveKey()
 	if (bGlove) GloveReturn();
 	SelectedCard = -1;
 	bShovel = false;
+	ArmedItem = -1;
 	bGlove = !bGlove;
 	Sfx(ESfx::Click, 0.7f, bGlove ? 0.8f : 0.9f);
+}
+
+void APrismDirector::HandleItemKey(int32 Item)
+{
+	if (Phase != EPhase::Playing || !ItemShown(Item)) return;
+	GloveReturn();
+	SelectedCard = -1;
+	bShovel = false;
+	bGlove = false;
+	ArmedItem = (ArmedItem == Item) ? -1 : Item;
+	Sfx(ESfx::Click, 0.7f, ArmedItem >= 0 ? 1.2f : 0.9f);
 }
 
 void APrismDirector::GloveReturn()
@@ -1967,6 +2172,8 @@ void APrismDirector::ToggleBook()
 {
 	bHelp = false;
 	bBook = !bBook;
+	// open on the tab of a fresh discovery, so the flashed entry is the one featured
+	if (bBook) { BookSel = -1; if (PrismData::Recipes().IsValidIndex(NewlyDiscovered)) BookTab = BookTabOf(NewlyDiscovered); }
 	Sfx(ESfx::Click, 0.8f, bBook ? 1.15f : 0.9f);
 }
 
@@ -2008,6 +2215,41 @@ static float LevelMult(int32 Level)
 	return 1.f + 0.35f * float(FMath::Max(0, Level - 1));
 }
 
+// " (drops Lens, Rind)" when a fusion would throw away items riding on the defender; empty when it carries none
+static FString DroppedModsNote(uint8 Mods)
+{
+	FString List;
+	for (int32 k = 0; k < PrismData::NumItems; ++k)
+		if (Mods & (1 << k)) List += (List.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(PrismData::ItemShort(k));
+	return List.IsEmpty() ? FString() : FString::Printf(TEXT(" (drops %s)"), *List);
+}
+
+float APrismDirector::MaxHP(const FDefender& Df) const
+{
+	return PrismData::Unit(Df.Type).HP * LevelMult(Df.Level) * ((Df.Mods & Mod_Rind) ? 1.5f : 1.f);
+}
+
+float APrismDirector::DmgMult(const FDefender& Df) const
+{
+	return LevelMult(Df.Level) * ((Df.Mods & Mod_Lens) ? 1.25f : 1.f);
+}
+
+float APrismDirector::IntervalMult(const FDefender& Df) const
+{
+	return (Df.Mods & Mod_Quick) ? 0.8f : 1.f;
+}
+
+FString APrismDirector::ItemRefusal(int32 Item, const FDefender& Df) const
+{
+	if (Item < 0 || Item >= PrismData::NumItems) return TEXT("No item armed");
+	if (Df.Type == EUnit::None) return FString::Printf(TEXT("Put the %s on a defender"), PrismData::ItemShort(Item));
+	if (Df.Mods & (1 << Item)) return FString::Printf(TEXT("Already has a %s"), PrismData::ItemShort(Item));
+	if (!PrismData::ItemApplies(Item, Df.Type))
+		return FString::Printf(TEXT("A %s would not help %s"), PrismData::ItemShort(Item), *PrismData::Unit(Df.Type).Name);
+	if (ItemCharges[Item] <= 0) return TEXT("No charges left");
+	return FString();
+}
+
 bool APrismDirector::TryPlace(int32 Row, int32 Col)
 {
 	FDefender& Cell = Grid[Row][Col];
@@ -2036,14 +2278,76 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 			Sfx(ESfx::Click, 0.8f, 1.2f);
 			return true;
 		}
-		// second click: set the carried defender down. Only an empty tile accepts it.
-		if (Cell.Type != EUnit::None) { Sfx(ESfx::Error); Say(TEXT("That tile is taken"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+		// second click: set the carried defender down. An empty tile takes it (board rules permitting); an apex
+		// dropped on an apex partner fuses the two into an ultimate for a glow fee. A refused drop keeps it in hand.
+		int32 URIdx = -1, Fee = 0;
+		const EGloveDrop Drop = ResolveGloveDrop(Row, Col, URIdx, Fee);
+		const FLinearColor Warn(1.f, 0.7f, 0.4f);
+		switch (Drop)
+		{
+		case EGloveDrop::Taken: Sfx(ESfx::Error); Say(TEXT("That tile is taken"), 1.5f, Warn); return false;
+		case EGloveDrop::NoUltimate:
+			Sfx(ESfx::Error);
+			Say(FString::Printf(TEXT("No ultimate for %s + %s"), *PrismData::Unit(GloveHeld.Type).Name, *PrismData::Unit(Cell.Type).Name), 1.8f, Warn);
+			return false;
+		case EGloveDrop::Blocked:
+		{
+			int32 Raft = 0; FString Why;
+			CanStandOn(Row, GloveHeld.Type, true, GloveFromRow, Raft, Why);
+			Sfx(ESfx::Error); Say(Why + TEXT("; fuse it onto a defender instead"), 1.8f, Warn);
+			return false;
+		}
+		case EGloveDrop::NeedGlow:
+			Sfx(ESfx::Error);
+			Say(URIdx >= 0 ? FString::Printf(TEXT("Ultimate needs %d glow"), Fee) : FString::Printf(TEXT("Not enough glow (+%d for a raft)"), Fee), 1.8f, Warn);
+			return false;
+		case EGloveDrop::Ultimate:
+		{
+			// the lift kept the carried actor alive: dispose of it, then the target tile becomes the ultimate
+			if (GloveHeld.Piece) Dispose(GloveHeld.Piece);
+			PlaceUnit(Row, Col, PrismData::Recipes()[URIdx].Result);
+			Glow -= Fee;
+			Fusions++;
+			CelebrateFusion(Row, Col, URIdx);
+			GloveHeld = FDefender();
+			GloveFromRow = GloveFromCol = -1;
+			bGlove = false;
+			return true;
+		}
+		case EGloveDrop::Move:
+		default:
+			break;
+		}
 		Cell = GloveHeld;
 		if (Cell.Piece) { Cell.Piece->SetActorLocation(CellCenter(Row, Col, 0.f)); Cell.Piece->Kick(1.f); Cell.Piece->Flash(0.15f); }
+		if (Fee > 0)
+		{
+			Glow -= Fee;   // a raft for a defender carried off dry land onto water
+			Pop(CellCenter(Row, Col, 90.f), FString::Printf(TEXT("-%d"), Fee), FLinearColor(0.75f, 0.85f, 1.f), 0.8f);
+		}
 		GloveHeld = FDefender();
 		GloveFromRow = GloveFromCol = -1;
 		bGlove = false;
 		Sfx(ESfx::Plant);
+		return true;
+	}
+	if (ArmedItem >= 0)
+	{
+		// an upgrade item goes on a placed defender: one charge, one of each kind per defender
+		const int32 k = ArmedItem;
+		const FString Why = ItemRefusal(k, Cell);
+		if (!Why.IsEmpty()) { Sfx(ESfx::Error); Say(Why, 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+		Cell.Mods |= uint8(1 << k);
+		ItemCharges[k]--;
+		if (k == 1) Cell.HP = MaxHP(Cell);   // the Rind heals to its new, higher max
+		if (Cell.Piece) { Cell.Piece->Kick(1.f); Cell.Piece->Flash(0.3f); }
+		const FLinearColor ItemC = k == 0 ? FLinearColor(1.f, 0.56f, 0.36f) : (k == 1 ? FLinearColor(0.45f, 1.f, 0.55f) : FLinearColor(0.4f, 0.9f, 1.f));
+		SpawnRing(CellCenter(Row, Col, 6.f), 0.9f, ItemC * 2.5f, 0.5f, 2.0f);
+		SpawnSparks(CellCenter(Row, Col, 60.f), ItemC * 3.f, 12, 240.f, 0.06f);
+		Sfx(ESfx::Fuse, 0.7f, 1.3f);
+		Pop(CellCenter(Row, Col, 120.f), PrismData::ItemShort(k), ItemC, 1.1f);
+		Say(FString::Printf(TEXT("%s: %s"), PrismData::ItemName(k), *PrismData::Unit(Cell.Type).Name), 1.8f, ItemC);
+		ArmedItem = -1;
 		return true;
 	}
 	if (SelectedCard < 0) return false;
@@ -2052,10 +2356,11 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 	if (CardCooldown[SelectedCard] > 0.f) { Sfx(ESfx::Error); Say(TEXT("That card is still recharging"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
 	// board rules only bite on a bare cell: ranking up or fusing onto a defender already there is always allowed
 	const bool bBare = Cell.Type == EUnit::None;
-	const int32 Raft = (bBare && IsWater(Row)) ? PrismConst::RaftCost : 0;
-	if (bBare && CurBoard == EBoard::Roof && D.Bolts > 0 && !D.bLobbed)
+	int32 Raft = 0;
+	FString Why;
+	if (!CanStandOn(Row, CardType, bBare, -1, Raft, Why))
 	{
-		Sfx(ESfx::Error); Say(TEXT("Only lobbers can fire over the roof"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false;
+		Sfx(ESfx::Error); Say(Why + TEXT("; fuse it onto a defender instead"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false;
 	}
 	if (Glow < D.Cost + Raft)
 	{
@@ -2064,24 +2369,30 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		return false;
 	}
 
-	if (bBare)
+	// one resolver decides what the drop does; a same-card drop fuses when a self-recipe exists unless Shift forces a rank-up.
+	// The recipe index is taken here, before PlaceUnit changes the cell.
+	int32 RIdx = -1;
+	switch (PrismData::ResolveCardDrop(Cell.Type, Cell.Level, CardType, bForceRankHeld, RIdx))
+	{
+	case EDrop::Place:
 	{
 		PlaceUnit(Row, Col, CardType);
 		Sfx(ESfx::Plant);
 		Pop(CellCenter(Row, Col, 90.f), FString::Printf(TEXT("-%d"), int32(D.Cost) + Raft), FLinearColor(0.75f, 0.85f, 1.f), 0.8f);
 		Glow -= Raft;
+		break;
 	}
-	else if (Cell.Type == CardType)
+	case EDrop::MaxRank:
+	{
+		Sfx(ESfx::Error);
+		Say(FString::Printf(TEXT("%s is already at max rank (Lv %d)"), *D.Name, PrismConst::MaxDefenderLevel), 2.f, FLinearColor(1.f, 0.7f, 0.4f));
+		return false;
+	}
+	case EDrop::RankUp:
 	{
 		// rank-up: dropping a defender's own card on it merges the two into one higher rank (Lv N -> N+1)
-		if (Cell.Level >= PrismConst::MaxDefenderLevel)
-		{
-			Sfx(ESfx::Error);
-			Say(FString::Printf(TEXT("%s is already at max rank (Lv %d)"), *D.Name, PrismConst::MaxDefenderLevel), 2.f, FLinearColor(1.f, 0.7f, 0.4f));
-			return false;
-		}
 		Cell.Level++;
-		Cell.HP = D.HP * LevelMult(Cell.Level);   // the merge restores it to the new, higher max
+		Cell.HP = MaxHP(Cell);   // the merge restores it to the new, higher max (a Rind keeps its x1.5)
 		if (Cell.Piece)
 		{
 			// the crystal grows and brightens a step with each rank, so the board reads the level at a glance
@@ -2096,33 +2407,83 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		Sfx(ESfx::Fuse);
 		Pop(CellCenter(Row, Col, 120.f), FString::Printf(TEXT("Lv %d"), Cell.Level), FLinearColor(1.f, 0.9f, 0.5f), 1.2f);
 		Say(FString::Printf(TEXT("%s ranked up to Lv %d!"), *D.Name, Cell.Level), 2.f, FLinearColor(1.f, 0.92f, 0.6f));
+		break;
 	}
-	else
+	case EDrop::NoRecipe:
 	{
-		const EUnit Result = PrismData::FuseResult(Cell.Type, CardType);
-		if (Result == EUnit::None)
-		{
-			Sfx(ESfx::Error);
-			Say(FString::Printf(TEXT("No fusion for %s + %s"), *PrismData::Unit(Cell.Type).Name, *D.Name), 2.f, FLinearColor(1.f, 0.5f, 0.5f));
-			return false;
-		}
+		Sfx(ESfx::Error);
+		Say(FString::Printf(TEXT("No fusion for %s + %s"), *PrismData::Unit(Cell.Type).Name, *D.Name), 2.f, FLinearColor(1.f, 0.5f, 0.5f));
+		return false;
+	}
+	case EDrop::Fuse:
+	{
+		const EUnit Result = PrismData::Recipes()[RIdx].Result;
+		LastFuseRecipe = RIdx;
 		PlaceUnit(Row, Col, Result);
 		Fusions++;
-		SpawnFx(CellCenter(Row, Col, 50.f), 1.3f, PrismData::Unit(Result).Color * 2.f, 0.45f, 1.6f);
-		SpawnRing(CellCenter(Row, Col, 6.f), 1.2f, PrismData::Unit(Result).Color * 2.5f, 0.6f, 2.2f);
-		SpawnSparks(CellCenter(Row, Col, 60.f), PrismData::Unit(Result).Color * 3.f, 18, 300.f, 0.06f);
-		Sfx(ESfx::Fuse);
-		Shake();
-		SpawnBeam(CellCenter(Row, Col, 0.f), FLinearColor(1.f, 0.82f, 0.4f), 6.f, 0.55f, 0.7f);
-		SpawnLight(CellCenter(Row, Col, 90.f), PrismData::Unit(Result).Color, 22.f, Tile * 2.2f, 0.7f);
-		ScreenFlash(FLinearColor(1.f, 0.88f, 0.55f), 0.3f);
-		Pop(CellCenter(Row, Col, 120.f), TEXT("Fused!"), FLinearColor(0.6f, 1.f, 0.7f), 1.2f);
-		const int32 RIdx = PrismData::RecipeIndex(Cell.Type, CardType);
-		if (RIdx >= 0 && Discover(RIdx))
+		CelebrateFusion(Row, Col, RIdx);
+		break;
+	}
+	}
+	Glow -= D.Cost;
+	CardCooldown[SelectedCard] = D.Cooldown;
+	SelectedCard = -1;
+	return true;
+}
+
+bool APrismDirector::CanStandOn(int32 Row, EUnit T, bool bBare, int32 FromRow, int32& OutRaft, FString& OutWhy) const
+{
+	OutRaft = 0;
+	OutWhy.Reset();
+	// board rules only bite on a bare cell: ranking up or fusing onto a defender already there is always allowed
+	if (!bBare) return true;
+	const FUnitDef& U = PrismData::Unit(T);
+	if (CurBoard == EBoard::Roof && U.Bolts > 0 && !U.bLobbed) { OutWhy = TEXT("Only lobbers on bare slate"); return false; }
+	// a card needs a raft on any water cell; a carried defender already afloat keeps its raft
+	if (IsWater(Row) && (FromRow < 0 || !IsWater(FromRow))) OutRaft = PrismConst::RaftCost;
+	return true;
+}
+
+EGloveDrop APrismDirector::ResolveGloveDrop(int32 Row, int32 Col, int32& OutRecipe, int32& OutFee) const
+{
+	OutRecipe = -1;
+	OutFee = 0;
+	const FDefender& Cell = Grid[Row][Col];
+	if (Cell.Type != EUnit::None)
+	{
+		// only apex onto apex fuses (an ultimate); every other drop on a defender is refused
+		if (PrismData::Tier(GloveHeld.Type) != 2 || PrismData::Tier(Cell.Type) != 2) return EGloveDrop::Taken;
+		const int32 RIdx = PrismData::RecipeIndex(Cell.Type, GloveHeld.Type);
+		if (RIdx < 0 || PrismData::Tier(PrismData::Recipes()[RIdx].Result) != 3) return EGloveDrop::NoUltimate;
+		OutRecipe = RIdx;
+		OutFee = PrismData::Unit(PrismData::Recipes()[RIdx].Result).Cost;   // an ultimate's Cost is its fusion fee
+		return Glow >= OutFee ? EGloveDrop::Ultimate : EGloveDrop::NeedGlow;
+	}
+	FString Why;
+	if (!CanStandOn(Row, GloveHeld.Type, true, GloveFromRow, OutFee, Why)) return EGloveDrop::Blocked;
+	return Glow >= OutFee ? EGloveDrop::Move : EGloveDrop::NeedGlow;
+}
+
+void APrismDirector::CelebrateFusion(int32 Row, int32 Col, int32 RIdx)
+{
+	const EUnit Result = PrismData::Recipes()[RIdx].Result;
+	SpawnFx(CellCenter(Row, Col, 50.f), 1.3f, PrismData::Unit(Result).Color * 2.f, 0.45f, 1.6f);
+	SpawnRing(CellCenter(Row, Col, 6.f), 1.2f, PrismData::Unit(Result).Color * 2.5f, 0.6f, 2.2f);
+	SpawnSparks(CellCenter(Row, Col, 60.f), PrismData::Unit(Result).Color * 3.f, 18, 300.f, 0.06f);
+	Sfx(ESfx::Fuse);
+	Shake();
+	SpawnBeam(CellCenter(Row, Col, 0.f), FLinearColor(1.f, 0.82f, 0.4f), 6.f, 0.55f, 0.7f);
+	SpawnLight(CellCenter(Row, Col, 90.f), PrismData::Unit(Result).Color, 22.f, Tile * 2.2f, 0.7f);
+	ScreenFlash(FLinearColor(1.f, 0.88f, 0.55f), 0.3f);
+	Pop(CellCenter(Row, Col, 120.f), TEXT("Fused!"), FLinearColor(0.6f, 1.f, 0.7f), 1.2f);
+	if (Discover(RIdx))
+	{
+		// first time this recipe is fused: it lights up in the Fusion Codex
+		NewlyDiscovered = RIdx;
+		DiscoverFlash = 3.0f;
+		const int32 Known = WaysKnown(Result);
+		if (Known == 1)
 		{
-			// first time this recipe is fused: it joins the Fusion Codex
-			NewlyDiscovered = RIdx;
-			DiscoverFlash = 3.0f;
 			Pop(CellCenter(Row, Col, 150.f), TEXT("NEW!"), FLinearColor(1.f, 0.92f, 0.5f), 1.4f);
 			Say(FString::Printf(TEXT("New fusion discovered: %s!  (Codex %d/%d)"),
 				*PrismData::Unit(Result).Name, DiscoveredCount(), PrismData::Recipes().Num()),
@@ -2130,13 +2491,16 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		}
 		else
 		{
-			Say(FString::Printf(TEXT("Fused: %s!"), *PrismData::Unit(Result).Name), 2.f, FLinearColor(0.6f, 1.f, 0.7f));
+			// a second route to a result already known
+			Pop(CellCenter(Row, Col, 150.f), TEXT("NEW WAY!"), FLinearColor(1.f, 0.92f, 0.5f), 1.4f);
+			Say(FString::Printf(TEXT("NEW WAY! %s (%d/%d ways)"), *PrismData::Unit(Result).Name, Known, PrismData::WaysTotal(Result)),
+				3.f, FLinearColor(1.f, 0.92f, 0.5f));
 		}
 	}
-	Glow -= D.Cost;
-	CardCooldown[SelectedCard] = D.Cooldown;
-	SelectedCard = -1;
-	return true;
+	else
+	{
+		Say(FString::Printf(TEXT("Fused: %s!"), *PrismData::Unit(Result).Name), 2.f, FLinearColor(0.6f, 1.f, 0.7f));
+	}
 }
 
 void APrismDirector::PlaceUnit(int32 Row, int32 Col, EUnit Type)
@@ -2152,6 +2516,12 @@ void APrismDirector::PlaceUnit(int32 Row, int32 Col, EUnit Type)
 	Df.FireTimer = 0.3f;
 	Df.Piece = BuildUnitPiece(Type, CellCenter(Row, Col, 0.f));
 	if (D.bMine && D.ArmTime > 0.f && Df.Piece) Df.Piece->SetBrightness(0.35f);
+	if (Df.Piece && PrismData::Tier(Type) == 3)
+	{
+		// ultimates borrow their parent apex's art, drawn larger and brighter so they read as a tier above
+		Df.Piece->SetBaseScale(FVector(1.25f));
+		Df.Piece->SetBrightness(1.4f);
+	}
 	if (Df.Piece) Df.Piece->Kick(0.8f);
 	SpawnSparks(CellCenter(Row, Col, 10.f), FLinearColor(0.55f, 0.42f, 0.25f), 8, 160.f, 0.06f);
 }
@@ -2246,32 +2616,76 @@ void APrismDirector::UpdateHoverHint()
 		}
 		else
 		{
-			// carrying: an empty tile is a valid drop, an occupied one is not
-			if (Cell.Type == EUnit::None) { HoverHint = FString::Printf(TEXT("Place %s here"), *PrismData::Unit(GloveHeld.Type).Name); bHoverHintGood = true; }
-			else HoverHint = TEXT("Tile taken");
+			// carrying: the same resolver as the click decides the hint (green when the drop would go through)
+			int32 RIdx = -1, Fee = 0;
+			const EGloveDrop Drop = ResolveGloveDrop(HoverRow, HoverCol, RIdx, Fee);
+			const FString& HeldName = PrismData::Unit(GloveHeld.Type).Name;
+			switch (Drop)
+			{
+			case EGloveDrop::Move:
+				HoverHint = FString::Printf(TEXT("Place %s here"), *HeldName);
+				if (Fee > 0) HoverHint += FString::Printf(TEXT(" (+%d raft)"), Fee);
+				bHoverHintGood = true;
+				break;
+			case EGloveDrop::Ultimate:
+			case EGloveDrop::NeedGlow:
+				if (RIdx >= 0)
+				{
+					const EUnit Result = PrismData::Recipes()[RIdx].Result;
+					HoverHint = FString::Printf(TEXT("Fuse into %s (-%d glow)"), *PrismData::Unit(Result).Name, Fee);
+					HoverHint += DroppedModsNote(Cell.Mods | GloveHeld.Mods);
+					bHoverHintGood = (Drop == EGloveDrop::Ultimate);
+					HoverResult = Result;
+					HoverCellRow = HoverRow;
+					HoverCellCol = HoverCol;
+				}
+				else HoverHint = FString::Printf(TEXT("Need %d glow for a raft"), Fee);
+				break;
+			case EGloveDrop::Blocked:
+				HoverHint = TEXT("Only lobbers on bare slate");
+				break;
+			case EGloveDrop::NoUltimate:
+				HoverHint = FString::Printf(TEXT("No ultimate for %s + %s"), *PrismData::Unit(Cell.Type).Name, *HeldName);
+				break;
+			default:
+				HoverHint = TEXT("Tile taken");
+				break;
+			}
 		}
+		return;
+	}
+	if (ArmedItem >= 0)
+	{
+		// the same check as the click: green when the item would go on, else the refusal reason
+		if (Cell.Type == EUnit::None) return;
+		const FString Why = ItemRefusal(ArmedItem, Cell);
+		HoverHint = Why.IsEmpty() ? FString::Printf(TEXT("Give %s the %s"), *PrismData::Unit(Cell.Type).Name, PrismData::ItemShort(ArmedItem)) : Why;
+		bHoverHintGood = Why.IsEmpty();
 		return;
 	}
 	if (SelectedCard < 0 || Cell.Type == EUnit::None) return;
 	const EUnit Card = PrismData::CardUnits()[SelectedCard];
-	const EUnit Result = PrismData::FuseResult(Cell.Type, Card);
-	if (Result != EUnit::None)
+	// same order as the click (ResolveCardDrop): fusion first, unless Shift forces a rank-up
+	int32 RIdx = -1;
+	const EDrop Drop = PrismData::ResolveCardDrop(Cell.Type, Cell.Level, Card, bForceRankHeld, RIdx);
+	if (Drop == EDrop::Fuse)
 	{
+		const EUnit Result = PrismData::Recipes()[RIdx].Result;
 		HoverHint = FString::Printf(TEXT("Fuse into %s"), *PrismData::Unit(Result).Name);
+		if (Cell.Type == Card) HoverHint += TEXT(" (Shift+drop: rank up)");
+		if (Cell.Level > 1) HoverHint += FString::Printf(TEXT(" (drops Lv %d)"), Cell.Level);   // a fusion result starts at Lv1
+		HoverHint += DroppedModsNote(Cell.Mods);                                                   // ...and with no items
 		bHoverHintGood = true;
 		HoverResult = Result;          // the HUD draws a ghost of this result on the hovered cell
 		HoverCellRow = HoverRow;
 		HoverCellCol = HoverCol;
 	}
-	else if (Cell.Type == Card)
+	else if (Drop == EDrop::RankUp)
 	{
-		if (Cell.Level < PrismConst::MaxDefenderLevel)
-		{
-			HoverHint = FString::Printf(TEXT("Rank up to Lv %d"), Cell.Level + 1);
-			bHoverHintGood = true;
-		}
-		else HoverHint = FString::Printf(TEXT("%s is at max rank"), *PrismData::Unit(Cell.Type).Name);
+		HoverHint = FString::Printf(TEXT("Rank up to Lv %d"), Cell.Level + 1);
+		bHoverHintGood = true;
 	}
+	else if (Drop == EDrop::MaxRank) HoverHint = FString::Printf(TEXT("%s is at max rank"), *PrismData::Unit(Cell.Type).Name);
 	else HoverHint = TEXT("No fusion");
 }
 
@@ -2638,7 +3052,7 @@ void APrismDirector::TickDefenders(float Dt)
 			FDefender& Df = Grid[r][c];
 			if (Df.Type == EUnit::None) continue;
 			const FUnitDef& D = PrismData::Unit(Df.Type);
-			const float LvMult = LevelMult(Df.Level);   // rank-up damage multiplier (1.0 at Lv1, so un-ranked play is unchanged)
+			const float LvMult = DmgMult(Df);   // rank-up x Lens damage multiplier (1.0 at Lv1 with no Lens, so plain play is unchanged)
 			const float Cx = c + 0.5f;
 			Df.Age += Dt;
 
@@ -2647,9 +3061,9 @@ void APrismDirector::TickDefenders(float Dt)
 				Df.GlowTimer -= Dt;
 				if (Df.GlowTimer <= 0.f)
 				{
-					Df.GlowTimer = D.GlowJitterSec > 0
+					Df.GlowTimer = (D.GlowJitterSec > 0
 						? D.GlowInterval + float(Rng.RandRange(-D.GlowJitterSec, D.GlowJitterSec))
-						: D.GlowInterval * Rng.FRandRange(0.95f, 1.05f);
+						: D.GlowInterval * Rng.FRandRange(0.95f, 1.05f)) * IntervalMult(Df);
 					for (int32 k = 0; k < D.GlowCount; ++k)
 						SpawnMote(CellCenter(r, c, 40.f) + FVector(-20.f + 40.f * k, 25.f, 0.f), D.GlowAmount, false);
 					if (Df.Piece) { Df.Piece->Flash(0.15f); Df.Piece->Kick(0.7f); }
@@ -2768,7 +3182,7 @@ void APrismDirector::TickDefenders(float Dt)
 					}
 					if (bAny)
 					{
-						Df.SlamTimer = D.SlamInterval;
+						Df.SlamTimer = D.SlamInterval * IntervalMult(Df);
 						if (Df.Piece) Df.Piece->Kick(1.f);
 						SpawnRing(CellCenter(r, c, 4.f) + FVector(45.f, 0.f, 0.f), 0.5f, D.Accent * 1.6f, 0.35f, 2.2f);
 						SpawnSparks(CellCenter(r, c, 10.f) + FVector(45.f, 0.f, 0.f), FLinearColor(0.5f, 0.45f, 0.35f), 10, 220.f);
@@ -2801,7 +3215,7 @@ void APrismDirector::TickDefenders(float Dt)
 					if (bBehind)
 					{
 						for (int32 k = 0; k < D.BackBolts; ++k) FireBolt(r, c, D, -1.f, -1.f, 0.25f * k, LvMult);
-						if (!Nearest) Df.FireTimer = D.FireInterval;
+						if (!Nearest) Df.FireTimer = D.FireInterval * IntervalMult(Df);
 					}
 					if (Nearest && (bShoots || bSprayNow))
 					{
@@ -2821,7 +3235,7 @@ void APrismDirector::TickDefenders(float Dt)
 								Df.BurstTimer = D.BoltSpacing;
 							}
 						}
-						Df.FireTimer = D.FireInterval;
+						Df.FireTimer = D.FireInterval * IntervalMult(Df);
 						if (Df.Piece) Df.Piece->Kick(0.7f);
 					}
 					else if (!bBehind) Df.FireTimer = 0.f;
@@ -3322,7 +3736,7 @@ void APrismDirector::TickEnemies(float Dt)
 						if (Df.Piece) Df.Piece->Flash(0.05f);
 						if (LastBiteSfx <= 0.f) { Sfx(ESfx::Bite, 0.5f); LastBiteSfx = 0.12f; }
 					}
-					if (UD.ContactDps > 0.f) DamageEnemy(E, UD.ContactDps * Dt);
+					if (UD.ContactDps > 0.f) DamageEnemy(E, UD.ContactDps * DmgMult(Df) * Dt);
 					if (UD.bSlowBiters) E.SlowLeft = FMath::Max(E.SlowLeft, 1.f);
 					if (Df.HP <= 0.f) RemoveUnit(H.R, H.C);
 				}
@@ -4020,12 +4434,14 @@ void APrismDirector::TickSelfTest(float Dt)
 		ClickCell(0, 1);
 		bRankPlacedOk = Grid[0][1].Type == EUnit::Spitter && Grid[0][1].Level == 1;
 		RankHP0 = PrismData::Unit(EUnit::Spitter).HP;
+		bForceRankHeld = true;                            // Shift+drop: Spitter on Spitter would otherwise fuse a Twin Spitter
 		for (int32 i = 0; i < 3; ++i)
 		{
 			CardCooldown[1] = 0.f; Glow = 2000.f;        // keep the Shard Spitter card affordable for each merge attempt
 			HandleClick(CardRect(1).GetCenter());
 			ClickCell(0, 1);
 		}
+		bForceRankHeld = false;
 		RankLevelFinal = Grid[0][1].Level;               // expect the MaxDefenderLevel cap after two merges + one refusal
 		RankHPNow = Grid[0][1].HP;                        // expect base HP x LevelMult(cap)
 		bRankCapHeld = (RankLevelFinal == PrismConst::MaxDefenderLevel);
@@ -4057,6 +4473,136 @@ void APrismDirector::TickSelfTest(float Dt)
 		GloveMovedPos = Grid[4][3].Piece ? Grid[4][3].Piece->GetActorLocation() : FVector::ZeroVector;
 		GloveExpectPos = CellCenter(4, 3, 0.f);
 		RemoveUnit(4, 3);                                // leave the board as we found it
+
+		// ---- Same-card fusion: a plain Shard Spitter drop on a Shard Spitter fuses a Twin Spitter (recipe 0), and
+		// Shift+drop ranks it up instead. Then the ordered pairs: Glowbud-then-Basalt and Basalt-then-Glowbud give
+		// two different units. All via the real card gestures, on tiles no other step uses (lane 4 right of the glove
+		// tiles, lane 0 right of the rank-up tile); each unit is removed the same tick, so it never fires.
+		auto DropCard = [this, &ClickCell](int32 CardIdx, int32 R, int32 C)
+		{
+			CardCooldown[CardIdx] = 0.f; Glow = 2000.f;
+			HandleClick(CardRect(CardIdx).GetCenter());
+			ClickCell(R, C);
+		};
+		LastFuseRecipe = -1;
+		DropCard(1, 4, 5); DropCard(1, 4, 5);
+		TwinResult = Grid[4][5].Type; TwinLevel = Grid[4][5].Level; TwinRecipe = LastFuseRecipe;
+		RemoveUnit(4, 5);
+		DropCard(1, 4, 7);
+		bForceRankHeld = true;
+		DropCard(1, 4, 7);
+		bForceRankHeld = false;
+		TwinShiftType = Grid[4][7].Type; TwinShiftLevel = Grid[4][7].Level;
+		RemoveUnit(4, 7);
+		DropCard(0, 0, 3); DropCard(2, 0, 3);            // Glowbud placed, Basalt dropped
+		OrderedGB = Grid[0][3].Type;
+		RemoveUnit(0, 3);
+		DropCard(2, 0, 5); DropCard(0, 0, 5);            // Basalt placed, Glowbud dropped
+		OrderedBG = Grid[0][5].Type;
+		RemoveUnit(0, 5);
+
+		// ---- Alternate recipe: with the fused list cleared in memory (bAutomated blocks the save), a Rime card dropped
+		// on a CryoTrap gives Glaciermine through its second route; only that route is marked, the Spark route is not.
+		{
+			const TArray<bool> SavedDiscovered = Discovered;
+			Discovered.Init(false, PrismData::Recipes().Num());
+			PlaceUnit(4, 2, EUnit::CryoTrap);
+			DropCard(4, 4, 2);                               // card 4 = Rime
+			AltResult = Grid[4][2].Type;
+			bAltIdxFused = IsDiscovered(PrismData::RecipeIndex(EUnit::CryoTrap, EUnit::Rime));
+			bAltOrigFused = IsDiscovered(PrismData::RecipeIndex(EUnit::CryoTrap, EUnit::Spark));
+			AltWaysKnown = WaysKnown(EUnit::Glaciermine);
+			AltWaysTotal = PrismData::WaysTotal(EUnit::Glaciermine);
+			RemoveUnit(4, 2);
+			Discovered = SavedDiscovered;
+		}
+		SelectedCard = -1;
+
+		// ---- Ultimate: the glove carries a Rimestorm onto a Voltstorm; the pair fuses into a Stormlattice for its
+		// 350-glow fee. Then a Glowbud carried onto the ultimate is refused and stays in hand until put back.
+		{
+			PlaceUnit(0, 2, EUnit::Voltstorm);
+			PlaceUnit(0, 4, EUnit::Rimestorm);
+			Glow = 1000.f;
+			const int32 Fusions0 = Fusions;
+			HandleGloveKey();                                // arm the Move tool
+			ClickCell(0, 4);                                 // lift the Rimestorm
+			ClickCell(0, 2);                                 // drop it on the Voltstorm
+			UltType = Grid[0][2].Type;
+			UltSrcType = Grid[0][4].Type;
+			UltGlow = Glow;
+			UltFusionsDelta = Fusions - Fusions0;
+			bUltCarryCleared = GloveHeld.Piece == nullptr && GloveFromRow < 0 && !bGlove;
+			PlaceUnit(4, 4, EUnit::Glowbud);
+			HandleGloveKey();
+			ClickCell(4, 4);                                 // lift the Glowbud
+			ClickCell(0, 2);                                 // try to drop it on the Stormlattice
+			bUltRefusedOk = Grid[0][2].Type == EUnit::Stormlattice && GloveFromRow == 4 && GloveFromCol == 4
+				&& GloveHeld.Type == EUnit::Glowbud && Grid[4][4].Type == EUnit::None;
+			if (bGlove) HandleGloveKey();                    // leaving the tool sets the Glowbud back on its tile
+			RemoveUnit(4, 4);
+			RemoveUnit(0, 2);
+			Glow = 2000.f;
+		}
+
+		// ---- Upgrade items (one charge of each, restored afterwards): the Rind is armed by clicking its button and
+		// heals a hurt Spitter to its new x1.5 max; a second Rind is refused and stays armed; the Lens (key) gives
+		// x1.25 damage, the Quickglass x0.8 intervals; a Lens on a Glowbud is refused; a Shift rank-up keeps the items
+		// and the Rind's x1.5; a fusion (PlaceUnit) drops them; no rank hides the button.
+		{
+			int32 WasRanks[3], WasCharges[3];
+			for (int32 k = 0; k < 3; ++k) { WasRanks[k] = ItemRanks[k]; WasCharges[k] = ItemCharges[k]; ItemRanks[k] = 1; ItemCharges[k] = 1; }
+			const float BaseHP = PrismData::Unit(EUnit::Spitter).HP;
+			PlaceUnit(4, 1, EUnit::Spitter);
+			Grid[4][1].HP = 10.f;
+			HandleClick(ItemRect(1).GetCenter());                     // the Rind button arms it
+			const bool bArmClick = ArmedItem == 1;
+			ClickCell(4, 1);
+			const float RindHP = Grid[4][1].HP, RindMax = MaxHP(Grid[4][1]);
+			const bool bRind = (Grid[4][1].Mods & Mod_Rind) && FMath::IsNearlyEqual(Grid[4][1].HP, BaseHP * 1.5f, 0.5f)
+				&& FMath::IsNearlyEqual(MaxHP(Grid[4][1]), BaseHP * 1.5f, 0.5f) && ItemCharges[1] == 0 && ArmedItem == -1;
+			HandleItemKey(1);
+			ClickCell(4, 1);                                          // already has one (and no charge left)
+			PlaceUnit(4, 2, EUnit::Spitter);
+			ClickCell(4, 2);                                          // a Rind-less Spitter: refused only for the 0 charges
+			const bool bRefuseTwice = ArmedItem == 1 && ItemCharges[1] == 0 && Grid[4][1].Mods == Mod_Rind
+				&& Grid[4][2].Mods == 0 && ItemRefusal(1, Grid[4][2]) == TEXT("No charges left");
+			RemoveUnit(4, 2);
+			HandleCancel();
+			HandleItemKey(0);
+			ClickCell(4, 1);
+			const bool bLens = FMath::IsNearlyEqual(DmgMult(Grid[4][1]), 1.25f) && ItemCharges[0] == 0;
+			HandleItemKey(2);
+			ClickCell(4, 1);
+			const bool bQuick = FMath::IsNearlyEqual(IntervalMult(Grid[4][1]), 0.8f) && ItemCharges[2] == 0 && Grid[4][1].Mods == 7;
+			PlaceUnit(4, 3, EUnit::Glowbud);
+			ItemCharges[0] = 1;
+			HandleItemKey(0);
+			ClickCell(4, 3);
+			const bool bLensRefused = Grid[4][3].Mods == 0 && ItemCharges[0] == 1 && ItemRefusal(0, Grid[4][3]).Contains(TEXT("would not help"));
+			HandleCancel();
+			bForceRankHeld = true;
+			DropCard(1, 4, 1);                                        // Shift+drop a Spitter: rank up to Lv2
+			bForceRankHeld = false;
+			const bool bRankUp = Grid[4][1].Level == 2 && Grid[4][1].Mods == 7
+				&& FMath::IsNearlyEqual(Grid[4][1].HP, BaseHP * LevelMult(2) * 1.5f, 0.5f)
+				&& FMath::IsNearlyEqual(DmgMult(Grid[4][1]), LevelMult(2) * 1.25f);
+			SelectedCard = -1;
+			PlaceUnit(4, 1, EUnit::Basalt);                           // what a fusion does: the cell starts fresh
+			const bool bDropped = Grid[4][1].Mods == 0 && FMath::IsNearlyEqual(DmgMult(Grid[4][1]), 1.f);
+			ItemRanks[1] = 0;
+			const bool bNoRankHidden = !ItemShown(1) && ItemShown(0);
+			RemoveUnit(4, 1);
+			RemoveUnit(4, 3);
+			for (int32 k = 0; k < 3; ++k) { ItemRanks[k] = WasRanks[k]; ItemCharges[k] = WasCharges[k]; }
+			ArmedItem = -1;
+			bItemsOk = bArmClick && bRind && bRefuseTwice && bLens && bQuick && bLensRefused && bRankUp && bDropped && bNoRankHidden;
+			ItemsDetail = FString::Printf(TEXT("button arms Rind %s; Rind heals to %.0f of x1.5 max %.0f (base %.0f) %s; second Rind refused, still armed %s; Lens x1.25 %s; Quickglass x0.8 %s; Lens on Glowbud refused %s; Shift rank-up keeps items + x1.5 HP %s; fusion drops items %s; rank 0 hides button %s"),
+				bArmClick ? TEXT("ok") : TEXT("NO"), RindHP, RindMax, BaseHP, bRind ? TEXT("ok") : TEXT("NO"), bRefuseTwice ? TEXT("ok") : TEXT("NO"),
+				bLens ? TEXT("ok") : TEXT("NO"), bQuick ? TEXT("ok") : TEXT("NO"), bLensRefused ? TEXT("ok") : TEXT("NO"), bRankUp ? TEXT("ok") : TEXT("NO"),
+				bDropped ? TEXT("ok") : TEXT("NO"), bNoRankHidden ? TEXT("ok") : TEXT("NO"));
+			Glow = 2000.f;
+		}
 
 		TestStage = 5;
 		return;
@@ -4110,7 +4656,7 @@ void APrismDirector::TickSelfTest(float Dt)
 		for (const FMote& M : Motes) { if (M.Value == ShGlowAmount && !M.bDead) { GlowNow++; } }
 		ShGlowMotesMax = FMath::Max(ShGlowMotesMax, GlowNow);
 	}
-	if (TestStage == 5 && TestTime >= 8.0f)
+	if (TestStage == 5 && TestTime >= 12.0f)
 	{
 		WriteSelfTest();
 		TestStage = 6;
@@ -4275,6 +4821,241 @@ void APrismDirector::WriteSelfTest()
 			bGloveLifted ? TEXT("ok") : TEXT("failed"),
 			bGloveMovedOk ? TEXT("ok") : TEXT("failed"),
 			GloveMovedPos.Equals(GloveExpectPos, 1.f) ? TEXT("ok") : TEXT("off"));
+		TestSteps.Add(S);
+	}
+	{
+		// pure recipe-table checks: first-match lookup stays unambiguous, ordered pairs are consistent, tiers line up
+		const TArray<FRecipe>& Rc = PrismData::Recipes();
+		int32 Dupes = 0, BadOrdered = 0, BadUltimate = 0, BadNames = 0;
+		int32 TabRows[4] = { 0, 0, 0, 0 };
+		for (int32 i = 0; i < Rc.Num(); ++i)
+		{
+			const int32 Tr = PrismData::Tier(Rc[i].Result);
+			if (Tr >= 0 && Tr < 4) TabRows[Tr]++;
+			if (Tr == 3 && (PrismData::Tier(Rc[i].A) != 2 || PrismData::Tier(Rc[i].B) != 2)) BadUltimate++;
+			for (int32 j = i + 1; j < Rc.Num(); ++j)
+			{
+				const bool bSame = Rc[i].A == Rc[j].A && Rc[i].B == Rc[j].B;
+				const bool bRev = Rc[i].A == Rc[j].B && Rc[i].B == Rc[j].A;
+				// the same ordered pair twice, or a reverse pair where either row is unordered, would shadow a row
+				if (bSame || (bRev && (!Rc[i].bOrdered || !Rc[j].bOrdered))) Dupes++;
+				if (bRev && Rc[i].bOrdered != Rc[j].bOrdered) BadOrdered++;
+			}
+		}
+		for (int32 u = 1; u < (int32)EUnit::Count; ++u)
+		{
+			const FString& N = PrismData::Unit((EUnit)u).Name;
+			if (N.IsEmpty() || N.Contains(TEXT("+")) || N.Contains(TEXT(">"))) BadNames++;
+		}
+		const bool bTiers = PrismData::Tier(EUnit::Glowbud) == 0 && PrismData::Tier(EUnit::Bastion) == 1
+			&& PrismData::Tier(EUnit::Sunhaven) == 2 && PrismData::Tier(EUnit::Quakespire) == 3;
+		const int32 MaxTab = FMath::Max3(TabRows[1], TabRows[2], TabRows[3]);
+		FStep S; S.Name = TEXT("recipetable");
+		S.bPassed = Dupes == 0 && BadOrdered == 0 && BadUltimate == 0 && BadNames == 0 && bTiers && Rc.Num() == 71 && MaxTab <= 40
+			&& TabRows[0] == 0;
+		S.Detail = FString::Printf(TEXT("%d recipes (expect 71); duplicate/shadowed pairs %d, ordered pairs with an unordered reverse %d, ultimates without two apex inputs %d, unit names empty or with '+'/'>' %d; Tier(Glowbud/Bastion/Sunhaven/Quakespire) %s; Codex tab rows %d/%d/%d (largest %d, expect <= 40)"),
+			Rc.Num(), Dupes, BadOrdered, BadUltimate, BadNames, bTiers ? TEXT("0/1/2/3 ok") : TEXT("WRONG"),
+			TabRows[1], TabRows[2], TabRows[3], MaxTab);
+		TestSteps.Add(S);
+	}
+	{
+		FStep S; S.Name = TEXT("twinfuse");
+		S.bPassed = TwinResult == EUnit::TwinSpitter && TwinLevel == 1 && TwinRecipe == 0
+			&& TwinShiftType == EUnit::Spitter && TwinShiftLevel == 2;
+		S.Detail = FString::Printf(TEXT("Shard Spitter card dropped on a Shard Spitter gave %s Lv %d with recipe index %d (expect Twin Spitter Lv 1, recipe 0); Shift+drop gave %s Lv %d (expect Shard Spitter Lv 2)"),
+			TwinResult == EUnit::None ? TEXT("nothing") : *PrismData::Unit(TwinResult).Name, TwinLevel, TwinRecipe,
+			TwinShiftType == EUnit::None ? TEXT("nothing") : *PrismData::Unit(TwinShiftType).Name, TwinShiftLevel);
+		TestSteps.Add(S);
+	}
+	{
+		FStep S; S.Name = TEXT("ordered");
+		S.bPassed = OrderedGB == EUnit::Glowcairn && OrderedBG == EUnit::Beaconrock;
+		S.Detail = FString::Printf(TEXT("Glowbud placed + Basalt dropped gave %s (expect Glowcairn); Basalt placed + Glowbud dropped gave %s (expect Beaconrock)"),
+			OrderedGB == EUnit::None ? TEXT("nothing") : *PrismData::Unit(OrderedGB).Name,
+			OrderedBG == EUnit::None ? TEXT("nothing") : *PrismData::Unit(OrderedBG).Name);
+		TestSteps.Add(S);
+	}
+	{
+		const EUnit Gs = PrismData::FuseResult(EUnit::Glowbud, EUnit::Spitter);
+		const EUnit Bs = PrismData::FuseResult(EUnit::Basalt, EUnit::Spitter);
+		FStep S; S.Name = TEXT("helpshot-intact");
+		S.bPassed = Gs == EUnit::Sunlance && Bs == EUnit::Bastion;
+		S.Detail = FString::Printf(TEXT("Glowbud + Shard Spitter -> %s (expect Sunlance); Basalt + Shard Spitter -> %s (expect Bastion)"),
+			Gs == EUnit::None ? TEXT("nothing") : *PrismData::Unit(Gs).Name, Bs == EUnit::None ? TEXT("nothing") : *PrismData::Unit(Bs).Name);
+		TestSteps.Add(S);
+	}
+	{
+		FStep S; S.Name = TEXT("alternate");
+		S.bPassed = AltResult == EUnit::Glaciermine && bAltIdxFused && !bAltOrigFused && AltWaysKnown == 1 && AltWaysTotal == 2;
+		S.Detail = FString::Printf(TEXT("Rime card on a CryoTrap gave %s (expect Glaciermine); CryoTrap+Rime fused %s, CryoTrap+Spark fused %s (expect yes/no); ways %d/%d (expect 1/2)"),
+			AltResult == EUnit::None ? TEXT("nothing") : *PrismData::Unit(AltResult).Name,
+			bAltIdxFused ? TEXT("yes") : TEXT("no"), bAltOrigFused ? TEXT("yes") : TEXT("no"), AltWaysKnown, AltWaysTotal);
+		TestSteps.Add(S);
+	}
+	{
+		FStep S; S.Name = TEXT("ultimate");
+		S.bPassed = UltType == EUnit::Stormlattice && UltSrcType == EUnit::None && FMath::IsNearlyEqual(UltGlow, 650.f)
+			&& UltFusionsDelta == 1 && bUltCarryCleared && bUltRefusedOk;
+		S.Detail = FString::Printf(TEXT("Rimestorm carried onto Voltstorm gave %s, source tile %s (expect Stormlattice, empty); glow %.0f (expect 650); fusions %+d (expect +1); carry cleared %s; Glowbud onto the ultimate refused and still held %s"),
+			UltType == EUnit::None ? TEXT("nothing") : *PrismData::Unit(UltType).Name,
+			UltSrcType == EUnit::None ? TEXT("empty") : *PrismData::Unit(UltSrcType).Name,
+			UltGlow, UltFusionsDelta, bUltCarryCleared ? TEXT("yes") : TEXT("no"), bUltRefusedOk ? TEXT("yes") : TEXT("no"));
+		TestSteps.Add(S);
+	}
+	{
+		// pure: the v2 key round-trips for every recipe; a legacy name line marks only the first recipe with that result
+		const TArray<FRecipe>& Rc = PrismData::Recipes();
+		int32 BadKeys = 0;
+		for (int32 i = 0; i < Rc.Num(); ++i) if (PrismData::RecipeFromKey(PrismData::RecipeKey(i)) != i) BadKeys++;
+		TArray<bool> Legacy;
+		PrismData::ParseDiscovered({ TEXT("Sunlance") }, Legacy);
+		int32 FirstSun = -1, LegacyMarked = 0;
+		for (int32 i = 0; i < Rc.Num(); ++i) if (Rc[i].Result == EUnit::Sunlance) { FirstSun = i; break; }
+		for (const bool b : Legacy) if (b) LegacyMarked++;
+		const bool bLegacyOk = Legacy.Num() == Rc.Num() && LegacyMarked == 1 && Legacy.IsValidIndex(FirstSun) && Legacy[FirstSun];
+		TArray<bool> Some; Some.Init(false, Rc.Num());
+		for (int32 i = 0; i < Rc.Num(); i += 5) Some[i] = true;
+		TArray<FString> Lines; PrismData::SerializeDiscovered(Some).ParseIntoArrayLines(Lines);
+		TArray<bool> Back; PrismData::ParseDiscovered(Lines, Back);
+		const bool bRoundTrip = Back == Some && Lines.Num() > 0 && Lines[0] == TEXT("#v2");
+		FStep S; S.Name = TEXT("discovered-v2");
+		S.bPassed = BadKeys == 0 && bLegacyOk && bRoundTrip;
+		S.Detail = FString::Printf(TEXT("RecipeKey round-trip failures %d of %d; legacy \"Sunlance\" marked %d recipe(s), first Sunlance row %s; v2 save/load round-trip %s"),
+			BadKeys, Rc.Num(), LegacyMarked, bLegacyOk ? TEXT("marked") : TEXT("WRONG"), bRoundTrip ? TEXT("ok") : TEXT("WRONG"));
+		TestSteps.Add(S);
+	}
+	{
+		// the level name in the mode label, the roof and raft rules through CanStandOn, and the two new card-key labels
+		const int32 SavedLevel = CampaignLevel;
+		const EBoard SavedBoard = CurBoard;
+		CampaignLevel = 6;
+		const FString Mn = ModeName();
+		const bool bModeOk = PrismData::Levels().IsValidIndex(6) && Mn.Contains(PrismData::Levels()[6].Name);
+		CampaignLevel = SavedLevel;
+		int32 Raft = 0; FString Why;
+		CurBoard = EBoard::Roof;
+		const bool bRoofRefused = !CanStandOn(1, EUnit::Spitter, true, -1, Raft, Why);
+		CurBoard = EBoard::Water;
+		int32 RaftLand = -1, RaftWater = -1;
+		CanStandOn(PrismConst::WaterRowA, EUnit::Glowbud, true, 0, RaftLand, Why);
+		CanStandOn(PrismConst::WaterRowA, EUnit::Glowbud, true, PrismConst::WaterRowB, RaftWater, Why);
+		CurBoard = SavedBoard;
+		const bool bKeys = FString(PrismData::CardKeyLabel(11)) == TEXT("=") && FString(PrismData::CardKeyLabel(12)) == TEXT("Bk");
+		FStep S; S.Name = TEXT("leftovers");
+		S.bPassed = bModeOk && bRoofRefused && RaftLand == PrismConst::RaftCost && RaftWater == 0 && bKeys;
+		S.Detail = FString::Printf(TEXT("mode label \"%s\" names level 7 %s; Shard Spitter on bare roof refused %s; glove raft land->water %d (expect %d), water->water %d (expect 0); card keys 11/12 \"%s\"/\"%s\" (expect = / Bk)"),
+			*Mn, bModeOk ? TEXT("yes") : TEXT("no"), bRoofRefused ? TEXT("yes") : TEXT("no"), RaftLand, PrismConst::RaftCost, RaftWater,
+			PrismData::CardKeyLabel(11), PrismData::CardKeyLabel(12));
+		TestSteps.Add(S);
+	}
+	{
+		// Codex tabs: every recipe on exactly one tab, the rects shared by drawing and hit-testing stay
+		// inside the book, and clicks/keys switch tab, select a row, and close only outside the panel
+		const bool bWasBook = bBook; const int32 WasTab = BookTab, WasSel = BookSel, WasNew = NewlyDiscovered;
+		int32 Sizes[BookTabs] = { 0, 0, 0 }, Sum = 0, Largest = 0;
+		for (int32 t = 0; t < BookTabs; ++t) { Sizes[t] = BookRows(t).Num(); Sum += Sizes[t]; Largest = FMath::Max(Largest, Sizes[t]); }
+		const FBox2D Panel = BookPanelRect();
+		bool bRectsOk = BookTabRect(BookTabs - 1).Max.Y <= BookRowRect(0).Min.Y;
+		for (int32 t = 0; t < BookTabs; ++t) bRectsOk &= Panel.IsInside(BookTabRect(t).Min) && Panel.IsInside(BookTabRect(t).Max);
+		for (int32 Slot = 0; Slot < 2 * BookRowsPerCol; ++Slot) bRectsOk &= Panel.IsInside(BookRowRect(Slot).Min) && Panel.IsInside(BookRowRect(Slot).Max);
+		bBook = true; BookTab = 0; BookSel = -1; NewlyDiscovered = -1;
+		HandleBookClick(BookTabRect(1).GetCenter());
+		const bool bTabClick = BookTab == 1 && BookSel == -1 && BookFeatured() == BookRows(1)[0];
+		HandleBookClick(BookRowRect(3).GetCenter());
+		const bool bRowClick = BookSel == BookRows(1)[3] && BookFeatured() == BookSel;
+		BookStep(+1);
+		const bool bStep = BookSel == BookRows(1)[4];
+		BookTurn(+1);
+		const bool bTurn = BookTab == 2 && BookFeatured() == BookRows(2)[0];
+		HandleBookClick(FVector2D(Panel.Max.X - 40.f, Panel.GetCenter().Y));   // on the page, off any control
+		const bool bStayed = bBook;
+		HandleBookClick(Panel.Min - FVector2D(10.f, 10.f));
+		const bool bClosed = !bBook;
+		bBook = bWasBook; BookTab = WasTab; BookSel = WasSel; NewlyDiscovered = WasNew;
+		FStep S; S.Name = TEXT("codex");
+		S.bPassed = Sum == PrismData::Recipes().Num() && Largest <= 2 * BookRowsPerCol && bRectsOk && bTabClick && bRowClick && bStep && bTurn && bStayed && bClosed;
+		S.Detail = FString::Printf(TEXT("tabs %d/%d/%d rows (sum %d of %d, largest %d, fits %d); rects inside the book %s; tab click %s, row click %s, Down %s, Right %s, click on page keeps it open %s, click outside closes %s"),
+			Sizes[0], Sizes[1], Sizes[2], Sum, PrismData::Recipes().Num(), Largest, 2 * BookRowsPerCol, bRectsOk ? TEXT("ok") : TEXT("NO"),
+			bTabClick ? TEXT("ok") : TEXT("failed"), bRowClick ? TEXT("ok") : TEXT("failed"), bStep ? TEXT("ok") : TEXT("failed"),
+			bTurn ? TEXT("ok") : TEXT("failed"), bStayed ? TEXT("yes") : TEXT("no"), bClosed ? TEXT("yes") : TEXT("no"));
+		TestSteps.Add(S);
+	}
+	{
+		// Facets: the pure award and shop numbers, the Meta.txt round trip, the CompleteLevel award,
+		// buying ranks (keys and the shared buy-button rect), and the one overlay-closing helper
+		const int32 F0 = PrismData::FacetsForClear(0, true), F14 = PrismData::FacetsForClear(14, true), R14 = PrismData::FacetsForClear(14, false);
+		int32 FirstSum = 0, ShopSum = 0;
+		for (int32 L = 0; L < PrismData::Levels().Num(); ++L) FirstSum += PrismData::FacetsForClear(L, true);
+		for (int32 R = 0; R < PrismData::ItemMaxRank; ++R) ShopSum += PrismData::NumItems * PrismData::ShopCost(R);
+		const bool bCostEnd = PrismData::ShopCost(PrismData::ItemMaxRank) < 0;
+		FMeta M0; M0.Facets = 123; M0.Ranks[0] = 1; M0.Ranks[1] = 3; M0.Ranks[2] = 0;
+		FMeta M1;
+		const bool bParsed = PrismData::ParseMeta(PrismData::SerializeMeta(M0), M1);
+		const bool bRound = bParsed && M1.Facets == 123 && M1.Ranks[0] == 1 && M1.Ranks[1] == 3 && M1.Ranks[2] == 0;
+		FMeta M2;
+		const bool bGarbage = !PrismData::ParseMeta(TEXT("hello\nnot=a key\n"), M2) && M2.Facets == 0;
+		FMeta M3;
+		const bool bClamp = PrismData::ParseMeta(TEXT("zzz=4\nfacets=-5\nitem.lens=9\nitem.quick=2\n"), M3) && M3.Facets == 0 && M3.Ranks[0] == 3 && M3.Ranks[1] == 0 && M3.Ranks[2] == 2;
+
+		const int32 WasLevel = CampaignLevel, WasCleared = CampaignCleared, WasFacets = Facets, WasAward = LastFacetAward;
+		const int32 WasRanks[3] = { ItemRanks[0], ItemRanks[1], ItemRanks[2] };
+		bool* const Ov[] = { &bHelp, &bScores, &bGraphics, &bDifficulty, &bPuzzle, &bCampaign, &bShop };
+		bool WasOv[UE_ARRAY_COUNT(Ov)];
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Ov); ++i) { WasOv[i] = *Ov[i]; *Ov[i] = false; }
+		Facets = 0;
+		CampaignLevel = 0; CampaignCleared = 0; CompleteLevel();
+		const int32 AwardFirst = LastFacetAward;
+		CampaignLevel = 14; CampaignCleared = PrismData::Levels().Num(); CompleteLevel();
+		const int32 AwardReplay = LastFacetAward, AfterTwo = Facets;
+		ItemRanks[0] = ItemRanks[1] = ItemRanks[2] = 0;
+		Facets = 60;
+		const bool bBuy1 = BuyItem(0) && Facets == 40 && ItemRanks[0] == 1;
+		const bool bShort = !BuyItem(0) && Facets == 40 && ItemRanks[0] == 1;   // rank 2 costs 50
+		Facets = 1000;
+		BuyItem(2); BuyItem(2); BuyItem(2);
+		const bool bMaxed = ItemRanks[2] == 3 && Facets == 830 && !BuyItem(2) && Facets == 830;
+		bool bRectsOk = true;
+		for (int32 k = 0; k < PrismData::NumItems; ++k) bRectsOk &= ShopPanelRect().IsInside(ShopBuyRect(k).Min) && ShopPanelRect().IsInside(ShopBuyRect(k).Max);
+		bShop = true; Facets = 20;
+		HandleClick(ShopBuyRect(1).GetCenter());
+		const bool bClickBuy = ItemRanks[1] == 1 && Facets == 0 && bShop;
+		HandleCancel();
+		const bool bCancel = !bShop;
+		bHelp = bScores = bPuzzle = bShop = true;
+		CloseTitleOverlays(&bShop);
+		const bool bClose = bShop && !bHelp && !bScores && !bPuzzle;
+		// opened from the Campaign map, the shop closes back onto the map (by toggle and by cancel); from the title it does not
+		const EPhase WasPhase = Phase;
+		Phase = EPhase::Title;
+		bShop = false; bCampaign = true; ToggleShop();
+		const bool bMapOpen = bShop && !bCampaign;
+		ToggleShop();
+		const bool bMapBack = !bShop && bCampaign;
+		ToggleShop(); HandleCancel();
+		const bool bMapCancel = !bShop && bCampaign;
+		bCampaign = false; ToggleShop(); ToggleShop();
+		const bool bTitleBack = !bShop && !bCampaign;
+		Phase = WasPhase;
+		CampaignLevel = WasLevel; CampaignCleared = WasCleared; Facets = WasFacets; LastFacetAward = WasAward;
+		for (int32 k = 0; k < 3; ++k) ItemRanks[k] = WasRanks[k];
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Ov); ++i) *Ov[i] = WasOv[i];
+
+		FStep S; S.Name = TEXT("facets");
+		S.bPassed = F0 == 10 && F14 == 38 && R14 == 7 && FirstSum == 360 && ShopSum == 510 && bCostEnd && bRound && bGarbage && bClamp
+			&& AwardFirst == 10 && AwardReplay == 7 && AfterTwo == 17 && bBuy1 && bShort && bMaxed && bRectsOk && bClickBuy && bCancel && bClose
+			&& bMapOpen && bMapBack && bMapCancel && bTitleBack;
+		S.Detail = FString::Printf(TEXT("FacetsForClear 0/first %d (10), 14/first %d (38), 14/replay %d (7); first clears sum %d (360); shop total %d (510), past max %s; meta round trip %s, garbage ignored %s, unknown key + clamp %s; CompleteLevel award first %d replay %d total %d (17); buy %s, short refused %s, max refused %s; buy rects in panel %s, click buys %s, Esc closes %s; CloseTitleOverlays %s; shop from map returns to map %s, by cancel %s, from title stays on title %s"),
+			F0, F14, R14, FirstSum, ShopSum, bCostEnd ? TEXT("-1") : TEXT("WRONG"), bRound ? TEXT("ok") : TEXT("WRONG"), bGarbage ? TEXT("ok") : TEXT("WRONG"),
+			bClamp ? TEXT("ok") : TEXT("WRONG"), AwardFirst, AwardReplay, AfterTwo, bBuy1 ? TEXT("ok") : TEXT("failed"), bShort ? TEXT("ok") : TEXT("failed"),
+			bMaxed ? TEXT("ok") : TEXT("failed"), bRectsOk ? TEXT("ok") : TEXT("NO"), bClickBuy ? TEXT("ok") : TEXT("failed"), bCancel ? TEXT("ok") : TEXT("failed"),
+			bClose ? TEXT("ok") : TEXT("failed"), (bMapOpen && bMapBack) ? TEXT("ok") : TEXT("failed"), bMapCancel ? TEXT("ok") : TEXT("failed"),
+			bTitleBack ? TEXT("ok") : TEXT("failed"));
+		TestSteps.Add(S);
+	}
+	{
+		FStep S; S.Name = TEXT("items");
+		S.bPassed = bItemsOk;
+		S.Detail = ItemsDetail.IsEmpty() ? FString(TEXT("item checks did not run")) : ItemsDetail;
 		TestSteps.Add(S);
 	}
 	{

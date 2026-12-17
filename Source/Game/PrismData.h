@@ -190,8 +190,23 @@ enum class EUnit : uint8
 	Cinderboulder,// Boulderpult + Cinderpod
 	Rimestorm,    // Hoarfang + Spark
 	Sunhaven,     // TwinGlowbud + Basalt
+	// ordered tier-1 pairs: which base is placed first picks the result
+	Glowcairn,    // Glowbud (placed) + Basalt
+	Beaconrock,   // Basalt (placed) + Glowbud
+	Fusebloom,    // Spark (placed) + Flare
+	Arcflare,     // Flare (placed) + Spark
+	// tier-3 ultimates: one placed apex carried onto another with the Move tool
+	Lumenarch,    // Solspire + Sunwell
+	Stormlattice, // Voltstorm + Rimestorm
+	Aegisfold,    // Bulwark + Ironclad
+	Cinderfall,   // Cindermortar + Magmapult
+	Hoarveil,     // Blizzard + Whiteout
+	Quakespire,   // SlamKeep + Thornkeep
 	Count
 };
+// the tier ranges in PrismData::Tier() rely on this order
+static_assert(EUnit::Sunhaven < EUnit::Glowcairn && EUnit::Glowcairn < EUnit::Lumenarch
+	&& EUnit::Lumenarch < EUnit::Quakespire && EUnit::Quakespire < EUnit::Count, "EUnit tier ranges out of order");
 
 enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colossus, Flagbearer, Pagehusk, Doorguard, Charger, Imp,
 	// movement archetypes - they change how a lane is threatened, not just how tanky it is
@@ -379,6 +394,16 @@ struct FPuzzleDef
 	FString Blurb;                   // short flavour / hint for the picker
 };
 
+// What dropping the selected card on a tile does (PrismData::ResolveCardDrop)
+enum class EDrop : uint8 { Place, RankUp, MaxRank, Fuse, NoRecipe };
+
+// Persistent meta progress (Saved/Meta.txt): the Facet currency and the upgrade item shop ranks
+struct FMeta
+{
+	int32 Facets = 0;
+	int32 Ranks[3] = { 0, 0, 0 };   // Prism Lens, Quartz Rind, Quickglass: 0..3
+};
+
 // Board rules for the campaign (and the --board test flag)
 enum class EBoard : uint8 { Day, Night, Water, Fog, Roof, Count };
 
@@ -414,4 +439,30 @@ namespace PrismData
 	const TArray<FPuzzleDef>& Puzzles();
 	EUnit FuseResult(EUnit Placed, EUnit Card);
 	int32 RecipeIndex(EUnit Placed, EUnit Card);   // index into Recipes() for this ordered/unordered pair, or -1
+	// 0 = base card, 1 = fusion, 2 = apex, 3 = ultimate, -1 = None (by explicit enum ranges, not position)
+	int32 Tier(EUnit U);
+	// what a card drop does on a tile holding Placed at Level; OutRecipe = index into Recipes() for Fuse, else -1.
+	// A same-unit drop fuses when a self-recipe exists (Spitter+Spitter), unless bForceRank (Shift) asks for a rank-up.
+	EDrop ResolveCardDrop(EUnit Placed, int32 Level, EUnit Card, bool bForceRank, int32& OutRecipe);
+	FString RecipeKey(int32 RecipeIdx);            // "Glowbud+Basalt Block>Glowcairn", or "" when out of range
+	int32 RecipeFromKey(const FString& Key);       // inverse of RecipeKey, or -1
+	int32 WaysTotal(EUnit Result);                 // how many recipes make Result
+	const TCHAR* CardKeyLabel(int32 CardIdx);      // number-key badge for card i, "" past the end
+	constexpr int32 NumCardKeys = 13;              // card hotkeys 1-9 0 - = Backspace (labels and controller keys both assert it)
+	// Saved/Discovered.csv: "#v2", then one RecipeKey per fused recipe. A legacy file (no header) lists result names
+	// and credits only the FIRST recipe for each, so alternate routes start unfused. Fused is resized to Recipes().Num().
+	FString SerializeDiscovered(const TArray<bool>& Fused);
+	void ParseDiscovered(const TArray<FString>& Lines, TArray<bool>& Fused);
+	int32 FacetsForClear(int32 LevelIdx, bool bFirst);
+	FString SerializeMeta(const FMeta& M);
+	bool ParseMeta(const FString& Text, FMeta& Out);   // true if any known key was read; unknown keys ignored, values clamped
+	// the Facet Shop: three upgrade items, each with ranks 0..ItemMaxRank bought for Facets
+	constexpr int32 NumItems = 3;
+	constexpr int32 ItemMaxRank = 3;
+	int32 ShopCost(int32 Rank);                    // Facets to go from Rank to Rank+1 (20 / 50 / 100), or -1 at max
+	const TCHAR* ItemName(int32 Item);             // Prism Lens, Quartz Rind, Quickglass
+	const TCHAR* ItemEffect(int32 Item);           // one line: what a charge does to a defender
+	const TCHAR* ItemShort(int32 Item);            // Lens, Rind, Quickglass (messages and hints)
+	// would item k change a defender of type T? The Lens needs some damage, Quickglass some timer; the Rind fits all
+	bool ItemApplies(int32 Item, EUnit T);
 }

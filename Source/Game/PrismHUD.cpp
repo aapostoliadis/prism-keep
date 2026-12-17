@@ -430,7 +430,7 @@ namespace
 		return FSlateFontInfo(F, FMath::Max(1.f, FMath::RoundToFloat(Size * 2.f) * 0.5f), bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")));
 	}
 
-	FString KeyFor(int32 i) { return i < 9 ? FString::FromInt(i + 1) : (i == 9 ? FString(TEXT("0")) : FString(TEXT("-"))); }
+	FString KeyFor(int32 i) { return PrismData::CardKeyLabel(i); }
 
 	// three rising bars centred on Cx, standing on Bottom; Level 0..2 lights 1..3 of them
 	void LevelBars(UCanvas* Cv, float Cx, float Bottom, float BarW, float Gap, int32 Level, const FLinearColor& On, const FLinearColor& Off)
@@ -662,6 +662,7 @@ void APrismHUD::DrawHUD()
 		else if (D->bDifficulty) DrawDifficulty(D, s);
 		else if (D->bPuzzle) DrawPuzzle(D, s);
 		else if (D->bCampaign) DrawCampaign(D, s);
+		else if (D->bShop) DrawShop(D, s);
 		return;
 	}
 
@@ -670,6 +671,7 @@ void APrismHUD::DrawHUD()
 	DrawFog(D, s);
 	DrawJuice(D, s);
 	DrawTopBar(D, s);
+	DrawItems(D, s);
 	DrawProgress(D, s);
 	DrawFooter(D, s);
 	DrawBanner(D, s);
@@ -778,7 +780,7 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 	// "How to play", "High scores" and "Graphics" pills
 	auto Pill = [&](const FBox2D& Hb, const FLinearColor& C, const TCHAR* Icon, const FString& Label, const TCHAR* Key)
 	{
-		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && !D->bCampaign && Hb.IsInside(D->Mouse);
+		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && !D->bCampaign && !D->bShop && Hb.IsInside(D->Mouse);
 		const float X = float(Hb.Min.X), Y = float(Hb.Min.Y), W = float(Hb.GetSize().X), H = float(Hb.GetSize().Y);
 		if (bHot) Halo(Canvas, X, Y, W, H, H * 0.5f, 10 * s, WithA(C, 0.3f));
 		Glass(X, Y, W, H, H * 0.5f, s, bHot ? WithA(Lit(C, 1.2f), 0.95f) : WithA(C, 0.6f), WithA(C, 0.2f), WithA(C, bHot ? 0.4f : 0.18f), false);
@@ -804,7 +806,7 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 		const FBox2D Pb = D->PuzzleButtonRect();
 		const FLinearColor PuzAcc(0.55f, 0.8f, 0.95f);
 		const float X = float(Pb.Min.X), Y = float(Pb.Min.Y), W = float(Pb.GetSize().X), H = float(Pb.GetSize().Y);
-		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && !D->bCampaign && Pb.IsInside(D->Mouse);
+		const bool bHot = !D->bAutomated && !D->bHelp && !D->bScores && !D->bGraphics && !D->bDifficulty && !D->bPuzzle && !D->bCampaign && !D->bShop && Pb.IsInside(D->Mouse);
 		if (bHot) Halo(Canvas, X, Y, W, H, H * 0.5f, 12 * s, WithA(PuzAcc, 0.4f));
 		Glass(X, Y, W, H, H * 0.5f, s, bHot ? GoldHi : RimTop, bHot ? WithA(Gold, 0.7f) : RimBot, WithA(PuzAcc, bHot ? 0.5f : 0.3f), false);
 		RRect(Canvas, X + 1.5f * s, Y + 1.5f * s, W - 3 * s, H - 3 * s, FMath::Max(H * 0.5f - 1.5f * s, 0.f), WithA(PuzAcc, bHot ? 0.24f : 0.14f), WithA(PuzAcc, bHot ? 0.16f : 0.08f));
@@ -1102,7 +1104,7 @@ void APrismHUD::DrawFooter(APrismDirector* D, float s)
 	VRect(Canvas, 0, Ht - 44 * s, Canvas->ClipX, 44 * s, Clear, FLinearColor(0.f, 0.f, 0.02f, 0.55f));
 	struct FKey { const TCHAR* Key; const TCHAR* What; };
 	const FKey Keys[] = {
-		{ TEXT("1-9  0  -"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
+		{ TEXT("1-9 0 - = Bk"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
 		{ TEXT("Tab"), TEXT("recipes") }, { TEXT("P"), TEXT("pause") }, { TEXT("R"), TEXT("restart") }, { TEXT("M"), TEXT("menu") },
 		{ TEXT("H"), TEXT("help") } };
 
@@ -1335,25 +1337,29 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		{
 			const FDefender& Df = D->Grid[r][c];
 			if (Df.Type == EUnit::None) continue;
-			const FUnitDef& U = PrismData::Unit(Df.Type);
-			if (Df.HP >= U.HP - 0.5f) continue;
+			const float MaxHP = D->MaxHP(Df);   // rank and Rind raise the max
+			if (Df.HP >= MaxHP - 0.5f) continue;
 			FVector2D P;
 			if (!D->ProjectToScreen(APrismDirector::CellCenter(r, c, 120.f), P)) continue;
-			Bar(float(P.X), float(P.Y), 40 * s, 4.5f * s, Df.HP / U.HP, FLinearColor(0.6f, 1.f, 0.6f), FLinearColor(0.15f, 0.65f, 0.3f));
+			Bar(float(P.X), float(P.Y), 40 * s, 4.5f * s, Df.HP / MaxHP, FLinearColor(0.6f, 1.f, 0.6f), FLinearColor(0.15f, 0.65f, 0.3f));
 		}
 	}
-	// fusion-available nudge: a soft shimmer on every placed defender the held card can fuse with
-	if (D->bHoverFuseAvail && D->Phase == EPhase::Playing && D->SelectedCard >= 0 && !D->bShovel
-		&& !D->bPaused && !D->bBook && PrismData::CardUnits().IsValidIndex(D->SelectedCard))
+	// fusion-available nudge: a soft shimmer on every placed defender the held card can fuse with,
+	// or, while the glove carries an apex, on every apex partner it would fuse into an ultimate with
+	const bool bCardNudge = D->bHoverFuseAvail && D->SelectedCard >= 0 && !D->bShovel && PrismData::CardUnits().IsValidIndex(D->SelectedCard);
+	const bool bApexNudge = D->bGlove && D->GloveFromRow >= 0 && PrismData::Tier(D->GloveHeld.Type) == 2;
+	if ((bCardNudge || bApexNudge) && D->Phase == EPhase::Playing && !D->bPaused && !D->bBook)
 	{
-		const EUnit Held = PrismData::CardUnits()[D->SelectedCard];
+		const EUnit Held = bApexNudge ? D->GloveHeld.Type : PrismData::CardUnits()[D->SelectedCard];
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 4.5f);
 		for (int32 r = 0; r < Rows; ++r)
 			for (int32 c = 0; c < D->FieldCols; ++c)
 			{
 				if (r == D->HoverRow && c == D->HoverCol) continue; // hovered cell has its own treatment
 				const EUnit T = D->Grid[r][c].Type;
-				if (T == EUnit::None || PrismData::RecipeIndex(T, Held) < 0) continue;
+				const int32 RIdx = (T == EUnit::None) ? -1 : PrismData::RecipeIndex(T, Held);
+				if (RIdx < 0) continue;
+				if (bApexNudge && (PrismData::Tier(T) != 2 || PrismData::Tier(PrismData::Recipes()[RIdx].Result) != 3)) continue;
 				FVector2D P;
 				if (!D->ProjectToScreen(APrismDirector::CellCenter(r, c, 60.f), P)) continue;
 				const float Rad = (24.f + 4.f * Pulse) * s;
@@ -1451,11 +1457,6 @@ static void BookChip(UCanvas* Cv, float Cx, float Cy, float Rad, const FLinearCo
 	Disc(Cv, Cx, Cy, Rad, WithA(Lit(Col, 1.35f), 1.f), WithA(Lit(Col, 0.6f), 1.f));
 	Disc(Cv, Cx - Rad * 0.3f, Cy - Rad * 0.32f, Rad * 0.35f, WithA(FLinearColor::White, 0.6f), WithA(FLinearColor::White, 0.f), false);
 }
-static void BookGhost(UCanvas* Cv, float Cx, float Cy, float Rad)
-{
-	Disc(Cv, Cx, Cy, Rad * 1.8f, WithA(FLinearColor(0.3f, 0.34f, 0.4f), 0.16f), WithA(FLinearColor(0.3f, 0.34f, 0.4f), 0.f), false);
-	Disc(Cv, Cx, Cy, Rad, WithA(FLinearColor(0.34f, 0.38f, 0.44f), 1.f), WithA(FLinearColor(0.16f, 0.18f, 0.22f), 1.f));
-}
 
 void APrismHUD::BookPortrait(APrismDirector* D, EUnit Type, float Cx, float Cy, float Rad, const FLinearColor& Col, float s)
 {
@@ -1479,38 +1480,58 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY;
 	VRect(Canvas, 0, 0, Wd, Ht, FLinearColor(0.f, 0.01f, 0.03f, 0.62f), FLinearColor(0.f, 0.01f, 0.03f, 0.78f));
 	const TArray<FRecipe>& Rs = PrismData::Recipes();
-	const float Pw = 900 * s, Ph = 560 * s;
-	const float X = Wd * 0.5f - Pw * 0.5f, Y = Ht * 0.5f - Ph * 0.5f;
+	const FBox2D Pr = D->BookPanelRect();   // shared with the click hit-test
+	const float Pw = float(Pr.GetSize().X), Ph = float(Pr.GetSize().Y);
+	const float X = float(Pr.Min.X), Y = float(Pr.Min.Y);
 	Glass(X, Y, Pw, Ph, 20 * s, s, RimTop, RimBot, WithA(Cyan, 0.12f));
 	TxtGlow(TEXT("Fusion Codex"), X + 180 * s, Y + 36 * s, 24 * s, FLinearColor(0.75f, 0.97f, 1.f), Cyan, 3 * s, 1);
-	const FString Counter = FString::Printf(TEXT("%d / %d discovered"), D->DiscoveredCount(), Rs.Num());
+	const FString Counter = FString::Printf(TEXT("fused %d / %d recipes"), D->DiscoveredCount(), Rs.Num());
 	Txt(Counter, X + Pw - 36 * s - TxtWidth(Counter, 13 * s), Y + 38 * s, 13 * s, GoldHi, 0, true);
 
-	// featured entry: the newly discovered one if set, else the first discovered, else the first row
-	int32 Feat = (D->NewlyDiscovered >= 0 && D->IsDiscovered(D->NewlyDiscovered)) ? D->NewlyDiscovered : 0;
-	if (D->NewlyDiscovered < 0) { for (int32 i = 0; i < Rs.Num(); ++i) if (D->IsDiscovered(i)) { Feat = i; break; } }
+	// featured entry: the selected row, else a fresh discovery on this tab, else the tab's first row
+	const int32 Feat = D->BookFeatured();
 
-	// --- left index: two sub-columns of every result name with a tiny chip ---
-	const float IdxX = X + 34 * s, IdxTop = Y + 72 * s;
-	const float IdxW = 300 * s, SubW = IdxW * 0.5f;
-	const int32 Half = (Rs.Num() + 1) / 2;
-	const float Rh = (Ph - 108 * s) / Half;
-	RRect(Canvas, IdxX + IdxW + 12 * s, IdxTop, 1.5f * s, Ph - 132 * s, 0.75f * s, WithA(Cyan, 0.25f), WithA(Cyan, 0.05f), 0.f); // vertical divider
-	for (int32 i = 0; i < Rs.Num(); ++i)
+	// --- tabs: recipes grouped by the tier of their result, each with its fused count ---
+	static const TCHAR* TabNames[APrismDirector::BookTabs] = { TEXT("Fusions"), TEXT("Apex"), TEXT("Ultimate") };
+	for (int32 t = 0; t < APrismDirector::BookTabs; ++t)
 	{
-		const int32 col = i / Half, row = i % Half;
-		const float Lx = IdxX + col * SubW, Ly = IdxTop + (row + 0.5f) * Rh;
+		const FBox2D Tb = D->BookTabRect(t);
+		const bool bOn = t == D->BookTab;
+		const TArray<int32> TRows = APrismDirector::BookRows(t);
+		int32 Fused = 0;
+		for (int32 Ri : TRows) if (D->IsDiscovered(Ri)) ++Fused;
+		const float Tx = float(Tb.Min.X), Tyy = float(Tb.Min.Y), Tw = float(Tb.GetSize().X), Th = float(Tb.GetSize().Y);
+		RRect(Canvas, Tx, Tyy, Tw, Th, Th * 0.5f, WithA(bOn ? Gold : Cyan, bOn ? 0.30f : 0.10f), WithA(bOn ? Gold : Cyan, bOn ? 0.14f : 0.04f), 0.f);
+		Stroke(Canvas, Tx, Tyy, Tw, Th, Th * 0.5f, 1.f * s, WithA(bOn ? GoldHi : Cyan, bOn ? 0.8f : 0.3f), WithA(bOn ? Gold : Cyan, 0.15f));
+		const FString Name = TabNames[t];
+		const FString Cnt = FString::Printf(TEXT("%d/%d"), Fused, TRows.Num());
+		const float Nw = TxtWidth(Name, 12 * s, true), Gw = 5 * s, Cw = TxtWidth(Cnt, 9.5f * s);
+		const float Sx = Tx + Tw * 0.5f - (Nw + Gw + Cw) * 0.5f, Cy = Tyy + Th * 0.5f;
+		Txt(Name, Sx, Cy, 12 * s, bOn ? GoldHi : Ink, 0, true);
+		Txt(Cnt, Sx + Nw + Gw, Cy + 0.5f * s, 9.5f * s, bOn ? WithA(GoldHi, 0.85f) : WithA(Dim, 0.9f), 0);
+	}
+
+	// --- left index: the current tab's results in two sub-columns, each with a tiny portrait ---
+	const TArray<int32> TabRows = APrismDirector::BookRows(D->BookTab);
+	const FBox2D First = D->BookRowRect(0);
+	const float IdxTop = float(First.Min.Y), IdxW = 300 * s;
+	RRect(Canvas, X + 34 * s + IdxW + 12 * s, IdxTop, 1.5f * s, APrismDirector::BookRowsPerCol * float(First.GetSize().Y), 0.75f * s, WithA(Cyan, 0.25f), WithA(Cyan, 0.05f), 0.f); // vertical divider
+	for (int32 Slot = 0; Slot < TabRows.Num(); ++Slot)
+	{
+		const int32 i = TabRows[Slot];
+		const FBox2D Rb = D->BookRowRect(Slot);
+		const float Lx = float(Rb.Min.X) + 2 * s, Ly = float(Rb.GetCenter().Y), Rh = float(Rb.GetSize().Y);
 		const bool bDisc = D->IsDiscovered(i);
-		if (i == Feat) RRect(Canvas, Lx - 2 * s, Ly - Rh * 0.5f + 1 * s, SubW - 4 * s, Rh - 2 * s, 5 * s, WithA(Gold, 0.18f), WithA(Gold, 0.07f), 0.f);
-		if (bDisc) { const FUnitDef& Ou = PrismData::Unit(Rs[i].Result); BookPortrait(D, Rs[i].Result, Lx + 8 * s, Ly, 6 * s, Ou.Color, s);
-			Txt(PrismData::Unit(Rs[i].Result).Name, Lx + 20 * s, Ly, 10.5f * s, i == Feat ? GoldHi : Ink, 0); }
-		else { BookGhost(Canvas, Lx + 8 * s, Ly, 5 * s); Txt(TEXT("???"), Lx + 18 * s, Ly, 10.5f * s, Dim, 0); }
+		if (i == Feat) RRect(Canvas, float(Rb.Min.X), float(Rb.Min.Y) + 1 * s, float(Rb.GetSize().X), Rh - 2 * s, 5 * s, WithA(Gold, 0.18f), WithA(Gold, 0.07f), 0.f);
+		// every row names its result; a recipe not yet fused is drawn dimmed
+		const FUnitDef& Ou = PrismData::Unit(Rs[i].Result);
+		BookPortrait(D, Rs[i].Result, Lx + 9 * s, Ly, 7 * s, bDisc ? Ou.Color : WithA(Ou.Color, 0.35f), s);
+		Txt(Ou.Name, Lx + 22 * s, Ly, 10.5f * s, i == Feat ? GoldHi : (bDisc ? Ink : WithA(Dim, 0.7f)), 0);
 	}
 
 	// --- right featured panel ---
 	const float Dx = X + 360 * s, Dw = Pw - 360 * s - 34 * s, Dcx = Dx + Dw * 0.5f;
 	const float Dtop = Y + 80 * s;
-	if (D->IsDiscovered(Feat))
 	{
 		const FRecipe& R = Rs[Feat];
 		const FUnitDef& A = PrismData::Unit(R.A);
@@ -1518,6 +1539,7 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		const FUnitDef& Out = PrismData::Unit(R.Result);
 		BookPortrait(D, R.Result, Dcx, Dtop + 46 * s, 40 * s, Out.Color, s);
 		TxtGlow(Out.Name, Dcx, Dtop + 108 * s, 30 * s, GoldHi, Gold, 2 * s, 1);
+		if (!D->IsDiscovered(Feat)) Txt(TEXT("not yet fused"), Dcx, Dtop + 132 * s, 11 * s, Dim, 1);
 		// recipe equation with medium chips
 		const float Ey = Dtop + 150 * s;
 		const FString An = A.Name, Bn = B.Name;
@@ -1529,7 +1551,10 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		Txt(TEXT("+"), Ex + 5 * s, Ey, 14 * s, Dim, 1, true); Ex += 16 * s;
 		BookPortrait(D, R.B, Ex + 8 * s, Ey, 8 * s, B.Color, s); Ex += 11 * s + 6 * s;
 		Txt(Bn, Ex, Ey, 14 * s, Ink, 0);
-		if (R.bOrdered) Txt(TEXT("(place the first, drop the second)"), Dcx, Ey + 22 * s, 11 * s, WithA(Cyan, 0.8f), 1);
+		// how many routes reach this result, and how many of them have been fused
+		const int32 WaysT = PrismData::WaysTotal(R.Result);
+		const FString Ways = FString::Printf(TEXT("%d/%d ways"), D->WaysKnown(R.Result), WaysT);
+		Txt(R.bOrdered ? Ways + TEXT("  -  place the first, drop the second") : Ways, Dcx, Ey + 22 * s, 11 * s, WithA(Cyan, 0.8f), 1);
 		FadeLine(Canvas, Dx + 30 * s, Dx + Dw - 30 * s, Ey + 44 * s, 1.f * s, WithA(Cyan, 0.4f));
 		// blurb, word-wrapped
 		float By = Ey + 72 * s;
@@ -1559,19 +1584,15 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		Pill(Px, TEXT("COST"), FString::Printf(TEXT("%d"), Out.Cost), GoldHi); Px += 140 * s;
 		Pill(Px, TEXT("COOLDOWN"), FString::Printf(TEXT("%.0fs"), Out.Cooldown), Cyan);
 	}
-	else
-	{
-		BookGhost(Canvas, Dcx, Dtop + 46 * s, 40 * s);
-		Txt(TEXT("Undiscovered"), Dcx, Dtop + 108 * s, 24 * s, Dim, 1, true);
-		Txt(TEXT("Fuse this pair in a run to reveal the entry."), Dcx, Dtop + 140 * s, 13 * s, WithA(Dim, 0.8f), 1);
-	}
 	float Kw = 0.f;
-	const FString Close = TEXT("Click anywhere or press");
-	const float Cw = TxtWidth(Close, 12 * s);
+	const FString Close = TEXT("Arrows browse. Click outside or press"), After = TEXT("to close");
+	const float Cw = TxtWidth(Close, 12 * s), Aw2 = TxtWidth(After, 12 * s);
+	const float CapW = FMath::Max(17 * s, TxtWidth(TEXT("Tab"), 10 * s, true) + 10 * s);   // KeyCap's width, to centre the line
 	const float Ty = Y + Ph - 24 * s;
-	Txt(Close, Dcx - 18 * s - Cw * 0.5f, Ty, 12 * s, Dim, 1);
-	KeyCap(Dcx + Cw * 0.5f - 10 * s, Ty, TEXT("Tab"), s, Kw);
-	Txt(TEXT("to close"), Dcx + Cw * 0.5f - 4 * s + Kw, Ty, 12 * s, Dim, 0);
+	const float Lx0 = Dcx - (Cw + 6 * s + CapW + 6 * s + Aw2) * 0.5f;
+	Txt(Close, Lx0, Ty, 12 * s, Dim, 0);
+	KeyCap(Lx0 + Cw + 6 * s, Ty, TEXT("Tab"), s, Kw);
+	Txt(After, Lx0 + Cw + 6 * s + Kw + 6 * s, Ty, 12 * s, Dim, 0);
 }
 
 // ---------------------------------------------------------------- atmosphere
@@ -1709,10 +1730,12 @@ void APrismHUD::DrawCardTip(APrismDirector* D, float s)
 	const TArray<FRecipe>& Rs = PrismData::Recipes();
 	for (int32 ri = 0; ri < Rs.Num(); ++ri)
 		if (Rs[ri].A == Unit || Rs[ri].B == Unit) Fuses.Add(ri);
-	const int32 Shown = Fuses.Num();
+	constexpr int32 MaxRows = 8;   // the rest are a Tab away, in the Codex
+	const int32 Shown = FMath::Min(Fuses.Num(), MaxRows);
+	const int32 More = Fuses.Num() - Shown;
 
 	constexpr float Pad = 30.f, NameH = 24.f, StatH = 20.f, Gap = 10.f, LineH = 16.f, HeadH = 14.f, RowH = 19.f;
-	const float Content = NameH + 6.f + StatH + Gap + LineH + Gap + LineH + (Shown > 0 ? Gap + HeadH + Shown * RowH : 0.f);
+	const float Content = NameH + 6.f + StatH + Gap + LineH + Gap + LineH + (Shown > 0 ? Gap + HeadH + (Shown + (More > 0 ? 1 : 0)) * RowH : 0.f);
 
 	const FBox2D B = D->CardRect(Idx);
 	const float Tw = 262 * s, Th = (Content + Pad) * s;
@@ -1762,37 +1785,44 @@ void APrismHUD::DrawCardTip(APrismDirector* D, float s)
 		const float Ly = Cur + Gap * s;
 		FadeLine(Canvas, X + 12 * s, X + Tw - 12 * s, Ly - 4 * s, 1.f, WithA(Red, 0.5f));
 		Txt(TEXT("FUSES WITH"), X + 16 * s, Ly + HeadH * 0.5f * s, 9 * s, WithA(Red, 0.95f), 0, true, 0.f);
+		Txt(TEXT("dim = not yet fused"), X + Tw - 16 * s - TxtWidth(TEXT("dim = not yet fused"), 9 * s), Ly + HeadH * 0.5f * s, 9 * s, WithA(Dim, 0.8f), 0);
 		const float Ax = X + 140 * s;
-		const FLinearColor LockGray(0.34f, 0.38f, 0.44f, 1.f);
 		for (int32 i = 0; i < Shown; ++i)
 		{
 			const int32 Ri = Fuses[i];
 			const FRecipe& R = Rs[Ri];
 			const float Ry = Ly + (HeadH + RowH * 0.5f + i * RowH) * s;
-			if (D->IsDiscovered(Ri))
+			// every partner is named; a recipe not yet fused is drawn dimmed
+			const bool bFused = D->IsDiscovered(Ri);
+			const float Al = bFused ? 1.f : 0.4f;
+			const FUnitDef& Other = PrismData::Unit(R.A == Unit ? R.B : R.A);
+			const FUnitDef& Res = PrismData::Unit(R.Result);
+			const FLinearColor Arrow = bFused ? Gold : Dim;
+			Chip(Canvas, X + 22 * s, Ry, 4.5f * s, WithA(Other.Color, Al));
+			const FLinearColor NameC = bFused ? Ink : WithA(Dim, 0.75f);
+			if (R.bOrdered)
 			{
-				const FUnitDef& Other = PrismData::Unit(R.A == Unit ? R.B : R.A);
-				const FUnitDef& Res = PrismData::Unit(R.Result);
-				Chip(Canvas, X + 22 * s, Ry, 4.5f * s, WithA(Other.Color, 1.f));
-				Txt(Other.Name, X + 32 * s, Ry, 12 * s, Ink, 0);
-				Seg(Canvas, FVector2D(Ax, Ry), FVector2D(Ax + 14 * s, Ry), 1.4f * s, WithA(Gold, 0.f), WithA(Gold, 0.9f), false);
-				Seg(Canvas, FVector2D(Ax + 10 * s, Ry - 4 * s), FVector2D(Ax + 15 * s, Ry), 1.4f * s, WithA(Gold, 0.9f), WithA(Gold, 0.9f), false);
-				Seg(Canvas, FVector2D(Ax + 15 * s, Ry), FVector2D(Ax + 10 * s, Ry + 4 * s), 1.4f * s, WithA(Gold, 0.9f), WithA(Gold, 0.9f));
-				Chip(Canvas, X + 166 * s, Ry, 4.5f * s, WithA(Res.Color, 1.f));
-				Txt(Res.Name, X + 176 * s, Ry, 12 * s, GoldHi, 0, true);
+				// an ordered pair names both sides in placing order, placed -> dropped, shrunk to fit its column
+				const FString Pa = PrismData::Unit(R.A).Name, Pb = PrismData::Unit(R.B).Name;
+				const float MaxPw = Ax - (X + 32 * s) - 4 * s, Aw0 = 10 * s;
+				const float Full = TxtWidth(Pa, 12 * s) + TxtWidth(Pb, 12 * s);
+				const float Fs = Full + Aw0 > MaxPw ? FMath::Max(8.f * s, 12 * s * (MaxPw - Aw0) / Full) : 12 * s;
+				float Nx0 = X + 32 * s;
+				Txt(Pa, Nx0, Ry, Fs, NameC, 0); Nx0 += TxtWidth(Pa, Fs) + 2 * s;
+				Seg(Canvas, FVector2D(Nx0, Ry), FVector2D(Nx0 + 6 * s, Ry), 1.2f * s, WithA(Cyan, 0.9f * Al), WithA(Cyan, 0.9f * Al), false);
+				Seg(Canvas, FVector2D(Nx0 + 3.5f * s, Ry - 2.5f * s), FVector2D(Nx0 + 6.5f * s, Ry), 1.2f * s, WithA(Cyan, 0.9f * Al), WithA(Cyan, 0.9f * Al), false);
+				Seg(Canvas, FVector2D(Nx0 + 6.5f * s, Ry), FVector2D(Nx0 + 3.5f * s, Ry + 2.5f * s), 1.2f * s, WithA(Cyan, 0.9f * Al), WithA(Cyan, 0.9f * Al));
+				Txt(Pb, Nx0 + Aw0 - 2 * s, Ry, Fs, NameC, 0);
 			}
-			else
-			{
-				// undiscovered partner: show that one exists, hide which card and which result
-				Chip(Canvas, X + 22 * s, Ry, 4.5f * s, WithA(LockGray, 1.f));
-				Txt(TEXT("??????"), X + 32 * s, Ry, 12 * s, Dim, 0);
-				Seg(Canvas, FVector2D(Ax, Ry), FVector2D(Ax + 14 * s, Ry), 1.4f * s, WithA(Dim, 0.f), WithA(Dim, 0.6f), false);
-				Seg(Canvas, FVector2D(Ax + 10 * s, Ry - 4 * s), FVector2D(Ax + 15 * s, Ry), 1.4f * s, WithA(Dim, 0.6f), WithA(Dim, 0.6f), false);
-				Seg(Canvas, FVector2D(Ax + 15 * s, Ry), FVector2D(Ax + 10 * s, Ry + 4 * s), 1.4f * s, WithA(Dim, 0.6f), WithA(Dim, 0.6f));
-				Chip(Canvas, X + 166 * s, Ry, 4.5f * s, WithA(LockGray, 1.f));
-				Txt(TEXT("???"), X + 176 * s, Ry, 12 * s, Dim, 0);
-			}
+			else Txt(Other.Name, X + 32 * s, Ry, 12 * s, NameC, 0);
+			Seg(Canvas, FVector2D(Ax, Ry), FVector2D(Ax + 14 * s, Ry), 1.4f * s, WithA(Arrow, 0.f), WithA(Arrow, 0.9f * Al), false);
+			Seg(Canvas, FVector2D(Ax + 10 * s, Ry - 4 * s), FVector2D(Ax + 15 * s, Ry), 1.4f * s, WithA(Arrow, 0.9f * Al), WithA(Arrow, 0.9f * Al), false);
+			Seg(Canvas, FVector2D(Ax + 15 * s, Ry), FVector2D(Ax + 10 * s, Ry + 4 * s), 1.4f * s, WithA(Arrow, 0.9f * Al), WithA(Arrow, 0.9f * Al));
+			Chip(Canvas, X + 166 * s, Ry, 4.5f * s, WithA(Res.Color, Al));
+			Txt(Res.Name, X + 176 * s, Ry, 12 * s, bFused ? GoldHi : WithA(Dim, 0.75f), 0, bFused);
 		}
+		if (More > 0)
+			Txt(FString::Printf(TEXT("+%d more (Tab: Codex)"), More), X + 22 * s, Ly + (HeadH + RowH * 0.5f + Shown * RowH) * s, 11 * s, WithA(Cyan, 0.85f), 0);
 	}
 }
 
@@ -1926,7 +1956,7 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 	{
 		struct FRow { const TCHAR* Key; const TCHAR* What; };
 		const FRow Rows2[] = {
-			{ TEXT("1-9 0 -"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
+			{ TEXT("1-9 0 - = Bk"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
 			{ TEXT("Tab"), TEXT("recipe book") }, { TEXT("P / Esc"), TEXT("pause") }, { TEXT("R"), TEXT("restart the run") },
 			{ TEXT("M"), TEXT("main menu") }, { TEXT("H / F1"), TEXT("this guide") },
 			{ TEXT("F"), TEXT("speed up a step") }, { TEXT("Shift+F"), TEXT("slow down a step") }, { TEXT("T"), TEXT("slow motion on/off") },
@@ -2002,7 +2032,16 @@ void APrismHUD::DrawEnd(APrismDirector* D, float s)
 		FString Sub = FString::Printf(TEXT("%s  -  %s"), *D->ModeName(), *D->WaveText());
 		if (D->ActiveMut().Name != TEXT("None"))
 			Sub += FString::Printf(TEXT("  -  %s"), *D->ActiveMut().Name);
-		Txt(Sub, Cx, Cy - 70 * s, 13.5f * s, Dim, 1);
+		// a campaign win also shows the Facets it earned on a second line, so the subtitle moves up a little
+		const bool bFacets = D->LastFacetAward > 0;
+		Txt(Sub, Cx, Cy - (bFacets ? 77 : 70) * s, 13.5f * s, Dim, 1);
+		if (bFacets)
+		{
+			const FString Fct = FString::Printf(TEXT("+%d Facets (%d total)"), D->LastFacetAward, D->Facets);
+			const float Fw = TxtWidth(Fct, 11.5f * s, true);
+			Gem(Canvas, Cx - (Fw + 14 * s) * 0.5f + 4 * s, Cy - 61 * s, 5.5f * s, FLinearColor(0.62f, 0.85f, 1.f));
+			Txt(Fct, Cx - (Fw + 14 * s) * 0.5f + 14 * s, Cy - 61 * s, 11.5f * s, GoldHi, 0, true);
+		}
 	}
 
 	// accuracy is bolt hits per shot, capped at 100% (piercing can land more than one hit per shot)
@@ -2336,6 +2375,106 @@ void APrismHUD::DrawPuzzle(APrismDirector* D, float s)
 
 // ---------------------------------------------------------------- campaign
 
+void APrismHUD::DrawItems(APrismDirector* D, float s)
+{
+	// one small glass button per owned item: icon, key, charges left; gold halo while armed
+	const FLinearColor ItemC[PrismData::NumItems] = { FLinearColor(1.f, 0.56f, 0.36f), Green, Cyan };
+	const FLinearColor Gray(0.42f, 0.44f, 0.5f);
+	const TCHAR* Keys[PrismData::NumItems] = { TEXT("Z"), TEXT("X"), TEXT("U") };
+	for (int32 k = 0; k < PrismData::NumItems; ++k)
+	{
+		if (!D->ItemShown(k)) continue;
+		const FBox2D B = D->ItemRect(k);
+		const float X = float(B.Min.X), Y = float(B.Min.Y), W = float(B.GetSize().X), H = float(B.GetSize().Y), My = Y + H * 0.5f;
+		const int32 Left = D->ItemCharges[k];
+		const bool bArmed = D->ArmedItem == k;
+		const bool bHot = !bArmed && !D->bAutomated && B.IsInside(D->Mouse);
+		const FLinearColor C = Left > 0 ? ItemC[k] : Gray;
+		if (bArmed)
+		{
+			const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 6.f);
+			Halo(Canvas, X, Y, W, H, 10 * s, (8 + 4 * Pulse) * s, WithA(Gold, 0.45f + 0.25f * Pulse));
+		}
+		else if (bHot) Halo(Canvas, X, Y, W, H, 10 * s, 7 * s, WithA(Cyan, 0.3f));
+		Glass(X, Y, W, H, 10 * s, s, WithA(bArmed ? GoldHi : C, 0.75f), WithA(C, 0.2f), WithA(C, bArmed ? 0.3f : 0.12f), false);
+		Disc(Canvas, X + 20 * s, My, 13 * s, WithA(Lit(C, 1.1f), 0.9f), WithA(Lit(C, 0.5f), 0.9f));
+		Gem(Canvas, X + 20 * s, My, 6.5f * s, Lit(C, 1.3f));
+		Txt(PrismData::ItemShort(k), X + 39 * s, My - 9 * s, (k == 2 ? 9.5f : 11.f) * s, Left > 0 ? Lit(C, 1.25f) : Lit(Gray, 1.4f), 0, true);
+		Txt(FString::Printf(TEXT("x%d"), Left), X + 39 * s, My + 9 * s, 12 * s, Left > 0 ? FLinearColor::White : Lit(Gray, 1.3f), 0, true);
+		float Kw = 0.f;
+		KeyCap(X + W - 22 * s, My + 9 * s, Keys[k], s, Kw);
+	}
+}
+
+void APrismHUD::DrawShop(APrismDirector* D, float s)
+{
+	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY;
+	VRect(Canvas, 0, 0, Wd, Ht, FLinearColor(0.f, 0.01f, 0.03f, 0.55f), FLinearColor(0.f, 0.01f, 0.03f, 0.78f));
+	const FBox2D P = D->ShopPanelRect();
+	const float X = float(P.Min.X), Y = float(P.Min.Y), W = float(P.GetSize().X), H = float(P.GetSize().Y), Cx = X + W * 0.5f;
+	const FLinearColor FacetC(0.62f, 0.85f, 1.f);
+	Glass(X, Y, W, H, 22 * s, s, WithA(Lit(FacetC, 1.1f), 0.85f), WithA(FacetC, 0.25f), WithA(FacetC, 0.10f));
+	Ornate(Canvas, X, Y, W, H, s, WithA(Gold, 0.95f), Now);
+	Twinkle(Canvas, Cx, Y, 22 * s * (0.85f + 0.15f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.95f));
+	TxtGlow(TEXT("Facet Shop"), Cx, Y + 40 * s, 32 * s, FLinearColor(0.92f, 0.97f, 1.f), FacetC, 5 * s, 1);
+	Gem(Canvas, X + 44 * s, Y + 40 * s, 8 * s, FacetC);
+	Txt(FString::Printf(TEXT("%d Facets"), D->Facets), X + 58 * s, Y + 40 * s, 14 * s, Lit(FacetC, 1.15f), 0, true);
+	FadeLine(Canvas, X + 40 * s, X + W - 40 * s, Y + 66 * s, 1.2f * s, WithA(FacetC, 0.6f));
+
+	// one row per item: key, icon, name + rank pips, effect, charges; cost pill and buy button on the right
+	const FLinearColor ItemC[PrismData::NumItems] = { FLinearColor(1.f, 0.56f, 0.36f), Green, Cyan };
+	const FLinearColor Gray(0.42f, 0.44f, 0.5f);
+	const TCHAR* Keys[PrismData::NumItems] = { TEXT("1"), TEXT("2"), TEXT("3") };
+	for (int32 k = 0; k < PrismData::NumItems; ++k)
+	{
+		const int32 Rank = FMath::Clamp(D->ItemRanks[k], 0, PrismData::ItemMaxRank);
+		const int32 Cost = PrismData::ShopCost(Rank);
+		const bool bMax = Cost < 0, bCan = !bMax && D->Facets >= Cost;
+		const FBox2D Bb = D->ShopBuyRect(k);
+		const float Rx = X + 24 * s, Rw = W - 48 * s, Rh = 84 * s, Ry = float(Bb.GetCenter().Y) - Rh * 0.5f, My = Ry + Rh * 0.5f;
+		const FLinearColor C = bCan ? ItemC[k] : Gray;
+		Glass(Rx, Ry, Rw, Rh, 14 * s, s, WithA(C, bCan ? 0.6f : 0.4f), WithA(C, 0.15f), WithA(C, bCan ? 0.12f : 0.06f), false);
+		float Kw = 0.f;
+		KeyCap(Rx + 18 * s, My, Keys[k], s, Kw);
+		Disc(Canvas, Rx + 62 * s, My, 18 * s, WithA(Lit(C, 1.1f), 0.9f), WithA(Lit(C, 0.5f), 0.9f));
+		Gem(Canvas, Rx + 62 * s, My, 9 * s, Lit(C, 1.3f));
+		const float Tx = Rx + 94 * s;
+		const FString Name = PrismData::ItemName(k);
+		Txt(Name, Tx, My - 20 * s, 18 * s, bCan ? Lit(C, 1.2f) : (bMax ? Lit(ItemC[k], 0.9f) : Lit(Gray, 1.4f)), 0, true);
+		const float Nw = TxtWidth(Name, 18 * s, true);
+		LevelBars(Canvas, Tx + Nw + 20 * s, My - 13 * s, 5 * s, 3 * s, Rank - 1, Lit(ItemC[k], 1.2f), WithA(FLinearColor::White, 0.14f));
+		Txt(FString::Printf(TEXT("rank %d/%d"), Rank, PrismData::ItemMaxRank), Tx + Nw + 36 * s, My - 19 * s, 11 * s, Dim, 0);
+		Txt(PrismData::ItemEffect(k), Tx, My + 3 * s, 11.5f * s, bCan || bMax ? Ink : Dim, 0);
+		Txt(Rank > 0 ? FString::Printf(TEXT("Every run starts with %d charge%s"), Rank, Rank == 1 ? TEXT("") : TEXT("s"))
+			: FString(TEXT("Not owned yet")), Tx, My + 22 * s, 10.5f * s, Dim, 0);
+
+		// cost pill, then the buy button
+		const float Bx = float(Bb.Min.X), By = float(Bb.Min.Y), Bw = float(Bb.GetSize().X), Bh = float(Bb.GetSize().Y);
+		if (!bMax)
+		{
+			const FString Cs = FString::FromInt(Cost);
+			const float Pw = 72 * s, Px = Bx - Pw - 10 * s;
+			RRect(Canvas, Px, My - 13 * s, Pw, 26 * s, 13 * s, WithA(FLinearColor::Black, 0.35f), WithA(FLinearColor::Black, 0.25f));
+			Stroke(Canvas, Px, My - 13 * s, Pw, 26 * s, 13 * s, 1.f, WithA(bCan ? FacetC : Gray, 0.6f), WithA(bCan ? FacetC : Gray, 0.2f));
+			const float Cw = TxtWidth(Cs, 14 * s, true);
+			Gem(Canvas, Px + (Pw - Cw - 14 * s) * 0.5f + 4 * s, My, 6 * s, bCan ? FacetC : Gray);
+			Txt(Cs, Px + (Pw - Cw - 14 * s) * 0.5f + 14 * s, My, 14 * s, bCan ? FLinearColor::White : Lit(Gray, 1.3f), 0, true);
+		}
+		const bool bHot = bCan && !D->bAutomated && Bb.IsInside(D->Mouse);
+		if (bHot) Halo(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, 10 * s, WithA(GoldHi, 0.35f));
+		const FLinearColor BtnC = bCan ? Gold : Gray;
+		Glass(Bx, By, Bw, Bh, Bh * 0.5f, s, bHot ? GoldHi : WithA(BtnC, 0.8f), WithA(BtnC, 0.25f), WithA(BtnC, bHot ? 0.4f : (bCan ? 0.24f : 0.1f)), false);
+		Txt(bMax ? FString(TEXT("Maxed")) : (bCan ? FString(TEXT("Buy")) : FString(TEXT("Need more"))), Bx + Bw * 0.5f, My, 13 * s,
+			bCan ? (bHot ? FLinearColor::White : GoldHi) : Lit(Gray, 1.4f), 1, true);
+	}
+	Txt(TEXT("Win campaign levels to earn Facets: 10 to 38 for a first clear, 3 to 7 for a replay"), Cx, Y + H - 42 * s, 10.5f * s, Dim, 1);
+	float Kw = 0.f;
+	const FString CloseTxt = TEXT("1 / 2 / 3 buy  -  click outside, Esc or K to close");
+	const float Tw = TxtWidth(CloseTxt, 11 * s);
+	KeyCap(Cx - (Tw + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
+	Txt(CloseTxt, Cx - (Tw + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
+}
+
 void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 {
 	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY;
@@ -2358,6 +2497,19 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 	{
 		// ---- the level map: one column per board, three levels down each
 		TxtGlow(TEXT("Campaign"), Cx, Y + 40 * s, 32 * s, FLinearColor(1.f, 0.95f, 0.88f), Amber, 5 * s, 1);
+		// header corners: the Facet balance (left) and the shop button (right)
+		{
+			const FLinearColor FacetC(0.62f, 0.85f, 1.f);
+			Gem(Canvas, X + 44 * s, Y + 40 * s, 8 * s, FacetC);
+			Txt(FString::Printf(TEXT("%d Facets"), D->Facets), X + 58 * s, Y + 40 * s, 14 * s, Lit(FacetC, 1.15f), 0, true);
+			const FBox2D Sb = D->ShopButtonRect();
+			const float Bx = float(Sb.Min.X), By = float(Sb.Min.Y), Bw = float(Sb.GetSize().X), Bh = float(Sb.GetSize().Y);
+			const bool bHot = !D->bAutomated && Sb.IsInside(D->Mouse);
+			if (bHot) Halo(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, 10 * s, WithA(FacetC, 0.3f));
+			Glass(Bx, By, Bw, Bh, Bh * 0.5f, s, bHot ? GoldHi : WithA(FacetC, 0.7f), WithA(FacetC, 0.2f), WithA(FacetC, bHot ? 0.35f : 0.16f), false);
+			Gem(Canvas, Bx + 18 * s, By + Bh * 0.5f, 6 * s, FacetC);
+			Txt(TEXT("Facet Shop (K)"), Bx + 30 * s + (Bw - 40 * s) * 0.5f, By + Bh * 0.5f, 12.5f * s, bHot ? FLinearColor::White : Ink, 1, true);
+		}
 		Txt(FString::Printf(TEXT("Five boards, %d levels - %d cleared. Every first clear opens a new card."), Lv.Num(), D->CampaignCleared),
 			Cx, Y + 68 * s, 12 * s, Dim, 1);
 		for (int32 Wi = 0; Wi < int32(EBoard::Count); ++Wi)

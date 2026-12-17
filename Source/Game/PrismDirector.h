@@ -16,6 +16,8 @@ class APostProcessVolume;
 
 enum class EPhase : uint8 { Title, Playing, Won, Lost };
 enum class EMode : uint8 { Standard, BossRush, Endless, Puzzle };
+// What setting the glove's carried defender down on a tile does (APrismDirector::ResolveGloveDrop)
+enum class EGloveDrop : uint8 { Move, Ultimate, Taken, NoUltimate, NeedGlow, Blocked };
 
 struct FDefender
 {
@@ -31,8 +33,10 @@ struct FDefender
 	float ChewLeft = 0.f;      // swallowers: busy chewing
 	float SlamTimer = 0.f;
 	int32 Level = 1;           // rank: 1..MaxDefenderLevel; raised by dropping this defender's own card on it
+	uint8 Mods = 0;            // upgrade items applied (Mod_* bits; item k is bit 1 << k); kept on Move and rank-up, dropped by fusion
 	APrismPiece* Piece = nullptr;
 };
+enum : uint8 { Mod_Lens = 1, Mod_Rind = 2, Mod_Quick = 4 };
 
 struct FEnemy
 {
@@ -302,6 +306,33 @@ public:
 	FBox2D PickStartRect() const;
 	FBox2D PickBackRect() const;
 
+	// ---- Facets (own design; a second currency won by clearing campaign levels, kept in Saved/Meta.txt) ----
+	int32 Facets = 0;                // unspent Facets
+	int32 ItemRanks[3] = { 0, 0, 0 }; // shop ranks of Prism Lens, Quartz Rind, Quickglass (0..3)
+	int32 LastFacetAward = 0;        // Facets won by the run that just ended (end screen line)
+	bool bShop = false;              // Facet Shop open (title screen)
+	bool bShopFromCampaign = false;  // the shop was opened from the Campaign map: closing it goes back there
+	void ToggleShop();
+	bool BuyItem(int32 Item);        // spend Facets on the next rank; false (and an error blip) if maxed or short
+	void LoadMeta();
+	void SaveMeta() const;
+	FBox2D ShopButtonRect() const;              // "Facet Shop (K)" in the Campaign panel header
+	FBox2D ShopPanelRect() const;
+	FBox2D ShopBuyRect(int32 Item) const;       // a row's buy button
+	// close every title overlay except *Keep (nullptr closes them all)
+	void CloseTitleOverlays(bool* Keep);
+
+	// ---- upgrade items: each run starts with ItemCharges[k] = ItemRanks[k] (none in Puzzle); one of each per defender ----
+	int32 ItemCharges[3] = { 0, 0, 0 };
+	int32 ArmedItem = -1;            // item armed by Z / X / U or its button; the next click on a defender applies it
+	void HandleItemKey(int32 Item);
+	bool ItemShown(int32 Item) const { return Item >= 0 && Item < 3 && ItemRanks[Item] > 0 && Mode != EMode::Puzzle; }
+	FBox2D ItemRect(int32 Item) const;          // left-column item button under the glow counter
+	FString ItemRefusal(int32 Item, const FDefender& Df) const;   // why item k cannot go on Df, or empty if it can
+	float MaxHP(const FDefender& Df) const;     // base HP x rank x Rind
+	float DmgMult(const FDefender& Df) const;   // rank x Lens
+	float IntervalMult(const FDefender& Df) const;   // Quickglass shortens fire, slam and glow timers
+
 	// ---- where the game lives on this PC (title screen line; O opens it) ----
 	static FString GameFolder();   // full Windows path of the folder holding Game.exe
 	void OpenGameFolder() const;
@@ -317,6 +348,19 @@ public:
 	FBox2D HelpArrowRect(int32 Dir) const;   // -1 previous, +1 next
 	FBox2D HelpButtonRect() const;           // "How to play" on the title screen
 	int32 HoverCard() const;                 // card under the mouse, or -1 (card tips)
+
+	// ---- Fusion Codex: three tabs grouped by the Tier of each recipe's result (1 Fusions, 2 Apex, 3 Ultimate) ----
+	static constexpr int32 BookTabs = 3;
+	static constexpr int32 BookRowsPerCol = 19;   // two index columns of 19 rows fit the largest tab
+	static TArray<int32> BookRows(int32 Tab);     // recipe indices on a Codex tab, in table order
+	static int32 BookTabOf(int32 RecipeIdx);      // which tab a recipe sits on
+	FBox2D BookPanelRect() const;                 // the 900 x 560 book; a click outside closes it
+	FBox2D BookTabRect(int32 Tab) const;          // shared by drawing and hit-testing
+	FBox2D BookRowRect(int32 Slot) const;         // a row slot on the current tab (column-major, 2 x BookRowsPerCol)
+	int32 BookFeatured() const;                   // BookSel, else NewlyDiscovered on this tab, else the tab's first row
+	bool HandleBookClick(const FVector2D& Screen);   // tab switch / row select / close outside; false if it closed the book
+	void BookTurn(int32 Dir);                     // Left/Right: change tab
+	void BookStep(int32 Dir);                     // Up/Down: move the selection within the tab
 
 	// ---- options (shown in the footer) ----
 	// speed gears and the slow-motion scale come from the original (see MECHANICS.md, "Game speed")
@@ -367,6 +411,7 @@ public:
 	const FMutatorDef& ActiveMut() const;              // mutator in force this run (None in Puzzle mode)
 	bool bPaused = false;
 	bool bBook = false;
+	int32 BookTab = 0, BookSel = -1;   // Codex tab shown, and the recipe picked on it (-1 = default featured entry)
 	FVector2D ViewSize = FVector2D(1280, 720);
 	float Glow = 0.f;
 	TArray<float> CardCooldown;
@@ -376,6 +421,7 @@ public:
 	FDefender GloveHeld;            // the defender currently carried by the glove (its live Piece travels with it)
 	int32 GloveFromRow = -1;        // tile the carried defender was lifted from (-1 = carrying nothing)
 	int32 GloveFromCol = -1;
+	bool bForceRankHeld = false;    // Shift held: a same-card drop ranks up even where a self-recipe would fuse
 	int32 HoverRow = -1;
 	int32 HoverCol = -1;
 	FVector2D Mouse = FVector2D::ZeroVector;
@@ -473,6 +519,7 @@ private:
 public:
 	bool IsDiscovered(int32 RecipeIdx) const;   // read by the HUD (Codex book + card almanac gating)
 	int32 DiscoveredCount() const;              // read by the HUD (Codex counter)
+	int32 WaysKnown(EUnit Result) const;        // how many of the recipes making Result have been fused
 private:
 	void LoadSpeed();            // GameSpeedMgr.Start 0x180739320: restore the saved speed as its nearest gear
 	void SaveSpeed() const;
@@ -497,6 +544,13 @@ private:
 	mutable EMutator EffKeyMut = EMutator::Count;
 
 	bool TryPlace(int32 Row, int32 Col);
+	// board rules for a unit T standing on Row: the roof refuses a bare-slate shooter (OutWhy set, returns false);
+	// OutRaft is the glow for a raft on an empty water cell. FromRow >= 0 for a glove move: a raft already afloat travels along.
+	bool CanStandOn(int32 Row, EUnit T, bool bBare, int32 FromRow, int32& OutRaft, FString& OutWhy) const;
+	// what dropping the glove's carried defender on (Row,Col) does; OutRecipe is the ultimate recipe, OutFee its
+	// glow fee (or the raft cost for a Move). Shared by TryPlace and the hover hint.
+	EGloveDrop ResolveGloveDrop(int32 Row, int32 Col, int32& OutRecipe, int32& OutFee) const;
+	void CelebrateFusion(int32 Row, int32 Col, int32 RIdx);   // fusion juice + Codex discovery toast for a fresh result
 	void PlaceUnit(int32 Row, int32 Col, EUnit Type);
 	void RemoveUnit(int32 Row, int32 Col);
 	bool ScreenToCell(const FVector2D& Screen, int32& Row, int32& Col) const;
@@ -701,6 +755,30 @@ private:
 	bool bGloveMovedOk = false;           // it was set down on the target tile, same live piece, carry cleared
 	FVector GloveMovedPos = FVector::ZeroVector;   // the moved piece's actor location after the drop
 	FVector GloveExpectPos = FVector::ZeroVector;  // the target tile's cell centre (what the piece should sit at)
+
+	// same-card fusion / ordered-pair self-test state
+	int32 LastFuseRecipe = -1;            // Recipes() index of the most recent card fusion (TryPlace)
+	EUnit TwinResult = EUnit::None;       // Spitter card dropped on a Spitter (expect TwinSpitter)
+	int32 TwinLevel = 0;                  // its level (expect 1)
+	int32 TwinRecipe = -1;                // the recipe index recorded for that fusion (expect 0, Spitter+Spitter)
+	EUnit TwinShiftType = EUnit::None;    // Spitter card Shift+dropped on a Spitter (expect Spitter)
+	int32 TwinShiftLevel = 0;             // its level (expect 2)
+	EUnit OrderedGB = EUnit::None;        // Glowbud placed, Basalt dropped (expect Glowcairn)
+	EUnit OrderedBG = EUnit::None;        // Basalt placed, Glowbud dropped (expect Beaconrock)
+
+	// alternate-recipe / ultimate self-test state
+	EUnit AltResult = EUnit::None;        // Rime card dropped on a CryoTrap (expect Glaciermine)
+	bool bAltIdxFused = false;            // the alternate recipe is marked fused
+	bool bAltOrigFused = true;            // the original CryoTrap+Spark recipe is still unfused (expect false)
+	int32 AltWaysKnown = 0, AltWaysTotal = 0;
+	EUnit UltType = EUnit::None;          // Rimestorm carried onto Voltstorm (expect Stormlattice at the target)
+	EUnit UltSrcType = EUnit::None;       // the source tile afterwards (expect empty)
+	float UltGlow = 0.f;                  // glow after the fee (expect 1000 - 350)
+	int32 UltFusionsDelta = 0;            // expect +1
+	bool bUltCarryCleared = false;        // carried piece disposed, carry and tool cleared
+	bool bUltRefusedOk = false;           // a Glowbud carried onto the ultimate was refused, tile unchanged, still held
+	bool bItemsOk = false;                // upgrade items: arm by button/key, Rind heal, refusals, multipliers, rank-up keeps, fusion drops
+	FString ItemsDetail;
 
 	// puzzle-test ("--puzzle-test FILE") state
 	FString PuzzleTestPath;
