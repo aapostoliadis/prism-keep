@@ -430,6 +430,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	case EUnit::Glowbud: GlowbudPlant(F, C, false); break;
 	case EUnit::TwinGlowbud: GlowbudPlant(F, C, true); break;
 	case EUnit::Sunwell: GlowbudPlant(F, C, true); break;
+	case EUnit::Glowcairn:
 	case EUnit::Sunhaven:
 	{
 		GlowbudPlant(F, C, true);
@@ -465,6 +466,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		F.Part(EShape::Sphere, FVector(-8, 0, 38), FVector(0.05f), Mul(C, 2.f), R0, H, EMat::Glow, false);
 		break;
 	}
+	case EUnit::Lumenarch:
 	case EUnit::Solspire:
 	case EUnit::Sunflare:
 	case EUnit::Sunlance:
@@ -498,6 +500,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		break;
 	}
 	case EUnit::Voltbarrier:
+	case EUnit::Stormlattice:
 	case EUnit::Voltstorm:
 	case EUnit::VoltSpitter:
 	{
@@ -558,6 +561,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	}
 
 	case EUnit::Ironclad:
+	case EUnit::Aegisfold:
 	case EUnit::Bulwark:
 	case EUnit::Bastion:
 	case EUnit::Citadel:
@@ -598,6 +602,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		F.Part(EShape::Bush, FVector(-4, 2, 80), FVector(0.36f, 0.4f, 0.2f), FLinearColor(0.25f, 0.12f, 0.3f), R0, Body);
 		break;
 	}
+	case EUnit::Beaconrock:
 	case EUnit::Glacierkeep:
 	case EUnit::GlacierWall:
 	{
@@ -650,6 +655,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		}
 		break;
 	}
+	case EUnit::Quakespire:
 	case EUnit::SlamKeep:
 	case EUnit::Slamwall:
 	{
@@ -687,6 +693,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		F.AnimPart(Tip, EAnim::Pulse, 0.45f, 1.6f);
 		break;
 	}
+	case EUnit::Fusebloom:
 	case EUnit::Glaciermine:
 	case EUnit::CryoTrap:
 	{
@@ -783,6 +790,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		Eyes(F, Bob, FVector(9, 0, 2), 4.5f, 0.06f, 1.f);
 		break;
 	}
+	case EUnit::Arcflare:
 	case EUnit::Flare:
 	{
 		Soil(F, 0.9f);
@@ -853,6 +861,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		F.Part(EShape::Sphere, FVector(0, 0, 5), FVector(0.06f), FLinearColor(0.5f, 1.1f, 2.f), R0, Cup, EMat::Glow, false);
 		break;
 	}
+	case EUnit::Cinderfall:
 	case EUnit::Cindermortar:
 	case EUnit::Pyreburst:
 	case EUnit::EmberMortar:
@@ -908,6 +917,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	}
 
 	case EUnit::Mistcap: Mushroom(F, C, Ac, true); break;
+	case EUnit::Hoarveil:
 	case EUnit::Blizzard:
 	case EUnit::Whiteout:
 	case EUnit::Frostcap:
@@ -1621,7 +1631,22 @@ void APrismDirector::BuildField()
 		for (int32 c = 0; c < FieldCols; ++c)
 		{
 			const bool bAlt = ((r + c) % 2) == 0;
+			// campaign boards re-skin the tiles: flooded lanes, roof slate, a darker night lawn, a grey fog lawn
+			if (IsWater(r))
+			{
+				const FLinearColor WC = Mul(bAlt ? FLinearColor(0.05f, 0.2f, 0.38f) : FLinearColor(0.07f, 0.25f, 0.45f), S.FRandRange(0.94f, 1.06f));
+				F.Deco(EShape::Tile, CellCenter(r, c, -8.f), FVector(0.99f, 0.99f * Lane / Tile, 0.1f), WC, R0, -1, EMat::Gloss, false);
+				continue;   // open water: no grass or flowers
+			}
+			if (CurBoard == EBoard::Roof)
+			{
+				const FLinearColor SC = Mul(bAlt ? FLinearColor(0.42f, 0.2f, 0.16f) : FLinearColor(0.5f, 0.26f, 0.2f), S.FRandRange(0.92f, 1.08f));
+				F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.14f), SC, R0, -1, EMat::Matte, false);
+				continue;   // bare slate: no grass
+			}
 			FLinearColor TC = bAlt ? FLinearColor(0.16f, 0.36f, 0.1f) : FLinearColor(0.2f, 0.43f, 0.12f);
+			if (CurBoard == EBoard::Night) TC = Mul(TC, 0.55f);
+			else if (CurBoard == EBoard::Fog) TC = FLinearColor::LerpUsingHSV(TC, FLinearColor(0.3f, 0.33f, 0.3f), 0.4f);
 			TC = Mul(TC, S.FRandRange(0.94f, 1.06f));
 			F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.12f), TC, R0, -1, EMat::Matte, false);
 			// jittered grid so the tufts cover the tile evenly without lining up

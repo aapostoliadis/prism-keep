@@ -37,6 +37,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	float X = 0.f, Y = 0.f;
 	const bool bMouse = GetMousePosition(X, Y);
 	const FVector2D M(X, Y);
+	// Shift+drop forces a rank-up where a same-card drop would otherwise fuse (sampled before hover and click)
+	D->bForceRankHeld = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
 	if (bMouse) D->HandleHover(M);
 	if (bMouse && WasInputKeyJustPressed(EKeys::LeftMouseButton)) D->HandleClick(M);
 	if (WasInputKeyJustPressed(EKeys::RightMouseButton)) D->HandleCancel();
@@ -90,6 +92,41 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->TogglePuzzle();
 		return;
 	}
+	if (D->bShop)
+	{
+		// the Facet Shop: 1/2/3 buy the next rank of that item; Esc / K / Space close it
+		if (WasInputKeyJustPressed(EKeys::One)) D->BuyItem(0);
+		else if (WasInputKeyJustPressed(EKeys::Two)) D->BuyItem(1);
+		else if (WasInputKeyJustPressed(EKeys::Three)) D->BuyItem(2);
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::K) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleShop();
+		return;
+	}
+	if (D->bCampaign && D->Phase == EPhase::Title)
+	{
+		// level map: Esc / W / Space close it, K opens the Facet Shop; in the card picker Enter starts the level and Esc goes back to the map
+		if (D->CampaignPick >= 0)
+		{
+			if (WasInputKeyJustPressed(EKeys::Enter)) D->StartLevel(D->CampaignPick);
+			else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace)) D->CampaignPick = -1;
+		}
+		else if (WasInputKeyJustPressed(EKeys::K)) D->ToggleShop();
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::W) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleCampaign();
+		return;
+	}
+	if (D->bBook)
+	{
+		// the Fusion Codex: Left/Right change tab, Up/Down move the selection; Tab, B or Esc close it
+		if (WasInputKeyJustPressed(EKeys::Left)) D->BookTurn(-1);
+		if (WasInputKeyJustPressed(EKeys::Right)) D->BookTurn(+1);
+		if (WasInputKeyJustPressed(EKeys::Up)) D->BookStep(-1);
+		if (WasInputKeyJustPressed(EKeys::Down)) D->BookStep(+1);
+		if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B) || WasInputKeyJustPressed(EKeys::Escape)) D->ToggleBook();
+		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
+		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+		return;
+	}
+	if (WasInputKeyJustPressed(EKeys::W) && D->Phase == EPhase::Title) { D->ToggleCampaign(); return; }   // W opens the campaign map
+	if (WasInputKeyJustPressed(EKeys::K) && D->Phase == EPhase::Title) { D->ToggleShop(); return; }   // K opens the Facet Shop
 	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
 	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
 	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();
@@ -102,12 +139,16 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::SpaceBar)) D->CallNextWave();
 
 	const FKey Cards[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
-		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen };
+		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals, EKeys::BackSpace };
+	static_assert(UE_ARRAY_COUNT(Cards) == PrismData::NumCardKeys, "card hotkeys must match PrismData::CardKeyLabel");
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Cards); ++i)
 		if (WasInputKeyJustPressed(Cards[i])) D->HandleKeyCard(i);
 
 	if (WasInputKeyJustPressed(EKeys::Q)) D->HandleShovelKey();
 	if (WasInputKeyJustPressed(EKeys::E)) D->HandleGloveKey();
+	if (WasInputKeyJustPressed(EKeys::Z)) D->HandleItemKey(0);   // upgrade items: Lens / Rind / Quickglass
+	if (WasInputKeyJustPressed(EKeys::X)) D->HandleItemKey(1);
+	if (WasInputKeyJustPressed(EKeys::U)) D->HandleItemKey(2);
 	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
 	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
 	if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();

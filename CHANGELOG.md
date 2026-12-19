@@ -5,6 +5,69 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Campaign with five boards
+
+- **Campaign map** (W on the title screen, or the "Campaign" pill): 15 levels in five
+  worlds of three. Clear a level to open the next one. Progress is saved in
+  `Saved/Campaign.txt`.
+- **Five board rules**, one per world:
+  - **Sunmeadow (Day)**: the plain lawn.
+  - **Duskhollow (Night)**: a dark blue dusk, and no glow falls from the sky.
+  - **Tidewater (Water)**: rows 2 and 3 are flooded. A defender there needs a raft,
+    which costs +25 glow.
+  - **Greyveil (Fog)**: mist hides the right four columns.
+  - **Slatecrown (Roof)**: only lobbers and defenders that don't shoot can go on bare
+    slate. Shooters must go on top of another defender.
+- **Card picker before each level**: each level has a slot count (4 to 8). Pick that
+  many unlocked cards, or start with the suggested set. On roof levels the suggested
+  set puts placeable cards first.
+- **New cards are earned**: you start with Glowbud and Shard Spitter. Clearing a level
+  for the first time unlocks the card it shows under "New card".
+- Test switches: `--level N`, `--level-picker N`, `-campaign-menu`,
+  `--campaign-cleared N` and `--board day|night|water|fog|roof`.
+
+### Added — Deeper fusion
+
+- **Same-card fusion**: dropping a card onto the same defender now fuses it when a
+  recipe exists (Shard Spitter + Shard Spitter gives Twin Spitter). Hold Shift while
+  dropping to rank the defender up instead.
+- **Order matters** for four new recipes. Which piece you place first decides the
+  result:
+  - Glowbud placed, Basalt dropped: **Glowcairn**. The other way round: **Beaconrock**.
+  - Spark placed, Flare dropped: **Fusebloom**. The other way round: **Arcflare**.
+- **Alternate recipes**: six apex units can now be made a second way, for example
+  Glaciermine from CryoTrap + Rime. Finding a new route shows "NEW WAY!".
+- **Ultimate tier**: pick up an apex with the Move tool (E) and drop it on a matching
+  apex to fuse an ultimate. This costs a glow fee. Valid partners shimmer while you
+  carry the piece.
+  - Lumenarch = Solspire + Sunwell (300 glow)
+  - Stormlattice = Voltstorm + Rimestorm (350)
+  - Aegisfold = Bulwark + Ironclad (300)
+  - Cinderfall = Cindermortar + Magmapult (300)
+  - Hoarveil = Blizzard + Whiteout (300)
+  - Quakespire = Slam Keep + Thornkeep (250)
+- **Fusion Codex tabs**: Fusions, Apex and Ultimate. Click or use the arrow keys to
+  browse. Each entry shows how many ways to make it you have found. Unfused recipes are
+  shown dimmed instead of hidden. Card tooltips list up to 8 recipes.
+- **Facets**, a second currency. Winning a campaign level gives 10 to 38 Facets for a
+  first clear and 3 to 7 for a replay. Saved in `Saved/Meta.txt`.
+- **Facet Shop** (K, or the button on the Campaign map) sells ranks of three items.
+  Each rank gives one charge per run (not in Puzzles):
+  - **Prism Lens** (Z): one defender deals x1.25 damage.
+  - **Quartz Rind** (X): one defender gets x1.5 max HP, healed to full.
+  - **Quickglass** (U): one defender acts every x0.8 the time.
+  Items stay through a Shift rank-up and are lost when the defender is fused.
+- Test switches: `--facets=N`, `-facet-shop`, `--items=L,R,Q`, `--codex-tab N`.
+
+### Fixed
+
+- Campaign levels show "Level N - Name" instead of "STANDARD RUN".
+- The Move tool now follows the roof and raft rules, and charges the raft fee when
+  moving a defender from land onto water.
+- Cards 11 and 12 have keys: = and Backspace.
+- The Slatecrown rule now reads "Roof: no straight shooters on bare slate".
+- Contact damage now scales with defender level.
+
 ## [1.26.0] — 2026-11-20
 
 ### Added — Seventh wave of tier-2 apex fusions

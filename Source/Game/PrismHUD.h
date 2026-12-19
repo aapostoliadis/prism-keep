@@ -41,6 +41,7 @@ private:
 
 	void DrawTitle(APrismDirector* D, float s);
 	void DrawTopBar(APrismDirector* D, float s);
+	void DrawItems(APrismDirector* D, float s);        // the upgrade-item buttons under the glow counter (owned ranks only)
 	void DrawWorldBits(APrismDirector* D, float s);
 	void DrawProgress(APrismDirector* D, float s);
 	void DrawFooter(APrismDirector* D, float s);
@@ -58,6 +59,9 @@ private:
 	void DrawGraphics(APrismDirector* D, float s);     // the Ultra / Medium / Low picker
 	void DrawDifficulty(APrismDirector* D, float s);   // the Easy / Normal / Veteran / Merciless picker
 	void DrawPuzzle(APrismDirector* D, float s);       // the hand-authored-board picker
+	void DrawCampaign(APrismDirector* D, float s);     // level map and pre-level card picker
+	void DrawShop(APrismDirector* D, float s);         // the Facet Shop: item ranks bought with Facets
+	void DrawFog(APrismDirector* D, float s);          // Greyveil board: mist over the right-hand columns
 	// One of the guide's pictures (Content/HelpShots), captured from the game itself with "--help-shots".
 	// Name is "page1".."page4" or "keys"; the sharper 2x file is used on large screens.
 	UTexture2D* HelpPicture(const FString& Name, float s);

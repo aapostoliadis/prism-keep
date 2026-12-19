@@ -23,8 +23,9 @@ To get there, open File Explorer and go to the `Installer` folder inside the pro
 
 ## How to play
 
-- Click a card at the top (or press 1-9, 0 and -), then click a tile to plant that defender. Each card costs glow and needs time to recharge.
-- Drop a card onto a defender that is already planted to **fuse** them. Press Tab to see every recipe.
+- Click a card at the top (or press 1-9, 0, -, = and Backspace), then click a tile to plant that defender. Each card costs glow and needs time to recharge.
+- Drop a card onto a defender that is already planted to **fuse** them. Dropping a card on the same defender fuses it too when a recipe exists; hold Shift while dropping to rank it up instead. For some recipes the order matters. Pick up an apex with the Move tool (E) and drop it on a matching apex to make an ultimate, for a glow fee. Press Tab for the Fusion Codex: Fusions, Apex and Ultimate tabs, browsed with the arrow keys.
+- Campaign wins earn **Facets**. Spend them in the Facet Shop (K) on ranks of the Prism Lens, Quartz Rind and Quickglass. Each rank gives one charge per run; press Z, X or U (or click the button on the left) and then a defender to apply it.
 - Glowbuds make glow. Glow also falls from the sky. Golden motes never fade: once they land they fly to your glow counter by themselves.
 - Each lane has one ward pylon. If the Murk gets close, it fires once and runs down the lane, clearing everything it reaches. If anything gets past the pylon, the run is lost.
 - Remove a defender with the Remove card (or Q). Right-click cancels. P pauses, R restarts, M returns to the menu.
@@ -62,6 +63,7 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Standard Run**: 20 waves. Waves 10 and 20 are big ones, and the last wave brings the Murk Colossus.
 - **Boss Rush**: four rounds of giants. You start with lots of glow.
 - **Endless Murk**: waves keep getting bigger. The game remembers your best wave while it stays open.
+- **Campaign** (W): 15 levels in five worlds: Sunmeadow, Duskhollow (night: no glow from the sky), Tidewater (rows 2 and 3 need a raft, +25 glow), Greyveil (fog hides the right four columns) and Slatecrown (no straight shooters on bare slate). Before each level you pick a set number of cards. You start with two cards and win a new one for each level you clear the first time. Progress is saved in `Saved/Campaign.txt`, Facets and shop ranks in `Saved/Meta.txt`.
 
 ## Running it
 
