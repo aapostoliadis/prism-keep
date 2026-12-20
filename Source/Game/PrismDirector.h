@@ -15,7 +15,11 @@ class USceneCaptureComponent2D;
 class APostProcessVolume;
 
 enum class EPhase : uint8 { Title, Playing, Won, Lost };
-enum class EMode : uint8 { Standard, BossRush, Endless, Puzzle };
+// append-only: HighScores.csv stores the int (Standard 0, BossRush 1, Endless 2, Puzzle 3, Survival 4, Trial 5)
+enum class EMode : uint8 { Standard, BossRush, Endless, Puzzle, Survival, Trial };
+// the title's Modes hub tabs, left to right (Riddles is the puzzle picker's boards)
+enum class EModesTab : uint8 { Vigil, Trials, Curios, Riddles, Count };
+// board rules (EBoardRule / FRuleTile) live in PrismData.h, because FTrialDef::StartRules uses them
 // What setting the glove's carried defender down on a tile does (APrismDirector::ResolveGloveDrop)
 enum class EGloveDrop : uint8 { Move, Ultimate, Taken, NoUltimate, NeedGlow, Blocked };
 
@@ -34,6 +38,8 @@ struct FDefender
 	float SlamTimer = 0.f;
 	int32 Level = 1;           // rank: 1..MaxDefenderLevel; raised by dropping this defender's own card on it
 	uint8 Mods = 0;            // upgrade items applied (Mod_* bits; item k is bit 1 << k); kept on Move and rank-up, dropped by fusion
+	float FrozenLeft = 0.f;    // > 0 while a boss Freeze holds this defender (it skips its whole tick)
+	int32 FreezeClicks = 0;    // clicks spent cracking the current freeze (1 s each, at most 3)
 	APrismPiece* Piece = nullptr;
 };
 enum : uint8 { Mod_Lens = 1, Mod_Rind = 2, Mod_Quick = 4 };
@@ -54,6 +60,8 @@ struct FEnemy
 	float SummonTimer = 0.f;
 	float HealTimer = 0.f;      // chanter: time to the next heal-aura pulse
 	float DrainTimer = 0.f;     // siphon: time to the next glow-leech pulse
+	float StealTimer = 6.f;     // siphon on a belt run: time to the next belt-card theft
+	TArray<int32> Stolen;       // siphon on a belt run: the cards it carries (returned to the belt when it dies)
 	float SurgeTimer = 0.f;     // surge: time to the onset of the next self-frenzy
 	float SurgeLeft = 0.f;      // surge: remaining duration of the current frenzy (>0 = frenzied right now)
 	float Phase = 0.f;
@@ -74,7 +82,28 @@ struct FEnemy
 	float VaultT = 0.f;         // vault hop progress 0..1
 	float VaultFromX = 0.f;     // tile x the hop began at
 	float VaultToX = 0.f;       // tile x the hop lands at
+	int32 BossId = -1;          // PrismData::Bosses() index when this body is a rule-changing boss, or -1
+	int32 BossStage = 0;        // boss phases already begun (Phase is the animation phase)
+	float CastLeft = 0.f;       // > 0 while a boss holds still to cast a board rule
+	float SpeedMult = 1.f;      // per-enemy pace (bosses)
+	float MaxHP = 0.f;          // full HP at spawn (difficulty-scaled; a boss's own table HP)
+	int32 Uid = 0;              // stable id of a boss body (FRuleTile::Owner); Enemies is compacted, so indices move
 	APrismPiece* Piece = nullptr;
+};
+
+// a free card dealt onto the Shardstream belt
+struct FBeltCard
+{
+	int32 Card = 0;
+	float Age = 0.f;
+};
+
+// a stolen belt card in flight: a purple mote from its tray slot to the Siphon that took it (HUD only)
+struct FBeltTheft
+{
+	int32 Slot = 0;
+	FVector To = FVector::ZeroVector;
+	float Age = 0.f;
 };
 
 // a fired ward pylon: a crystal that runs down its lane (the original's mower)
@@ -185,6 +214,7 @@ public:
 	void HandleClick(const FVector2D& Screen);
 	void HandleCancel();
 	void HandleKeyCard(int32 Index);
+	void HandleBeltKey(int32 Slot);   // number keys on a belt run: pick up (or put back) that belt slot
 	void HandleShovelKey();
 	void HandleGloveKey();
 	void GloveReturn();   // if the glove is carrying a defender, set it back down on the tile it came from
@@ -273,7 +303,31 @@ public:
 	bool bPendingDailyStart = false; // "--daily" CLI: drop straight into today's daily run on BeginPlay
 	void TogglePuzzle();
 	void StartPuzzle(int32 Index);   // like StartMode, but loads a FPuzzleDef board
-	FBox2D PuzzleButtonRect() const;            // "Puzzles" on the title screen
+	// ---- the Modes hub (title): Vigil / Trials / Curios / Riddles tabs in the CampaignPanelRect geometry ----
+	bool bModes = false;             // Modes hub open (title screen)
+	EModesTab ModesTab = EModesTab::Vigil;
+	int32 ModesScroll = 0;           // first visible tile row of the active tab
+	void ToggleModes();
+	void CycleModesTab(int32 Dir);   // +1 / -1, wraps; resets the scroll
+	void ScrollModes(int32 Steps);   // clamped to [0, ModesMaxScroll()]
+	void StartVigil();               // "Begin the Vigil" (hub pill, or Y on the title)
+	bool ActivateModesTile(int32 Slot);   // starts the trial / curio / riddle in that visible slot
+	void ModesItems(TArray<int32>& Out) const;   // the active tab's entries: Trials() or Puzzles() indices
+	int32 ModesCols() const;
+	int32 ModesRowsVisible() const;
+	int32 ModesMaxScroll() const;
+	FBox2D ModesButtonRect() const;              // "Modes" launcher pill on the title
+	FBox2D ModesPanelRect() const;
+	FBox2D ModesTabRect(int32 Tab) const;
+	FBox2D ModesTileRect(int32 Slot) const;      // visible slot, row-major, in the active tab's grid
+	FBox2D ModesVigilStartRect() const;
+	FBox2D ModesScrollTrackRect() const;         // the styled scroll track, beside the grid (only when it scrolls)
+	// ---- title layout: 3 main buttons, pill rows of 4 below, a best-run badge stack on the right ----
+	FBox2D TitleButtonRect(int32 Index) const;   // the title's Standard / Boss Rush / Endless (MenuButtonRect stays for the end screen)
+	float TitleRowY(int32 Row) const;            // centre Y of pill row 0..2
+	FBox2D TitlePillRect(int32 Row, int32 Col) const;
+	FBox2D TitleShopRect() const;                // "Facet Shop" pill on the title
+	FBox2D TitleBadgeRect(int32 Slot) const;     // best-run badge 0..1, beside main button Slot
 	FBox2D PuzzlePanelRect() const;
 	FBox2D PuzzleOptionRect(int32 Index) const;
 	bool CardAllowed(int32 Index) const;        // false for cards outside the active puzzle's / level's loadout
@@ -297,6 +351,105 @@ public:
 	bool CardUnlocked(int32 CardIdx) const;
 	bool LevelOpen(int32 Level) const { return Level >= 0 && Level <= CampaignCleared; }
 	bool IsWater(int32 Row) const { return CurBoard == EBoard::Water && (Row == PrismConst::WaterRowA || Row == PrismConst::WaterRowB); }
+	// a pool lane, or a cell a boss has flooded (only the CanStandOn raft rule and the water tint read it)
+	bool IsFlooded(int32 Row, int32 Col) const { return IsWater(Row) || HasRule(EBoardRule::Flood, Row, Col); }
+
+	// ---- board rules, trials, the Vigil and Shardstream (Phase 3, own design) ----
+	TArray<FRuleTile> BoardRules;    // live rule tiles; a handful at most
+	TArray<int32> LockedCards;       // card indices a boss has locked
+	int32 TrialIndex = -1;           // PrismData::Trials() index of the trial being played (kept across a restart)
+	// is rule R in force on (Row, Col)? Col -1 asks about any cell in the row; telegraphing tiles don't count yet
+	bool HasRule(EBoardRule R, int32 Row, int32 Col = -1) const;
+	const FTrialDef* CurTrial() const;   // the trial being played, or nullptr outside Trial mode
+	bool AnyTitleOverlay() const;        // any of the CloseTitleOverlays panels open
+	void ClearBoardRules();              // drop every rule tile and card lock
+	void LiftBossRules(int32 OwnerId);     // drop the tiles one boss laid
+	void TickRules(float Dt);            // run telegraphs down, apply tiles as they land, expire timed ones
+	void ApplyRule(FRuleTile& T);        // a telegraph just ran out: the rule takes hold
+	void UndoRuleTile(const FRuleTile& T);   // undo whatever ApplyRule did (thaw, unlock)
+	FEnemy* SpawnBoss(int32 BossIdx, int32 Row);   // a Bosses() body at the spawn edge; nullptr on a bad index
+	void BeginBossPhase(FEnemy& E);      // the boss crossed its next HP threshold: wind up and lay telegraphed tiles
+	bool IsLit(float X, int32 Row) const;    // true unless Darken holds the row and no light reaches (X, Row)
+	void RebuildLights();                // gather the light circles Darken leaves open (at most MaxDarkLights)
+	static constexpr int32 MaxDarkLights = 12;
+	struct FLight { float X = 0.f; float Row = 0.f; float Radius = 1.f; };
+	TArray<FLight> Lights;               // this frame's light circles (empty while no Darken is in force)
+	struct FTempLight { int32 Row = 0; float X = 0.f; float Radius = 3.5f; float TimeLeft = 8.f; };
+	TArray<FTempLight> TempLights;       // a fired Flare keeps its patch lit for a while
+	int32 NextBossUid = 1;
+	float InterruptLeft = 0.f;           // "Interrupted!" flash on the HUD
+	FString BossShout;                   // the current cast's shout (HUD banner while a cast is winding up)
+	float BossShoutLeft = 0.f;
+	int32 PendingBoss = -1;              // "--boss=<name>": Bosses() index to spawn once a run starts
+	int32 BossShotStage = -1;            // "--boss-shot=<name>": staged boss-phase screenshot (-1 off)
+	static int32 FindBoss(const FString& Name);   // Bosses() index by case-insensitive name (spaces optional), or -1
+	static constexpr int32 WavesPerWatch = 5;
+	int32 SurvWatch = 0;             // the Vigil: watches completed this run
+	int32 SurvWaveInWatch = 0;       // the Vigil: wave within the current watch
+	bool bRespite = false;           // the Vigil: between-watch pause is open
+	float RespiteTimer = 0.f;
+	bool bRespiteCount = false;      // the Vigil: "Hold the line" was pressed; RespiteTimer counts down to the next watch
+	TArray<int32> SurvLoadout;       // the Vigil: the six cards carried into the watch (CardUnits() indices, sorted)
+	TArray<int32> SurvRespiteBase;   // the loadout as the Respite opened (swaps are counted against it)
+	bool bMendUsed = false;          // a pylon was mended in this Respite
+	bool bVigilPaid = false;         // this run's watches were already paid in Facets
+	float SurvBannerLeft = 0.f;      // "Watch N" banner time left
+	uint32 BossKillMask = 0;         // Bosses() indices slain this run (bit per boss)
+	static constexpr int32 SurvSlots = 6;
+	static constexpr int32 SurvMaxSwaps = 2;
+	static constexpr int32 MendCost = 150;
+	void TickSurvival(float Dt);     // the Vigil's wave driver: five waves a watch, then the Respite once the field is clear
+	void SpawnSurvWave(int32 Watch, int32 K);   // wave K (1..5) of watch Watch (1-based) from the ramp table, on SurvRng
+	void BeginRespite();             // watch held: freeze the field, pay the bonus, open the re-pick
+	void TickRespite(float Dt);
+	void HoldTheLine();              // leave the Respite after a short count
+	void EndRespite();               // the next watch starts
+	void ToggleSurvCard(int32 Index);   // pick or drop a card in the Respite (two swaps a Respite; free before Watch 1)
+	int32 SurvSwaps() const;         // cards in the loadout that were not there when the Respite opened
+	bool CanMend() const;
+	bool MendPylon();                // re-arm one spent pylon for MendCost Glow, once a Respite
+	static int32 VigilFacetsFor(int32 Paid, int32 Watches);   // Facets for watches (Paid, Watches]: 2 + i each
+	void CompleteVigil();            // the Vigil ended (fell or left): pay the new watches once and save the record
+	TArray<FBeltCard> Belt;          // Shardstream tray
+	int32 SelectedBelt = -1;
+	float BeltTimer = 0.f;
+	int32 BeltSinceP = 0;            // deals since the pity card last came
+	bool bBelt = false;              // this run deals cards from a belt instead of the glow tray
+	int32 BeltId = -1;
+	TArray<FBeltTheft> BeltThefts;   // Siphon thefts in flight (drawn by the HUD)
+	// the unit the cursor is holding: a belt card when one is picked up, else the tray card (or -1)
+	int32 HeldUnit() const { return SelectedBelt >= 0 && Belt.IsValidIndex(SelectedBelt) ? Belt[SelectedBelt].Card : SelectedCard; }
+	// tray tiles before the trash: the belt's slots on a belt run, else the card list
+	int32 TrayCount() const;
+	const FBeltDef* CurBelt() const;
+	void StartBelt(int32 Id, int32 Seed);   // arm the Shardstream for this run (Seed = level or trial index)
+	void DealBeltCard();                    // one weighted deal from BeltRng (pity included)
+	void DiscardBelt();                     // the trash: drop the held belt card
+	TSet<FString> TrialsDone;        // saved in Meta.txt (trials=)
+	// ---- Trials and Curios (Phase 3, own design) ----
+	int32 PendingTrialStart = -1;    // "--trial=<id>" / "--curio=<id>": Trials() index to start on BeginPlay
+	void StartTrial(int32 Index);    // like StartPuzzle, but loads a FTrialDef board (Challenge or Curio)
+	void CompleteTrial(bool bWon);   // the trial just ended: a first clear pays its Facets and is saved
+	bool TrialOpen(int32 Index) const;   // Prismfall waits for six other clears; every other trial is open
+	static int32 FindTrial(const FString& Id, ETrialKind Kind);   // Trials() index by Id ("t."/"c." prefix optional), or -1
+	static void KilnGoals(TArray<EUnit>& OutGoal, TArray<int32>& OutNeed);   // the Kilnwork order (same every run)
+	TArray<EUnit> KilnGoal;          // Kilnwork: fusions the kiln wants
+	TArray<int32> KilnNeed;          // how many of each
+	TArray<int32> KilnHave;          // how many have been fired so far
+	float TrialTimer = 0.f;          // Kilnwork: seconds left before the kiln goes cold
+	float ShiftTimer = 0.f;          // Shiftlight: seconds until the rows turn (telegraphed for the last ShiftTelegraph)
+	float ShiftLerp = 0.f;           // Shiftlight: > 0 while the pieces glide to their new rows
+	int32 ShiftCount = 0;            // Shiftlight: turns so far this run
+	static constexpr float ShiftEvery = 25.f;
+	static constexpr float ShiftTelegraph = 5.f;
+	static constexpr float WispRadius = 2.2f;   // Wispwalk: the drifting wisp's light (no other light uses this radius)
+	bool bTrialBossOut = false;      // BossDown: the trial's boss has walked on
+	bool bTrialFirstClear = false;   // the run that just ended was this trial's first clear
+	FString TrialEndReason;          // a lost trial's cause, for the end screen
+	int32 MirrorCount = 0;           // Mirrorglass: mirrored drops this run
+	bool bModeTest = false;          // "--mode-test FILE": play every trial and curio unattended, write a JSON report
+	int32 SurvBest = 0;              // saved in Meta.txt (surv.best=)
+	int32 SurvPaid = 0;              // saved in Meta.txt (surv.paid=)
 	void LoadCampaign();
 	void SaveCampaign() const;
 	FBox2D CampaignButtonRect() const;          // "Campaign" on the title screen
@@ -326,7 +479,7 @@ public:
 	int32 ItemCharges[3] = { 0, 0, 0 };
 	int32 ArmedItem = -1;            // item armed by Z / X / U or its button; the next click on a defender applies it
 	void HandleItemKey(int32 Item);
-	bool ItemShown(int32 Item) const { return Item >= 0 && Item < 3 && ItemRanks[Item] > 0 && Mode != EMode::Puzzle; }
+	bool ItemShown(int32 Item) const { return Item >= 0 && Item < 3 && ItemRanks[Item] > 0 && Mode != EMode::Puzzle && !(CurTrial() && CurTrial()->bNoItems); }
 	FBox2D ItemRect(int32 Item) const;          // left-column item button under the glow counter
 	FString ItemRefusal(int32 Item, const FDefender& Df) const;   // why item k cannot go on Df, or empty if it can
 	float MaxHP(const FDefender& Df) const;     // base HP x rank x Rind
@@ -513,6 +666,7 @@ private:
 	void UpdateMusic();
 	void LoadScores();
 	void SaveScores() const;
+	static bool ParseScoreLine(const FString& Line, FScore& Out);   // one HighScores.csv row; false for the header / junk
 	void LoadDiscovered();                 // restore which recipes the player has found (keyed by result name, reorder-safe)
 	void SaveDiscovered() const;           // persist Discovered; skipped on test/automation runs
 	bool Discover(int32 RecipeIdx);        // mark a recipe found; returns true only when it was newly discovered
@@ -544,9 +698,13 @@ private:
 	mutable EMutator EffKeyMut = EMutator::Count;
 
 	bool TryPlace(int32 Row, int32 Col);
-	// board rules for a unit T standing on Row: the roof refuses a bare-slate shooter (OutWhy set, returns false);
-	// OutRaft is the glow for a raft on an empty water cell. FromRow >= 0 for a glove move: a raft already afloat travels along.
-	bool CanStandOn(int32 Row, EUnit T, bool bBare, int32 FromRow, int32& OutRaft, FString& OutWhy) const;
+	// drop the held card (HeldUnit) on (Row,Col): a belt card (bFree) skips cost, raft glow and cooldown, and is consumed
+	bool DropUnit(int32 Row, int32 Col, bool bFree);
+	void TickBelt(float Dt);
+	// board rules for a unit T standing on (Row, Col): the roof refuses a bare-slate shooter and a boss seal refuses
+	// any bare placement (OutWhy set, returns false); OutRaft is the glow for a raft on an empty water or flooded cell.
+	// FromRow >= 0 for a glove move: a raft already afloat travels along.
+	bool CanStandOn(int32 Row, int32 Col, EUnit T, bool bBare, int32 FromRow, int32& OutRaft, FString& OutWhy) const;
 	// what dropping the glove's carried defender on (Row,Col) does; OutRecipe is the ultimate recipe, OutFee its
 	// glow fee (or the raft cost for a Move). Shared by TryPlace and the hover hint.
 	EGloveDrop ResolveGloveDrop(int32 Row, int32 Col, int32& OutRecipe, int32& OutFee) const;
@@ -596,6 +754,17 @@ private:
 	// whether the board was won, then writes a JSON report to FILE and exits.
 	void TickPuzzleTest(float Dt);
 	void WritePuzzleTest();
+	void TickTrial(float Dt);            // per-step trial rules: kiln clock, Shiftlight turns, win and loss checks
+	void TickTrialWaves(float Dt);       // the trial wave driver (its own TrialRng stream)
+	void SpawnTrialWave(int32 W);
+	bool TrialRowOpen(int32 Row) const;  // false for a lane a trial sealed shut (no foe walks it)
+	void ShiftRows();                    // Shiftlight: every defender slides one row down, the last row wraps to the top
+	bool MirrorAgrees(int32 Row, int32 Col, EUnit CardType, EDrop Kind, int32 RIdx) const;   // Mirrorglass: the twin cell takes the same drop
+	void MirrorDrop(int32 Row, int32 Col, int32 Card, EDrop Kind);   // Mirrorglass: repeat a drop in the mirrored lane
+	void TickModeTest(float Dt);
+	void SetupModeTestBoard();
+	void TickModeTestBot();
+	void WriteModeTest();
 	// "--help-shots DIR": stages four real moments of a run and saves a picture of each (raw1-4.png);
 	// Tools/make_help_shots.py crops them into the guide's pictures
 	void TickHelpShots(float Dt);
@@ -672,6 +841,8 @@ private:
 	float SkyTimer = 0.f;
 	float BossBreak = -1.f;
 	FRandomStream Rng;
+	// new-mode randomness: separate streams so the main Rng (and the Standard wave lists) never shift
+	FRandomStream BeltRng, SurvRng, BossRng, TrialRng;
 
 	// automation state
 	FString ScreenshotPath;
@@ -797,4 +968,17 @@ private:
 	bool bPTShotDone = false;       // the proof screenshot has been written
 	float PTShotWait = 0.f;         // ungated timer so the post-win proof-shot wait can never hang
 	FString PTShotPath;             // where to drop the proof screenshot (from --puzzle-test-shot)
+
+	// ---- mode-test (Trials / Curios), cloned from the puzzle-test ----
+	FString ModeTestPath;
+	TArray<int32> MTCases;          // Trials() indices still to play, in order
+	int32 MTCase = -1;              // position in MTCases of the trial being played
+	float MTTime = 0.f;             // sim seconds in the current case
+	bool bMTSetup = false;
+	float MTBotTimer = 0.f;
+	TArray<FIntPoint> MTKilnBase;   // Kilnwork: cells holding a plain Spitter the bot set as a fusion base
+	TSet<FString> MTRules;          // rules seen live this case
+	TArray<FString> MTResults;      // one JSON object per finished case
+	static constexpr float ModeTestSpeed = 16.f;
+	static constexpr float ModeTestLimit = 600.f;   // sim seconds before a case is called unresolved
 };

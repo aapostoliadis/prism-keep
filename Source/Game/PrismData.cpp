@@ -690,6 +690,193 @@ namespace PrismData
 		return C;
 	}
 
+	static TArray<FTrialDef> BuildTrials()
+	{
+		// Ten hand-set challenge boards, then the four Curio mini-games. Order is only the hub order:
+		// saves key on Id, so entries may be inserted freely as long as no Id changes.
+		auto Mk = [](const TCHAR* Id, const TCHAR* Name, const TCHAR* Blurb, EBoard Board, ETrialWin Win, int32 WinValue,
+			std::initializer_list<EEnemy> NewFoes, int32 Facets, FLinearColor Tint)
+		{
+			FTrialDef T; T.Id = Id; T.Name = Name; T.Blurb = Blurb; T.Board = Board; T.Win = Win; T.WinValue = WinValue;
+			T.NewFoes = TArray<EEnemy>(NewFoes); T.FacetsFirst = Facets; T.Tint = Tint;
+			return T;
+		};
+		auto Whole = [](EBoardRule R, int32 Row = -1)
+		{
+			FRuleTile Tile; Tile.Rule = R; Tile.Row = Row; Tile.Col = -1; Tile.TimeLeft = -1.f; Tile.Owner = -1;
+			return Tile;
+		};
+		TArray<FTrialDef> T;
+		{
+			FTrialDef D = Mk(TEXT("t.shardsprint"), TEXT("Shardstream Sprint"), TEXT("No glow at all: hold 8 waves with whatever the stream deals."),
+				EBoard::Day, ETrialWin::Waves, 8, { EEnemy::Splitter }, 15, FLinearColor(0.45f, 0.85f, 1.f));
+			D.bBelt = true; D.BeltId = 0; D.StartGlow = 0;
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.emberbelt"), TEXT("Ember Belt"), TEXT("A hot, quick stream of cards through a long night. 10 waves."),
+				EBoard::Night, ETrialWin::Waves, 10, { EEnemy::Warden }, 20, FLinearColor(1.f, 0.5f, 0.25f));
+			D.bBelt = true; D.BeltId = 1; D.StartGlow = 0;
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.frostline"), TEXT("Frostline"), TEXT("Four waves of warm-up, then Wintermaw walks in. Bring it down."),
+				EBoard::Day, ETrialWin::BossDown, 4, { EEnemy::Splitter }, 20, FLinearColor(0.55f, 0.8f, 1.f));
+			D.BossId = 0;
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.choir"), TEXT("The Murk Choir"), TEXT("Chanters hum behind the brutes in the fog. 12 waves."),
+				EBoard::Fog, ETrialWin::Waves, 12, { EEnemy::Chanter }, 20, FLinearColor(0.7f, 0.75f, 0.85f));
+			D.Pool = { EEnemy::Murkling, EEnemy::Murkling, EEnemy::Shellback, EEnemy::Brute, EEnemy::Brute, EEnemy::Chanter, EEnemy::Chanter, EEnemy::Ironhusk };
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.thirst"), TEXT("Thirst"), TEXT("Half the usual glow, and Siphons drink the rest. 10 waves."),
+				EBoard::Water, ETrialWin::Waves, 10, { EEnemy::Siphon }, 20, FLinearColor(0.3f, 0.75f, 1.f));
+			D.StartGlow = 250;
+			T.Add(D);
+		}
+		T.Add(Mk(TEXT("t.surgeline"), TEXT("Surgeline"), TEXT("Surges dash across the slates. Lob fast. 10 waves."),
+			EBoard::Roof, ETrialWin::Waves, 10, { EEnemy::Surge }, 25, FLinearColor(0.95f, 0.5f, 0.35f)));
+		{
+			FTrialDef D = Mk(TEXT("t.narrowkeep"), TEXT("Narrow Keep"), TEXT("Six columns, the outer lanes sealed shut, Wardens at the gate. 10 waves."),
+				EBoard::Day, ETrialWin::Waves, 10, { EEnemy::Warden }, 20, FLinearColor(0.9f, 0.8f, 0.5f));
+			D.FieldCols = 6;
+			D.StartRules = { Whole(EBoardRule::Seal, 0), Whole(EBoardRule::Seal, PrismConst::Rows - 1) };
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.lowlight"), TEXT("Lowlight"), TEXT("The whole Keep is dark: only lit lanes can be seen. 10 waves."),
+				EBoard::Night, ETrialWin::Waves, 10, { EEnemy::Chanter, EEnemy::Surge }, 25, FLinearColor(0.55f, 0.5f, 1.f));
+			D.StartRules = { Whole(EBoardRule::Darken) };
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.cinderonly"), TEXT("Cinder Vow"), TEXT("Five cards, no shooters: cinder, stone, spark, mist and rime. 12 waves."),
+				EBoard::Night, ETrialWin::Waves, 12, { EEnemy::Splitter }, 25, FLinearColor(1.f, 0.45f, 0.2f));
+			D.Loadout = { 8, 2, 3, 9, 4 };
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.prismfall"), TEXT("Prismfall"), TEXT("The Umbral Prism and its whole court. Opens after six trials."),
+				EBoard::Roof, ETrialWin::BossDown, 5, { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden }, 40, FLinearColor(0.6f, 0.4f, 0.9f));
+			D.BossId = 3; D.Diff = EDifficulty::Veteran;
+			T.Add(D);
+		}
+		// ---- Curios: small rule-bending games
+		{
+			FTrialDef D = Mk(TEXT("c.kilnwork"), TEXT("Kilnwork"), TEXT("Fire the kiln's order before the timer burns out: every goal is a fusion."),
+				EBoard::Day, ETrialWin::Fusions, 240, {}, 20, FLinearColor(1.f, 0.62f, 0.3f));
+			D.Kind = ETrialKind::Curio; D.Curio = ECurio::Kilnwork; D.bBelt = true; D.BeltId = 3; D.StartGlow = 0; D.bNoItems = true;
+			D.Pool = { EEnemy::Murkling, EEnemy::Murkling, EEnemy::Shellback };
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("c.shiftlight"), TEXT("Shiftlight"), TEXT("Every 25 seconds the Keep turns: your rows slide one lane down. 10 waves."),
+				EBoard::Day, ETrialWin::Waves, 10, {}, 20, FLinearColor(0.5f, 1.f, 0.75f));
+			D.Kind = ETrialKind::Curio; D.Curio = ECurio::Shiftlight;
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("c.wispwalk"), TEXT("Wispwalk"), TEXT("Pitch dark. Your lights are your eyes - foes outside them walk unseen. 10 waves."),
+				EBoard::Night, ETrialWin::Waves, 10, {}, 20, FLinearColor(0.75f, 0.9f, 1.f));
+			D.Kind = ETrialKind::Curio; D.Curio = ECurio::Wispwalk;
+			D.StartRules = { Whole(EBoardRule::Darken) };
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("c.mirrorglass"), TEXT("Mirrorglass"), TEXT("Every defender you set appears in the mirrored lane too - but the foes are not symmetric. 8 waves."),
+				EBoard::Day, ETrialWin::Waves, 8, {}, 20, FLinearColor(0.85f, 0.95f, 1.f));
+			D.Kind = ETrialKind::Curio; D.Curio = ECurio::Mirrorglass;
+			T.Add(D);
+		}
+		return T;
+	}
+
+	const TArray<FTrialDef>& Trials()
+	{
+		static const TArray<FTrialDef> T = BuildTrials();
+		return T;
+	}
+
+	const TArray<FBeltDef>& Belts()
+	{
+		// The Shardstream pools. Glowbud (card 0) is never dealt: belt runs have no glow economy.
+		// Order is the BeltId and is save-stable.
+		static const TArray<FBeltDef> B = []
+		{
+			auto Mk = [](int32 Slots, float Interval, std::initializer_list<FBeltWeight> Pool)
+			{ FBeltDef D; D.Slots = Slots; D.Interval = Interval; D.Pool = TArray<FBeltWeight>(Pool); return D; };
+			TArray<FBeltDef> T;
+			// 0: Shardfield and Shardstream Sprint - straight shooters, walls and a little control
+			T.Add(Mk(8, 6.5f, { {1, 5.f}, {2, 3.f}, {3, 2.f}, {4, 2.f}, {9, 3.f}, {10, 2.f} }));
+			// 1: Ember Belt - quick and hot
+			T.Add(Mk(7, 5.5f, { {5, 3.f}, {8, 3.f}, {1, 4.f}, {2, 2.f}, {7, 2.f} }));
+			// 2: Crownfall on the slates - lobbers, because the Roof refuses bare straight shooters
+			T.Add(Mk(8, 7.0f, { {10, 5.f}, {8, 3.f}, {2, 3.f}, {12, 2.f}, {11, 2.f} }));
+			// 3: Kilnwork - base recipe inputs only, so every fusion is earned on the board
+			T.Add(Mk(9, 4.0f, { {1, 3.f}, {2, 3.f}, {3, 3.f}, {4, 3.f}, {5, 3.f}, {6, 3.f} }));
+			return T;
+		}();
+		return B;
+	}
+
+	static TArray<FBossDef> BuildBosses()
+	{
+		// Phase table: HP fraction that opens the phase, the rule, its count (cells / rows / cards), duration
+		// (< 0 = until the boss falls), the wind-up and the shout. Order is the BossId and is save-stable.
+		auto Ph = [](float Frac, EBoardRule R, int32 N, float Dur, const TCHAR* Shout, EBoardRule R2 = EBoardRule::None, int32 N2 = 1, float Dur2 = 10.f)
+		{
+			FBossPhase P;
+			P.HPFrac = Frac; P.Rule = R; P.Count = N; P.Duration = Dur; P.CastTime = 2.f; P.Shout = Shout;
+			P.Rule2 = R2; P.Count2 = N2; P.Duration2 = Dur2;
+			return P;
+		};
+		TArray<FBossDef> B;
+		{
+			FBossDef D; D.Name = TEXT("Wintermaw"); D.Body = EEnemy::Brute; D.HP = 9000.f; D.Speed = 0.9f;
+			D.Tint = FLinearColor(0.55f, 0.8f, 1.f); D.Scale = 1.25f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Freeze, 2, 6.f, TEXT("Wintermaw breathes rime: two defenders seize up!")));
+			D.Phases.Add(Ph(0.40f, EBoardRule::Lock, 2, 10.f, TEXT("Wintermaw ices your hand shut!"), EBoardRule::Freeze, 1, 6.f));
+			D.Phases.Add(Ph(0.15f, EBoardRule::Freeze, 3, 5.f, TEXT("Wintermaw howls a killing frost!")));
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Tidewrack"); D.Body = EEnemy::Colossus; D.HP = 13000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.3f, 0.85f, 0.65f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.75f, EBoardRule::Flood, 1, 20.f, TEXT("Tidewrack drags the sea over a lane!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::Seal, 3, -1.f, TEXT("Tidewrack seals its path with brine-stone!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Flood, 2, 15.f, TEXT("Tidewrack calls the high tide!")));
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Gloamcrown"); D.Body = EEnemy::Colossus; D.HP = 14000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.65f, 0.4f, 1.f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Darken, 1, 12.f, TEXT("Gloamcrown snuffs the sky!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::Reverse, 1, 10.f, TEXT("Gloamcrown turns a lane against itself!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Darken, 1, 8.f, TEXT("Gloamcrown's crown eclipses all!"), EBoardRule::Reverse, 2, 8.f));
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Umbral Prism"); D.Body = EEnemy::Colossus; D.HP = 16000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.16f, 0.12f, 0.22f); D.Scale = 1.1f;
+			D.Phases.Add(Ph(0.80f, EBoardRule::Freeze, 2, 6.f, TEXT("The Umbral Prism refracts cold!")));
+			D.Phases.Add(Ph(0.60f, EBoardRule::Flood, 1, 15.f, TEXT("The Umbral Prism bends the tide!")));
+			D.Phases.Add(Ph(0.40f, EBoardRule::Darken, 1, 10.f, TEXT("The Umbral Prism drinks the light!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Reverse, 2, 10.f, TEXT("The Umbral Prism inverts the Keep!"), EBoardRule::Lock, 2, 10.f));
+			D.Escort = { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden };
+			B.Add(D);
+		}
+		return B;
+	}
+
+	const TArray<FBossDef>& Bosses()
+	{
+		static const TArray<FBossDef> B = BuildBosses();
+		return B;
+	}
+
 	const TArray<FPuzzleDef>& Puzzles()
 	{
 		static const TArray<FPuzzleDef> P = BuildPuzzles();
@@ -731,6 +918,16 @@ namespace PrismData
 			T.Add(Mk(TEXT("Gutter Climb"),   EBoard::Roof,  14, 350.f, 8, -1, TEXT("Lob from the slates.")));
 			T.Add(Mk(TEXT("Chimney Row"),    EBoard::Roof,  16, 350.f, 8, -1, TEXT("Stack lobbers, wall the edge.")));
 			T.Add(Mk(TEXT("Crown of Slate"), EBoard::Roof,  20, 350.f, 8, -1, TEXT("The last stand of the Keep.")));
+			// ---- Ascent: appended after the fifteen, they open once Crown of Slate falls
+			FLevelDef Shard = Mk(TEXT("Shardfield"), EBoard::Day, 8, 300.f, 8, -1, TEXT("No glow here - the Shardstream deals your defenders."));
+			Shard.BeltId = 0; Shard.NewFoes = { EEnemy::Splitter };
+			T.Add(Shard);
+			FLevelDef Drown = Mk(TEXT("The Drowned Gate"), EBoard::Water, 12, 300.f, 8, -1, TEXT("The gate sank long ago. Something old still guards it."));
+			Drown.BossId = 1; Drown.NewFoes = { EEnemy::Siphon, EEnemy::Warden };
+			T.Add(Drown);
+			FLevelDef Crown = Mk(TEXT("Crownfall"), EBoard::Roof, 14, 350.f, 8, -1, TEXT("The stream deals, the dusk crowns itself - outlast both."));
+			Crown.BeltId = 2; Crown.BossId = 2; Crown.NewFoes = { EEnemy::Chanter, EEnemy::Surge };
+			T.Add(Crown);
 			return T;
 		}();
 		return L;
@@ -874,6 +1071,39 @@ namespace PrismData
 			if (Key == TEXT("facets")) { Out.Facets = FMath::Max(0, V); bAny = true; continue; }
 			for (int32 k = 0; k < 3; ++k)
 				if (Key == MetaItemKeys[k]) { Out.Ranks[k] = FMath::Clamp(V, 0, 3); bAny = true; }
+		}
+		return bAny;
+	}
+
+	FString SerializeModes(const FModesSave& M)
+	{
+		TArray<FString> Ids = M.TrialsDone.Array();
+		Ids.Sort();   // stable file text whatever the set order
+		return FString::Printf(TEXT("trials=%s\nsurv.best=%d\nsurv.paid=%d\n"), *FString::Join(Ids, TEXT(",")), M.SurvBest, M.SurvPaid);
+	}
+
+	bool ParseModes(const FString& Text, FModesSave& Out)
+	{
+		bool bAny = false;
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		for (const FString& Raw : Lines)
+		{
+			FString Key, Val;
+			if (!Raw.TrimStartAndEnd().Split(TEXT("="), &Key, &Val)) continue;
+			Key.TrimStartAndEndInline(); Val.TrimStartAndEndInline();
+			if (Key == TEXT("trials"))
+			{
+				TArray<FString> Ids;
+				Val.ParseIntoArray(Ids, TEXT(","), true);
+				for (FString& Id : Ids) { Id.TrimStartAndEndInline(); if (!Id.IsEmpty()) Out.TrialsDone.Add(Id); }
+				bAny = true;
+				continue;
+			}
+			if (Val.IsEmpty() || !Val.IsNumeric()) continue;
+			const int32 V = FMath::Max(0, FCString::Atoi(*Val));
+			if (Key == TEXT("surv.best")) { Out.SurvBest = V; bAny = true; }
+			else if (Key == TEXT("surv.paid")) { Out.SurvPaid = V; bAny = true; }
 		}
 		return bAny;
 	}

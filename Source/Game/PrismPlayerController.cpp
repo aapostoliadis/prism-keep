@@ -101,6 +101,21 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::K) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleShop();
 		return;
 	}
+	if (D->bModes && D->Phase == EPhase::Title)
+	{
+		// the Modes hub: Tab / E and Q switch pages, the wheel scrolls, 1..9,0 pick a visible tile,
+		// Enter / Y start the Vigil on its page; Esc / J / Space close it
+		if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::E)) { D->CycleModesTab(+1); return; }
+		if (WasInputKeyJustPressed(EKeys::Q)) { D->CycleModesTab(-1); return; }
+		if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) D->ScrollModes(-1);
+		if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) D->ScrollModes(+1);
+		const FKey Nums[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero };
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Nums); ++i)
+			if (WasInputKeyJustPressed(Nums[i])) { D->ActivateModesTile(i); return; }
+		if (D->ModesTab == EModesTab::Vigil && (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::Y))) { D->StartVigil(); return; }
+		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::J) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleModes();
+		return;
+	}
 	if (D->bCampaign && D->Phase == EPhase::Title)
 	{
 		// level map: Esc / W / Space close it, K opens the Facet Shop; in the card picker Enter starts the level and Esc goes back to the map
@@ -127,6 +142,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (WasInputKeyJustPressed(EKeys::W) && D->Phase == EPhase::Title) { D->ToggleCampaign(); return; }   // W opens the campaign map
 	if (WasInputKeyJustPressed(EKeys::K) && D->Phase == EPhase::Title) { D->ToggleShop(); return; }   // K opens the Facet Shop
+	if (WasInputKeyJustPressed(EKeys::J) && D->Phase == EPhase::Title) { D->ToggleModes(); return; }   // J opens the Modes hub
+	if (WasInputKeyJustPressed(EKeys::Y) && D->Phase == EPhase::Title) { D->StartVigil(); return; }   // Y starts the Vigil straight from the title
 	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
 	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
 	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();
@@ -141,6 +158,20 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	const FKey Cards[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
 		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals, EKeys::BackSpace };
 	static_assert(UE_ARRAY_COUNT(Cards) == PrismData::NumCardKeys, "card hotkeys must match PrismData::CardKeyLabel");
+	if (D->bRespite && D->Phase == EPhase::Playing && !D->bRespiteCount && !D->bPaused)
+	{
+		// the Vigil's Respite: the card keys re-pick the loadout, K mends a pylon, Enter holds the line
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Cards); ++i)
+			if (WasInputKeyJustPressed(Cards[i])) D->ToggleSurvCard(i);
+		if (WasInputKeyJustPressed(EKeys::K)) D->MendPylon();
+		if (WasInputKeyJustPressed(EKeys::Enter)) D->HoldTheLine();
+		if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
+		if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();
+		if (WasInputKeyJustPressed(EKeys::M)) D->HandleMenu();
+		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
+		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+		return;
+	}
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Cards); ++i)
 		if (WasInputKeyJustPressed(Cards[i])) D->HandleKeyCard(i);
 
@@ -152,7 +183,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
 	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
 	if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();
-	if (WasInputKeyJustPressed(EKeys::M)) D->HandleMenu();
+	if (WasInputKeyJustPressed(EKeys::M) && D->Phase != EPhase::Title) D->HandleMenu();   // on the title M is the mutator key
 	if (WasInputKeyJustPressed(EKeys::F))
 		D->StepSpeed(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? -1 : +1);
 	if (WasInputKeyJustPressed(EKeys::T)) D->ToggleSlowMo();

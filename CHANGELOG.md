@@ -59,6 +59,61 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Items stay through a Shift rank-up and are lost when the defender is fused.
 - Test switches: `--facets=N`, `-facet-shop`, `--items=L,R,Q`, `--codex-tab N`.
 
+### Added — Modes, conveyor levels and bosses
+
+- **Modes hub** (J, or the "Modes" pill on the title screen) has four tabs: Vigil,
+  Trials, Curios and Riddles (the puzzle boards). Tab, Q and E switch tabs. 1-9 picks
+  an entry. Esc or J closes the hub.
+- **Shardstream conveyor**: on belt levels there is no glow. Cards slide in on a belt
+  and are free to place. Belt levels skip Glowbuds. A Basalt Block is always dealt by
+  the seventh card. A Siphon can steal a belt card; break it to get the card back.
+- **The Vigil** (Y in the hub), an endless survival mode. Each watch is five waves,
+  and every third watch ends with a giant. Between watches, a **Respite** lets you
+  swap up to two cards and mend a spent ward pylon for 150 glow (K). Your deepest
+  watch is saved. Facets are paid only for watches past your best, so replaying
+  shallow watches earns nothing.
+- **Trials**: 10 hand-set challenges, each paying 15 to 40 Facets on the first clear.
+  Shardstream Sprint, Ember Belt, Frostline, The Murk Choir, Thirst, Surgeline,
+  Narrow Keep, Lowlight and Cinder Vow are open from the start. Prismfall opens after
+  six other clears.
+- **Curios**, four mini-games:
+  - **Kilnwork**: fuse the kiln's orders before the timer runs out.
+  - **Shiftlight**: every 25 seconds your rows slide one lane down.
+  - **Wispwalk**: pitch dark. Foes outside your lights can't be seen.
+  - **Mirrorglass**: each defender you place also appears in the mirrored lane.
+- **Bosses that change the board** as their health drops:
+  - **Wintermaw**: freezes defenders and locks cards.
+  - **Tidewrack**: floods lanes and seals tiles with brine-stone.
+  - **Gloamcrown**: darkens the sky and turns lanes back on themselves.
+  - **Umbral Prism**: uses all of the above.
+
+  A boss's cast is interrupted if it is hit hard enough during the wind-up.
+- **Six board rules** the bosses and trials use:
+  - **Freeze**: a defender seizes up. Click it three times to free it.
+  - **Reverse**: a lane's shots fly backwards.
+  - **Seal**: a tile can't be built on.
+  - **Flood**: part of the damage soaks away.
+  - **Lock**: a card can't be used for a while.
+  - **Darken**: only a few lights show the field.
+- **Four new foes**:
+  - **Chanter** heals nearby allies.
+  - **Siphon** drains glow.
+  - **Surge** speeds up in bursts every few seconds.
+  - **Warden** carries a front shield. Lobs, sprays and shots from behind get past it.
+- **Three new campaign levels**, 18 in all:
+  - **Shardfield**: the first belt level.
+  - **The Drowned Gate**: Tidewrack.
+  - **Crownfall**: a belt level with Gloamcrown.
+- **Title screen**: a new layout with Modes and Facet Shop pills.
+- Test switches:
+  - `--boss=<name>`, `--boss-shot=<name>`
+  - `-belt-shot`
+  - `--trial=<id>`, `--curio=<id>`
+  - `-vigil`, `-respite-shot`
+  - `--modes-shot <tab>`
+  - `--mode-test <json>`: plays every trial, every curio and the Vigil, and writes the
+    results to the file.
+
 ### Fixed
 
 - Campaign levels show "Level N - Name" instead of "STANDARD RUN".
