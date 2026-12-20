@@ -6,12 +6,14 @@
 // "--screenshot <file>" and "--self-test <file>" pass a bare file path, so before the
 // engine starts we glue each value to its switch ("--screenshot=<file>"). That keeps
 // the path out of the level slot, whatever form (relative or absolute) it takes.
+// Names are compared as whole tokens, so "mode-test" never claims "--mode-test-shot".
 class FPrismGameModule : public FDefaultGameModuleImpl
 {
 public:
 	virtual void StartupModule() override
 	{
-		static const TCHAR* Switches[] = { TEXT("screenshot"), TEXT("self-test"), TEXT("help-page"), TEXT("card-tip"), TEXT("help-shots"), TEXT("puzzle-test"), TEXT("puzzle-test-shot") };
+		static const TCHAR* Switches[] = { TEXT("screenshot"), TEXT("self-test"), TEXT("help-page"), TEXT("card-tip"), TEXT("help-shots"), TEXT("puzzle-test"), TEXT("puzzle-test-shot"), TEXT("mode-test"), TEXT("trial"), TEXT("curio"), TEXT("vigil"), TEXT("respite-shot"),
+			TEXT("mode-test-shot"), TEXT("level"), TEXT("boss"), TEXT("boss-shot"), TEXT("belt-shot"), TEXT("modes-shot"), TEXT("modes-tab"), TEXT("title-shot-720") };
 
 		TArray<FString> Tok;
 		const TCHAR* Str = FCommandLine::Get();

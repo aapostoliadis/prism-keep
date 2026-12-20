@@ -43,6 +43,8 @@ private:
 	void DrawTopBar(APrismDirector* D, float s);
 	void DrawItems(APrismDirector* D, float s);        // the upgrade-item buttons under the glow counter (owned ranks only)
 	void DrawWorldBits(APrismDirector* D, float s);
+	void DrawRules(APrismDirector* D, float s);      // board-rule tiles, cast telegraphs, boss shout and "Interrupted!"
+	void DrawTrial(APrismDirector* D, float s);      // trial / curio panels: the kiln order, Shiftlight's turn arrows, the curio pill
 	void DrawProgress(APrismDirector* D, float s);
 	void DrawFooter(APrismDirector* D, float s);
 	void DrawJuice(APrismDirector* D, float s);
@@ -61,7 +63,9 @@ private:
 	void DrawPuzzle(APrismDirector* D, float s);       // the hand-authored-board picker
 	void DrawCampaign(APrismDirector* D, float s);     // level map and pre-level card picker
 	void DrawShop(APrismDirector* D, float s);         // the Facet Shop: item ranks bought with Facets
+	void DrawModes(APrismDirector* D, float s);        // the title Modes hub: Vigil / Trials / Curios / Riddles
 	void DrawFog(APrismDirector* D, float s);          // Greyveil board: mist over the right-hand columns
+	void DrawVigil(APrismDirector* D, float s);        // the Vigil: the watch banner and the Respite card panel
 	// One of the guide's pictures (Content/HelpShots), captured from the game itself with "--help-shots".
 	// Name is "page1".."page4" or "keys"; the sharper 2x file is used on large screens.
 	UTexture2D* HelpPicture(const FString& Name, float s);

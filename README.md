@@ -63,7 +63,13 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Standard Run**: 20 waves. Waves 10 and 20 are big ones, and the last wave brings the Murk Colossus.
 - **Boss Rush**: four rounds of giants. You start with lots of glow.
 - **Endless Murk**: waves keep getting bigger. The game remembers your best wave while it stays open.
-- **Campaign** (W): 15 levels in five worlds: Sunmeadow, Duskhollow (night: no glow from the sky), Tidewater (rows 2 and 3 need a raft, +25 glow), Greyveil (fog hides the right four columns) and Slatecrown (no straight shooters on bare slate). Before each level you pick a set number of cards. You start with two cards and win a new one for each level you clear the first time. Progress is saved in `Saved/Campaign.txt`, Facets and shop ranks in `Saved/Meta.txt`.
+- **Campaign** (W): 18 levels. The first 15 are in five worlds: Sunmeadow, Duskhollow (night: no glow from the sky), Tidewater (rows 2 and 3 need a raft, +25 glow), Greyveil (fog hides the right four columns) and Slatecrown (no straight shooters on bare slate). Before each level you pick a set number of cards. You start with two cards and win a new one for each level you clear the first time. Progress is saved in `Saved/Campaign.txt`, Facets and shop ranks in `Saved/Meta.txt`. Levels 16 to 18 add Shardstream belt levels, which deal free cards instead of giving glow, and boss fights.
+- **Modes hub** (J): four tabs.
+  - **The Vigil** (Y) is endless five-wave watches. Between watches comes a Respite, where you can swap up to two cards and mend a pylon for 150 glow (K).
+  - **Trials** are 10 set challenges that pay Facets on the first clear.
+  - **Curios** are four mini-games: Kilnwork, Shiftlight, Wispwalk and Mirrorglass.
+  - **Riddles** are the puzzle boards.
+- **Bosses** (Wintermaw, Tidewrack, Gloamcrown and the Umbral Prism) change the board as they lose health. They freeze defenders, flood or seal tiles, reverse lanes, lock cards or darken the field. Hit a boss hard during its wind-up to interrupt the cast.
 
 ## Running it
 

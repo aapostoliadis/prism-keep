@@ -423,6 +423,100 @@ struct FLevelDef
 	int32 Slots = 6;         // how many cards the player may bring
 	int32 Unlock = -1;       // CardUnits() index granted on first clear, or -1
 	FString Blurb;
+	int32 BeltId = -1;       // Belts() index: a Shardstream level deals free cards instead of using glow, or -1
+	int32 BossId = -1;       // Bosses() index: a rule-changing boss closes the level, or -1
+	TArray<EEnemy> NewFoes;  // newer foes this level introduces (mixed into its waves)
+};
+
+// ---- Phase 3: board rules, trials, belts and bosses (own design) ----
+
+// A temporary change a boss (or a trial) lays on the board
+enum class EBoardRule : uint8 { None, Flood, Seal, Freeze, Lock, Darken, Reverse };
+
+struct FRuleTile
+{
+	EBoardRule Rule = EBoardRule::None;
+	int32 Row = -1;           // lane, or -1 for the whole board
+	int32 Col = -1;           // -1 = the whole row
+	float TimeLeft = -1.f;    // < 0 = permanent until lifted
+	float Telegraph = 0.f;    // > 0 = still only a warning, no effect yet
+	int32 Owner = -1;         // boss enemy index, or -1 for a mode / trial rule
+};
+
+enum class ETrialKind : uint8 { Challenge, Curio };
+enum class ETrialWin : uint8 { Waves, Timer, Fusions, BossDown, Keep };
+enum class ECurio : uint8 { None, Kilnwork, Shiftlight, Wispwalk, Mirrorglass };
+
+// A Trial: a hand-set challenge board or a Curio mini-game, picked from the Modes hub
+struct FTrialDef
+{
+	FString Id;                       // stable save key, e.g. "t.frostline"; never reorder-sensitive
+	FString Name;
+	FString Blurb;
+	ETrialKind Kind = ETrialKind::Challenge;
+	EBoard Board = EBoard::Day;
+	int32 FieldCols = 9;
+	ETrialWin Win = ETrialWin::Waves;
+	int32 WinValue = 10;              // waves / seconds / fusions
+	int32 StartGlow = 500;
+	EDifficulty Diff = EDifficulty::Normal;
+	TArray<int32> Loadout;            // CardUnits() indices; empty = all
+	TArray<EEnemy> Pool;              // empty = the Standard pool
+	TArray<EEnemy> NewFoes;           // from {Splitter, Chanter, Siphon, Surge, Warden}
+	int32 BossId = -1;                // index into Bosses()
+	bool bBelt = false;
+	int32 BeltId = -1;
+	bool bNoItems = false;
+	TArray<FRuleTile> StartRules;     // e.g. Darken the whole board
+	ECurio Curio = ECurio::None;      // mini-game hook
+	int32 FacetsFirst = 15;
+	FLinearColor Tint = FLinearColor::White;
+};
+
+// Shardstream: a timed, weighted deal of free cards onto a limited belt
+struct FBeltWeight { int32 Card = 0; float W = 1.f; };
+struct FBeltDef
+{
+	int32 Slots = 8;
+	float Interval = 6.5f;
+	float FirstDelay = 3.f;
+	TArray<FBeltWeight> Pool;
+	int32 PityCard = 2;               // Basalt Block
+	int32 PityAfter = 6;
+};
+
+// A rule-changing boss: an existing enemy body with its own HP, tint and phase table
+struct FBossPhase
+{
+	float HPFrac = 0.5f;
+	EBoardRule Rule = EBoardRule::None;
+	int32 Count = 1;
+	float Duration = 10.f;
+	float CastTime = 2.f;
+	FString Shout;
+	// an optional second rule cast in the same breath (e.g. a lock alongside a freeze)
+	EBoardRule Rule2 = EBoardRule::None;
+	int32 Count2 = 1;
+	float Duration2 = 10.f;
+};
+struct FBossDef
+{
+	FString Name;
+	EEnemy Body = EEnemy::Brute;
+	float HP = 9000.f;
+	float Speed = 1.f;
+	FLinearColor Tint = FLinearColor::White;
+	float Scale = 1.f;
+	TArray<FBossPhase> Phases;
+	TArray<EEnemy> Escort;
+};
+
+// Mode progress kept in Saved/Meta.txt next to the Facet lines
+struct FModesSave
+{
+	TSet<FString> TrialsDone;         // FTrialDef::Id of every trial cleared at least once
+	int32 SurvBest = 0;               // best Vigil watch reached
+	int32 SurvPaid = 0;               // highest Vigil watch already paid out in Facets
 };
 
 namespace PrismData
@@ -437,6 +531,9 @@ namespace PrismData
 	const TArray<FRecipe>& Recipes();
 	const TArray<EUnit>& CardUnits();
 	const TArray<FPuzzleDef>& Puzzles();
+	const TArray<FTrialDef>& Trials();
+	const TArray<FBeltDef>& Belts();
+	const TArray<FBossDef>& Bosses();
 	EUnit FuseResult(EUnit Placed, EUnit Card);
 	int32 RecipeIndex(EUnit Placed, EUnit Card);   // index into Recipes() for this ordered/unordered pair, or -1
 	// 0 = base card, 1 = fusion, 2 = apex, 3 = ultimate, -1 = None (by explicit enum ranges, not position)
@@ -456,6 +553,10 @@ namespace PrismData
 	int32 FacetsForClear(int32 LevelIdx, bool bFirst);
 	FString SerializeMeta(const FMeta& M);
 	bool ParseMeta(const FString& Text, FMeta& Out);   // true if any known key was read; unknown keys ignored, values clamped
+	// the mode lines of Meta.txt ("trials=<id>,<id>", "surv.best=", "surv.paid="); ParseMeta ignores them, and
+	// ParseModes ignores every other line, so the two share one file and stay readable by older builds
+	FString SerializeModes(const FModesSave& M);
+	bool ParseModes(const FString& Text, FModesSave& Out);   // true if any mode key was read
 	// the Facet Shop: three upgrade items, each with ranks 0..ItemMaxRank bought for Facets
 	constexpr int32 NumItems = 3;
 	constexpr int32 ItemMaxRank = 3;
