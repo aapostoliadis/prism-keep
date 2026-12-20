@@ -40,6 +40,8 @@ struct FDefender
 	uint8 Mods = 0;            // upgrade items applied (Mod_* bits; item k is bit 1 << k); kept on Move and rank-up, dropped by fusion
 	float FrozenLeft = 0.f;    // > 0 while a boss Freeze holds this defender (it skips its whole tick)
 	int32 FreezeClicks = 0;    // clicks spent cracking the current freeze (1 s each, at most 3)
+	float CalcifyLeft = 0.f;   // > 0 while a Stillcrust's bite has calcified this defender (no fire, no glow)
+	float CalcifyCd = 0.f;     // > 0 until a Stillcrust may calcify this defender again (CalcifyInterval)
 	APrismPiece* Piece = nullptr;
 };
 enum : uint8 { Mod_Lens = 1, Mod_Rind = 2, Mod_Quick = 4 };
@@ -88,6 +90,22 @@ struct FEnemy
 	float SpeedMult = 1.f;      // per-enemy pace (bosses)
 	float MaxHP = 0.f;          // full HP at spawn (difficulty-scaled; a boss's own table HP)
 	int32 Uid = 0;              // stable id of a boss body (FRuleTile::Owner); Enemies is compacted, so indices move
+	// ---- Phase 4 foes
+	int32 FoeId = 0;            // stable id of every body (NextFoeId); Enemies is compacted, so indices move
+	int32 ParentId = 0;         // FoeId of the Broodmire that summoned this body (its brood cap counts these)
+	int32 Hoard = 0;            // Gleamhoarder: motes swallowed
+	int32 HoardValue = 0;       // Gleamhoarder: their glow, dropped back (x1.5) when it falls
+	bool bEscaping = false;     // Gleamhoarder: turned round and fleeing off the right edge
+	bool bRevealed = false;     // Veilshade: its veil is broken (piercing hit or close to a defender)
+	bool bShifted = false;      // Skein: has spent its one lane shift
+	float ShiftT = -1.f;        // Skein: shift progress 0..1 (-1 = not shifting)
+	int32 ShiftFrom = 0;
+	int32 ShiftTo = 0;
+	float CalcifyTimer = 0.f;   // Stillcrust: time to its next calcifying bite
+	bool bSinking = false;      // Ebbrise: fallen and sinking, rises again unless a piercing hit lands
+	float SinkLeft = 0.f;
+	bool bRevived = false;      // Ebbrise: has already risen once
+	bool bReviveCancelled = false;
 	APrismPiece* Piece = nullptr;
 };
 
@@ -207,6 +225,7 @@ class APrismDirector : public AActor
 public:
 	APrismDirector();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	// ---- input (called by the player controller, also by the self-test) ----
@@ -266,6 +285,8 @@ public:
 	void ToggleGraphics();
 	void SetGraphics(int32 Level);   // apply and remember
 	FBox2D GraphicsButtonRect() const;          // "Graphics" on the title screen
+	FBox2D GeodeButtonRect() const;             // Phase 4: "Geode" pill, left of How to play (key G)
+	FBox2D WardrobeButtonRect() const;          // Phase 4: "Wardrobe" pill, right of Graphics (key A)
 	FBox2D GraphicsPanelRect() const;
 	FBox2D GraphicsOptionRect(int32 Level) const;
 
@@ -377,6 +398,22 @@ public:
 	struct FTempLight { int32 Row = 0; float X = 0.f; float Radius = 3.5f; float TimeLeft = 8.f; };
 	TArray<FTempLight> TempLights;       // a fired Flare keeps its patch lit for a while
 	int32 NextBossUid = 1;
+	int32 NextFoeId = 1;                 // FEnemy::FoeId source (every spawned body)
+	// ---- Phase 4 foe rules as pure helpers (the self-test drives them with plain inputs)
+	// Skein: the neighbour lane to shift into - fewer defenders wins, a tie goes to the lower lane, a blocked
+	// lane (-1) is never chosen; -1 when no neighbour is open.
+	static int32 SkeinPickLane(const TArray<int32>& DefendersPerRow, int32 Row);
+	// Murkbloat: the tiles its death blast reaches - the (2R+1)^2 block around (Row, floor X), clipped to the board
+	static void MurkbloatBlastTiles(int32 Row, float X, int32 Radius, int32 Rows, int32 Cols, TArray<FIntPoint>& Out);
+	// Ebbrise: whether a fall sinks and rises again (once, and not after a piercing hit cancelled it)
+	static bool EbbriseShouldRevive(float ReviveFrac, bool bRevived, bool bCancelled);
+	// Gloamer: Out[Row*Cols+Col] = true where some gloamer (Row, X) dims the tile (|dRow| <= 1, |col centre - X| <= R)
+	static void GloamerDimMask(const TArray<FVector2D>& Gloamers, int32 Rows, int32 Cols, float Radius, TArray<bool>& Out);
+	TArray<bool> DimMask;                // this frame's Gloamer mask (Rows*FieldCols), rebuilt in TickDefenders
+	TArray<FVector4> BloatBlasts;        // Murkbloat death blasts (Row, X, Damage, Radius) applied at the frame's safe point
+	void ApplyBloatBlasts();
+	bool EnemyHasArtCase(EEnemy T);   // PrismArt.cpp: BuildEnemyPiece takes a hand-built case for the foe (not the default)
+	static const FName EnemyArtDefaultTag;   // the tag BuildEnemyPiece's default branch leaves on the piece
 	float InterruptLeft = 0.f;           // "Interrupted!" flash on the HUD
 	FString BossShout;                   // the current cast's shout (HUD banner while a cast is winding up)
 	float BossShoutLeft = 0.f;
@@ -465,13 +502,71 @@ public:
 	int32 LastFacetAward = 0;        // Facets won by the run that just ended (end screen line)
 	bool bShop = false;              // Facet Shop open (title screen)
 	bool bShopFromCampaign = false;  // the shop was opened from the Campaign map: closing it goes back there
+	bool bGeode = false;             // Phase 4: the Geode panel open (title screen)
+	// ---- Phase 4: the Geode (kept in Saved/Meta.txt as geode.*)
+	FGeode Geode;
+	int32 GeodeSel = 0;              // the selected socket (keys 1-6 / click)
+	int64 GeodeNowOverride = 0;      // --geode-now=<unix seconds>: the clock the Geode reads instead of real time
+	bool bNoBoon = false;            // set around StartMode by runs that never take the start-glow boon (Daily)
+	int64 GeodeNow() const;          // --geode-now, else FDateTime::UtcNow() in unix seconds
+	void GeodeTick();                // advance the Geode to GeodeNow() (once per LoadMeta and per panel open)
+	void GeodeTemper();              // a won run: every occupied socket grows TemperMin minutes (no real time)
+	void GeodeGrant(int32 Hue, const FString& SrcId);   // a nodule from a source (each id once); the caller saves
+	FString GeodeMsg;                // the panel's last action line ("Ember Crown harvested: +16 Facets")
+	void ToggleGeode();
+	void GeodeSelect(int32 Socket);
+	bool GeodeHarvestSel();          // harvest the selected Crown: Facets, hue skin on first harvest, the boon; saves
+	bool GeodeSwapSel();             // X: swap the selected socket with the queue head; saves
+	int32 TakeGeodeBoon();           // start glow for this run (Standard / Endless / Campaign / Vigil), consumed and saved
+	FBox2D GeodeSocketRect(int32 Socket) const;
+	FBox2D GeodeHarvestRect() const;  // the harvest pill in the bottom strip
+	bool HandleGeodeClick(const FVector2D& Screen);   // false if the click closed the panel
+	bool bWardrobe = false;          // Phase 4: the Wardrobe (skins) panel open (title screen)
+	// ---- Phase 4: skins (spec E; skin.owned / skin.sel.<EUnit> in Saved/Meta.txt). Cosmetic only: FUnitDef is never written
+	TArray<FString> SkinsOwned;      // Facet-bought skin ids (Feat and Geode skins are derived from the save, never stored)
+	TMap<EUnit, FString> SkinSel;    // the selected skin per unit; absent = the default look
+	FFeatInputs FeatInputs() const;  // the save-derived counts the four feats read
+	bool IsSkinOwned(const FSkinDef& S) const;   // the E2 rule (--p4-reveal: all)
+	const FSkinDef* ActiveSkin(EUnit U) const;   // the selected skin of U, or nullptr for the default look
+	void SkinColors(EUnit U, FLinearColor& C, FLinearColor& Ac) const;   // the def colours unless a skin is selected
+	FLinearColor CardColor(EUnit U) const;       // HUD colour sites: the selected skin's colour, else the def's
+	FLinearColor CardAccent(EUnit U) const;
+	bool EquipSkin(EUnit U, const FString& Id);  // "" = default; owned skins only; saves and queues the portrait rebuild
+	// ---- the Wardrobe panel
+	int32 WardrobeRow = 0;           // index into PrismData::SkinUnits()
+	int32 WardrobePending = -1;      // swatch waiting for the confirming second press of a purchase (-1 none)
+	double WardrobePendingAt = 0.0;  // real time of the first press (a confirm must come within 2 s)
+	FString WardrobeMsg;             // the panel's last action line
+	void ToggleWardrobe();
+	void WardrobeMove(int32 Delta);
+	void WardrobePick(int32 Swatch); // 0 default, 1-2 the unit's skins: equip if owned, else buy (double press) or explain
+	EUnit WardrobeUnit() const;
+	const FSkinDef* WardrobeSwatchSkin(int32 Swatch) const;   // nullptr for the default swatch (or a missing one)
+	bool WardrobePendingLive() const;
+	FBox2D WardrobeRowRect(int32 Row) const;
+	FBox2D WardrobeSwatchRect(int32 Swatch) const;
+	FBox2D WardrobePortraitRect() const;
+	bool HandleWardrobeClick(const FVector2D& Screen);   // false if the click closed the panel
+	// ---- Phase 4 meta (kept in Saved/Meta.txt with the Facets)
+	TMap<int32, uint8> LevelMarks;   // level index -> difficulty bits cleared (bit d = EDifficulty d; lower bits set too)
+	uint32 P4Bought = 0;             // P4 mask bits bought outright
+	bool bP4Reveal = false;          // --p4-reveal: every gated recipe open for this run (a dev flag; never saved)
+	uint32 ComputeP4Mask() const;    // RecipeGate bits of cleared levels | P4Bought, or 0xFF under --p4-reveal
+	int32 BlackglassMarks() const;   // levels with the Blackglass (Merciless) mark
+	static int32 MarkBonus(uint8 OldBits, uint8 NewBits);   // FacetsOnce for new first marks: +2 Shatterpoint, +4 Blackglass
 	void ToggleShop();
 	bool BuyItem(int32 Item);        // spend Facets on the next rank; false (and an error blip) if maxed or short
+	// Phase 4 shop rows 4-5 (keys 4 / 5): buy a recipe gate outright (Row 0 = gate 6 for 60, Row 1 = gate 7 for 90)
+	static constexpr int32 GateItems = 2;
+	static int32 GateItemCost(int32 Row) { return Row == 0 ? 60 : 90; }
+	static uint8 GateItemGate(int32 Row) { return Row == 0 ? 6 : 7; }
+	bool GateItemOwned(int32 Row) const { return (P4Bought & (1u << (GateItemGate(Row) - 1))) != 0; }
+	bool BuyRecipeGate(int32 Row);   // false (and an error blip) if owned or short
 	void LoadMeta();
 	void SaveMeta() const;
 	FBox2D ShopButtonRect() const;              // "Facet Shop (K)" in the Campaign panel header
 	FBox2D ShopPanelRect() const;
-	FBox2D ShopBuyRect(int32 Item) const;       // a row's buy button
+	FBox2D ShopBuyRect(int32 Item) const;       // a row's buy button (0..2 items, 3..4 the recipe gates)
 	// close every title overlay except *Keep (nullptr closes them all)
 	void CloseTitleOverlays(bool* Keep);
 
@@ -514,6 +609,17 @@ public:
 	bool HandleBookClick(const FVector2D& Screen);   // tab switch / row select / close outside; false if it closed the book
 	void BookTurn(int32 Dir);                     // Left/Right: change tab
 	void BookStep(int32 Dir);                     // Up/Down: move the selection within the tab
+	static constexpr int32 BookPageRows = 2 * BookRowsPerCol;   // rows on one Codex page
+	static int32 BookPages(int32 Tab);            // pages on a tab (at least 1)
+	void BookPageTurn(int32 Dir);                 // , / . or the arrow pills: change page within the tab
+	FBox2D BookPageArrowRect(int32 Dir) const;    // -1 previous page, +1 next page (footer pills)
+	FBox2D BookModeRect(int32 Pill) const;        // 0 Recipes, 1 Murk (the header pills)
+	void BookToggleMurk();                        // '/' or the pills: switch between the recipes and the Murk bestiary
+	int32 MurkSel = -1;                           // the Murk entry picked (-1 = the first seen)
+	int32 MurkFeatured() const;
+	bool MurkIsSeen(int32 E) const { return E >= 0 && E < 32 && (MurkSeen & (1u << E)) != 0; }
+	uint32 MurkSeen = 0;                          // bit per EEnemy the player has met (kept in Saved/Meta.txt)
+	void NoteMurkSeen(EEnemy Type);               // first sight of a foe: set its bit and save (never on test runs)
 
 	// ---- options (shown in the footer) ----
 	// speed gears and the slow-motion scale come from the original (see MECHANICS.md, "Game speed")
@@ -561,9 +667,14 @@ public:
 	// is cached and only recomposed when the (mode, difficulty, mutator) key changes,
 	// so the per-enemy per-frame read in the movement loop stays allocation-free.
 	const FDifficultyDef& ActiveDiff() const;
+	// a trial's difficulty composed with the player's choice: Clamp(Authored + (CurDifficulty - Normal)).
+	// A Curio keeps its authored difficulty; under Steadfast (Normal) this is the identity.
+	EDifficulty ComposeTrialDiff(EDifficulty Authored) const;
 	const FMutatorDef& ActiveMut() const;              // mutator in force this run (None in Puzzle mode)
 	bool bPaused = false;
 	bool bBook = false;
+	int32 BookPage = 0;              // Phase 4: the Codex page
+	bool bBookMurk = false;          // Phase 4: the Codex shows the Murk bestiary
 	int32 BookTab = 0, BookSel = -1;   // Codex tab shown, and the recipe picked on it (-1 = default featured entry)
 	FVector2D ViewSize = FVector2D(1280, 720);
 	float Glow = 0.f;
@@ -585,6 +696,7 @@ public:
 	int32 HoverCellCol = -1;
 	bool bHoverFuseAvail = false;      // a held card forms some recipe with a placed unit this frame (shimmer nudge)
 	TArray<bool> Discovered;           // index-aligned to PrismData::Recipes(); which recipes the player has found in play
+	TArray<bool> TriadDiscovered;      // index-aligned to PrismData::Triads()
 	int32 NewlyDiscovered = -1;        // recipe index to flash in the Codex after a fresh discovery (-1 = none)
 	float DiscoverFlash = 0.f;         // countdown for the discovery toast/flash
 	FString Banner;
@@ -617,6 +729,8 @@ public:
 	UTextureRenderTarget2D* Portrait(int32 Card) const;
 	// live 3D portrait of any unit, keyed by EUnit, for the Fusion Codex (null until built)
 	UTextureRenderTarget2D* CodexPortrait(EUnit Type) const;
+	// live 3D portrait of a Murk type for the bestiary page (null until built)
+	UTextureRenderTarget2D* MurkPortrait(EEnemy Type) const;
 
 	// HUD reports what it drew (used by the self-test)
 	bool bHudDrewGlow = false;
@@ -647,6 +761,7 @@ private:
 	void BuildField();            // (re)builds the width-dependent board (lawn, surroundings, keep) at the current FieldCols
 	void BuildPortraits();
 	void BuildCodexPortraits();   // one studio per unit for the Fusion Codex, captured only while the book is open
+	void BuildMurkPortraits();    // one studio per Murk type for the bestiary page
 	void SetupTitleDemo();
 	void ClearRun();
 	void Simulate(float Dt);
@@ -669,9 +784,9 @@ private:
 	static bool ParseScoreLine(const FString& Line, FScore& Out);   // one HighScores.csv row; false for the header / junk
 	void LoadDiscovered();                 // restore which recipes the player has found (keyed by result name, reorder-safe)
 	void SaveDiscovered() const;           // persist Discovered; skipped on test/automation runs
-	bool Discover(int32 RecipeIdx);        // mark a recipe found; returns true only when it was newly discovered
+	bool Discover(int32 RecipeIdx);        // mark a recipe found (a Codex index: triads follow the recipes); true only when new
 public:
-	bool IsDiscovered(int32 RecipeIdx) const;   // read by the HUD (Codex book + card almanac gating)
+	bool IsDiscovered(int32 RecipeIdx) const;   // read by the HUD (Codex book + card almanac gating); a Codex index
 	int32 DiscoveredCount() const;              // read by the HUD (Codex counter)
 	int32 WaysKnown(EUnit Result) const;        // how many of the recipes making Result have been fused
 private:
@@ -685,9 +800,12 @@ private:
 	void ApplyGraphics();
 	void TickPortraits(float Dt);
 	void TickCodexPortraits(float Dt);   // refresh the codex studios a few at a time, only while the book is open
+	void RebuildSkinPortraits(EUnit Type);   // swap that unit's card and Codex studio actors for freshly skinned ones
+	TArray<EUnit> SkinRebuildQueue;          // units whose portraits rebuild on the next frame (one per frame)
 	int32 PortraitTurn = 0;
 	float PortraitWait = 0.f;
 	int32 CodexTurn = 0;
+	int32 MurkTurn = 0;
 	bool bCampaignDevFlags = false;  // --level / --level-picker / --campaign-cleared faked progress: don't save it
 	bool bTestRun = false;          // screenshot or self-test: never read or write the saved choice
 
@@ -708,7 +826,9 @@ private:
 	// what dropping the glove's carried defender on (Row,Col) does; OutRecipe is the ultimate recipe, OutFee its
 	// glow fee (or the raft cost for a Move). Shared by TryPlace and the hover hint.
 	EGloveDrop ResolveGloveDrop(int32 Row, int32 Col, int32& OutRecipe, int32& OutFee) const;
-	void CelebrateFusion(int32 Row, int32 Col, int32 RIdx);   // fusion juice + Codex discovery toast for a fresh result
+	void CelebrateFusion(int32 Row, int32 Col, int32 RIdx);   // fusion juice + Codex discovery toast for a fresh result (RIdx: a Codex index)
+	// Phase 4 triad for Card dropped on (Row, Col): a Triads() index with the catalyst's column, or -1 (never under Mirrorglass)
+	int32 TriadAt(int32 Row, int32 Col, EUnit Card, int32& OutCatCol) const;
 	void PlaceUnit(int32 Row, int32 Col, EUnit Type);
 	void RemoveUnit(int32 Row, int32 Col);
 	bool ScreenToCell(const FVector2D& Screen, int32& Row, int32& Col) const;
@@ -803,6 +923,16 @@ private:
 	TArray<TObjectPtr<UTextureRenderTarget2D>> CodexPortraits;   // indexed by (int32)EUnit
 	UPROPERTY()
 	TArray<TObjectPtr<USceneCaptureComponent2D>> CodexCams;
+	UPROPERTY()
+	TArray<TObjectPtr<APrismPiece>> CardPortraitActors;    // the card studios' defenders, indexed like CardUnits() (retained for skins)
+	UPROPERTY()
+	TArray<TObjectPtr<APrismPiece>> CodexPortraitActors;   // the Codex studios' defenders, indexed by (int32)EUnit
+	UPROPERTY()
+	TArray<TObjectPtr<USceneCaptureComponent2D>> CodexCamsByUnit;   // indexed by (int32)EUnit (the Wardrobe portrait)
+	UPROPERTY()
+	TArray<TObjectPtr<UTextureRenderTarget2D>> MurkPortraits;   // indexed by (int32)EEnemy
+	UPROPERTY()
+	TArray<TObjectPtr<USceneCaptureComponent2D>> MurkCams;
 	UPROPERTY()
 	TObjectPtr<APostProcessVolume> LookVolume;
 	UPROPERTY()

@@ -202,11 +202,16 @@ enum class EUnit : uint8
 	Cinderfall,   // Cindermortar + Magmapult
 	Hoarveil,     // Blizzard + Whiteout
 	Quakespire,   // SlamKeep + Thornkeep
+	// ---- Phase 4 (appended; enums are append-only): six tier-1 fusions and two tier-2 triad results
+	Frostwick, Embermist, Rimejaw, Skipshard, Slagcairn, Quarrystone,
+	Hoarlight, Cinderveil,
 	Count
 };
 // the tier ranges in PrismData::Tier() rely on this order
 static_assert(EUnit::Sunhaven < EUnit::Glowcairn && EUnit::Glowcairn < EUnit::Lumenarch
 	&& EUnit::Lumenarch < EUnit::Quakespire && EUnit::Quakespire < EUnit::Count, "EUnit tier ranges out of order");
+// the Phase 4 block sits after every older range (Tier() names Hoarlight and Cinderveil explicitly)
+static_assert(EUnit::Quakespire < EUnit::Frostwick && EUnit::Cinderveil < EUnit::Count, "EUnit Phase 4 block out of order");
 
 enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colossus, Flagbearer, Pagehusk, Doorguard, Charger, Imp,
 	// movement archetypes - they change how a lane is threatened, not just how tanky it is
@@ -218,6 +223,8 @@ enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colos
 	Siphon,    // leeches your glow reserve while it walks the lane - it costs you economy, not just a defender; kill it quickly
 	Surge,     // periodically whips itself into a brief frenzy - faster and biting harder for a short window, then settles; time your burst for the lull
 	Warden,    // holds a frontal shield that eats straight bolts head-on - flank it with back-bolts or go over it with lobs/sprays
+	// ---- Phase 4 (appended): ten Murk foes, each with one distinct mechanic (see BuildEnemies); Gloomwright is placed, never rolled
+	Gleamhoarder, Veilshade, Ashwraith, Skein, Gloamer, Stillcrust, Broodmire, Murkbloat, Ebbrise, Gloomwright,
 	Count };
 
 // Run difficulty - scales enemy durability, pace and wave size (menu-selectable)
@@ -330,6 +337,20 @@ struct FEnemyDef
 	float SurgeInterval = 0.f;  // >0: seconds between the onset of each self-frenzy; 0 disables the behavior
 	float SurgeDuration = 0.f;  // seconds each frenzy lasts once it begins
 	float SurgeMult = 1.f;      // movement & bite-cadence multiplier applied while frenzied (1 = no change)
+	// ---- Phase 4 behaviour fields (all default off; read by later chunks)
+	FString Blurb;              // one-line bestiary note
+	bool bHoards = false;       // carries glow it drops on death
+	float CloakUntil = 0.f;     // >0: unseen by bolts until it walks past this column
+	bool bChillProof = false;   // ignores slows
+	float ShiftAtX = 0.f;       // >0: changes lane once at this column
+	float DimRadius = 0.f;      // >0: dims defenders within this many tiles
+	float CalcifySec = 0.f, CalcifyInterval = 0.f;   // >0: hardens for CalcifySec every CalcifyInterval
+	EEnemy SummonInto = EEnemy::Murkling;            // what it summons (with SummonInterval)
+	int32 SummonCap = 0;        // >0: most summons alive at once
+	float DeathBlast = 0.f;     // >0: damage dealt to defenders around it on death
+	int32 DeathBlastRadius = 0; // tiles
+	float ReviveFrac = 0.f, ReviveDelay = 0.f;       // >0: rises once with this HP fraction after this delay
+	bool bMiniBoss = false;
 };
 
 // A run difficulty: multipliers applied to every enemy and to wave size at spawn time.
@@ -341,6 +362,9 @@ struct FDifficultyDef
 	float BudgetMult = 1.f;    // wave budget (how many enemies a wave spends)
 	FLinearColor Tint = FLinearColor::White;
 	FString Blurb;
+	FString LegacyName;        // the pre-Phase-4 name: old Difficulty.txt saves and the --difficulty switch still match it
+	float GlowMult = 1.f;      // glow income (CollectMote is the one choke point); start glow is never scaled
+	float FacetMult = 1.f;     // replay Facet payouts only; first-clear amounts are never scaled
 };
 
 // A run mutator: the same three multipliers, composed on top of the difficulty's.
@@ -361,6 +385,17 @@ struct FRecipe
 	EUnit B;        // dropped card
 	EUnit Result;
 	bool bOrdered;  // true: A must be the placed one (upgrade path)
+	uint8 Gate = 0; // 0 = always open; g > 0 = open only while bit g-1 of the P4 mask is set (PrismData::RecipeOpen)
+};
+
+// A three-way fusion: A placed, B dropped on it while Cat sits beside it (Phase 4; gated like recipes)
+struct FTriad
+{
+	EUnit A;
+	EUnit B;
+	EUnit Cat;
+	EUnit Result;
+	uint8 Gate;
 };
 
 // --- Puzzle mode: hand-authored boards with a fixed loadout and a win goal. ---
@@ -397,11 +432,66 @@ struct FPuzzleDef
 // What dropping the selected card on a tile does (PrismData::ResolveCardDrop)
 enum class EDrop : uint8 { Place, RankUp, MaxRank, Fuse, NoRecipe };
 
+// ---- Phase 4 cosmetics and the Geode (declared before FMeta, which holds them)
+enum class ESkinSrc : uint8 { Facets, Feat, Geode };
+
+struct FSkinDef
+{
+	FString Id;
+	EUnit Unit = EUnit::None;
+	FString Name;
+	FLinearColor Color = FLinearColor::White, Accent = FLinearColor::White, Trail = FLinearColor::White;
+	uint8 Extra = 0;
+	ESkinSrc Src = ESkinSrc::Facets;
+	int32 Price = 0;
+	int32 Key = 0;
+};
+
+struct FGeodeSocket
+{
+	int8 Hue = -1;        // -1 = empty
+	int32 GrowthMin = 0;
+};
+
+struct FGeode
+{
+	int64 HighWater = 0;
+	FGeodeSocket S[6];
+	uint8 HuesHarvested = 0;
+	int32 BoonGlow = 0;
+	TArray<FGeodeSocket> Queue;       // nodules waiting for a free socket (at most GeodeQueueMax); they do not grow
+	TArray<FString> Src;              // ids of the sources that already granted a nodule ("L3", "M3.2", "V10", "T.<id>")
+	bool operator==(const FGeode& O) const
+	{
+		if (HighWater != O.HighWater || HuesHarvested != O.HuesHarvested || BoonGlow != O.BoonGlow || Src != O.Src || Queue.Num() != O.Queue.Num()) return false;
+		for (int32 i = 0; i < 6; ++i) if (S[i].Hue != O.S[i].Hue || S[i].GrowthMin != O.S[i].GrowthMin) return false;
+		for (int32 i = 0; i < Queue.Num(); ++i) if (Queue[i].Hue != O.Queue[i].Hue || Queue[i].GrowthMin != O.Queue[i].GrowthMin) return false;
+		return true;
+	}
+};
+
 // Persistent meta progress (Saved/Meta.txt): the Facet currency and the upgrade item shop ranks
 struct FMeta
 {
 	int32 Facets = 0;
 	int32 Ranks[3] = { 0, 0, 0 };   // Prism Lens, Quartz Rind, Quickglass: 0..3
+	// ---- Phase 4
+	uint32 P4Bought = 0;              // P4 mask bits bought outright
+	uint32 MurkSeen = 0;              // bit e = EEnemy e met at least once (the Codex Murk page)
+	TArray<FString> SkinsOwned;
+	TMap<EUnit, FString> SkinSel;
+	TMap<int32, uint8> Marks;         // level index -> difficulty bits cleared (bit d = EDifficulty d, lower bits always set too)
+	FGeode Geode;
+};
+
+// The save-derived counts the four skin feats read (PrismData::FeatMet); no achievement store
+struct FFeatInputs
+{
+	int32 Discovered = 0;            // recipes discovered
+	int32 UltDiscovered = 0;         // ultimate (tier-3) recipes discovered
+	int32 UltTotal = 0;              // ultimate recipes in the table
+	int32 VigilBest = 0;             // best Vigil watch
+	uint8 LastLevelMarks = 0;        // difficulty bits cleared on the last campaign level
 };
 
 // Board rules for the campaign (and the --board test flag)
@@ -426,6 +516,8 @@ struct FLevelDef
 	int32 BeltId = -1;       // Belts() index: a Shardstream level deals free cards instead of using glow, or -1
 	int32 BossId = -1;       // Bosses() index: a rule-changing boss closes the level, or -1
 	TArray<EEnemy> NewFoes;  // newer foes this level introduces (mixed into its waves)
+	uint8 RecipeGate = 0;    // Phase 4: clearing this level opens P4 mask bit RecipeGate-1 (0 = none)
+	EEnemy FinalWaveExtra = EEnemy::Count;   // Phase 4: an extra foe with the last wave (Count = none)
 };
 
 // ---- Phase 3: board rules, trials, belts and bosses (own design) ----
@@ -536,6 +628,13 @@ namespace PrismData
 	const TArray<FBossDef>& Bosses();
 	EUnit FuseResult(EUnit Placed, EUnit Card);
 	int32 RecipeIndex(EUnit Placed, EUnit Card);   // index into Recipes() for this ordered/unordered pair, or -1
+	// The P4 mask: which gated recipes are open. Set by the Director (cleared levels' RecipeGate bits | bought bits);
+	// 0 in tests unless a test sets it. FuseResult and RecipeIndex skip a recipe whose Gate is closed.
+	void SetP4Mask(uint32 Mask);
+	uint32 P4Mask();
+	inline bool RecipeOpen(uint8 Gate, uint32 Mask) { return Gate == 0 || (Gate <= 32 && ((Mask >> (Gate - 1)) & 1u) != 0); }
+	// matches a difficulty's Name or LegacyName, case-insensitively (Difficulty.txt and --difficulty)
+	bool ParseDifficulty(const FString& Text, EDifficulty& Out);
 	// 0 = base card, 1 = fusion, 2 = apex, 3 = ultimate, -1 = None (by explicit enum ranges, not position)
 	int32 Tier(EUnit U);
 	// what a card drop does on a tile holding Placed at Level; OutRecipe = index into Recipes() for Fuse, else -1.
@@ -543,13 +642,28 @@ namespace PrismData
 	EDrop ResolveCardDrop(EUnit Placed, int32 Level, EUnit Card, bool bForceRank, int32& OutRecipe);
 	FString RecipeKey(int32 RecipeIdx);            // "Glowbud+Basalt Block>Glowcairn", or "" when out of range
 	int32 RecipeFromKey(const FString& Key);       // inverse of RecipeKey, or -1
-	int32 WaysTotal(EUnit Result);                 // how many recipes make Result
+	int32 WaysTotal(EUnit Result);                 // how many recipes and triads make Result
+	// Phase 4 triads, in their own table so the pairwise recipetable checks stay meaningful
+	const TArray<FTriad>& Triads();
+	// the open triad for Card dropped on Placed with Left / Right the units beside it in the lane, or -1;
+	// bCatRight says which side the catalyst stands on
+	int32 FindTriad(EUnit Placed, EUnit Card, EUnit Left, EUnit Right, bool& bCatRight);
+	FString TriadKey(int32 TriadIdx);              // "Glowbud+Mistcap+Rime Prism>Hoarlight", or "" when out of range
+	// the Codex index space: [0, Recipes) are pair recipes, [Recipes, Recipes + Triads) are triads
+	int32 CodexCount();
+	EUnit CodexResult(int32 Idx);
+	uint8 CodexGate(int32 Idx);
+	int32 GateLevel(uint8 Gate);                   // the level index whose RecipeGate is Gate, or -1 (a shop gate)
+	FString GateLockText(uint8 Gate);              // "Locked: clear Day 12" / "Locked: Facet shop"
 	const TCHAR* CardKeyLabel(int32 CardIdx);      // number-key badge for card i, "" past the end
 	constexpr int32 NumCardKeys = 13;              // card hotkeys 1-9 0 - = Backspace (labels and controller keys both assert it)
 	// Saved/Discovered.csv: "#v2", then one RecipeKey per fused recipe. A legacy file (no header) lists result names
 	// and credits only the FIRST recipe for each, so alternate routes start unfused. Fused is resized to Recipes().Num().
 	FString SerializeDiscovered(const TArray<bool>& Fused);
 	void ParseDiscovered(const TArray<FString>& Lines, TArray<bool>& Fused);
+	// the same file with fused triads appended as TriadKey lines (older builds ignore keys they do not know)
+	FString SerializeDiscovered(const TArray<bool>& Fused, const TArray<bool>& TriadFused);
+	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused);
 	int32 FacetsForClear(int32 LevelIdx, bool bFirst);
 	FString SerializeMeta(const FMeta& M);
 	bool ParseMeta(const FString& Text, FMeta& Out);   // true if any known key was read; unknown keys ignored, values clamped
@@ -566,4 +680,45 @@ namespace PrismData
 	const TCHAR* ItemShort(int32 Item);            // Lens, Rind, Quickglass (messages and hints)
 	// would item k change a defender of type T? The Lens needs some damage, Quickglass some timer; the Rind fits all
 	bool ItemApplies(int32 Item, EUnit T);
+	// ---- the Geode: 6 sockets (2 rows x 3), nodules of 6 hues growing Nodule -> Druse -> Spar -> Crown in real minutes
+	constexpr int32 GeodeSockets = 6;
+	constexpr int32 GeodeHues = 6;
+	constexpr int32 GeodeQueueMax = 6;
+	constexpr int32 GeodeMaxGrowth = 720;          // minutes; Crown
+	constexpr int64 GeodeClockCap = 43200;         // seconds of real time credited at most per advance (12h)
+	constexpr int32 GeodeTemperMin = 20;           // minutes a won run adds to every occupied socket
+	constexpr int32 GeodeBoonGlow = 50;            // start glow the next eligible run gets after a harvest
+	int32 GeodeStage(int32 GrowthMin);             // 0 Nodule <120, 1 Druse <360, 2 Spar <720, 3 Crown
+	int32 GeodeStageStart(int32 Stage);            // minutes at which Stage begins (0 / 120 / 360 / 720)
+	const TCHAR* GeodeStageName(int32 Stage);
+	const TCHAR* GeodeHueName(int32 Hue);          // Lumen, Ember, Rime, Volt, Basalt, Murkglass
+	FLinearColor GeodeHueColor(int32 Hue);
+	// does socket i have an orthogonal neighbour (same row left/right, or i +- 3) of the same hue?
+	bool GeodeResonant(const FGeode& G, int32 Socket);
+	// High-water-mark clock: the first call only sets HighWater; a later Now credits min(Now - HighWater, 12h) and
+	// moves HighWater up; a Now at or below HighWater (a clock rollback) credits nothing and leaves HighWater alone.
+	// Every occupied socket grows by (credit minutes + TemperMin), x5/4 when resonant, capped at Crown. Returns the minutes.
+	int32 GeodeAdvance(FGeode& G, int64 Now, int32 TemperMin);
+	// a new nodule from source SrcId (each id grants once): first empty socket, else the queue; when both are full
+	// nothing is added and the source stays unspent, so it can grant again later
+	bool GeodeAddNodule(FGeode& G, int32 Hue, const FString& SrcId);
+	// harvest a Crown: pays 12 Facets (+4 resonant), marks the hue harvested (bNewHue on the first time: that hue's
+	// Geode skin unlocks), sets the start-glow boon, empties the socket and pulls the queue head into it
+	bool GeodeHarvest(FGeode& G, int32 Socket, int32& OutFacets, bool& bNewHue);
+	// swap socket i with the queue head (an empty socket just takes it); false when the queue is empty
+	bool GeodeSwap(FGeode& G, int32 Socket);
+	bool GeodeHueOwned(const FGeode& G, int32 Hue);   // the E2 rule for a Geode skin: its hue was harvested once
+	bool GeodeAnyCrown(const FGeode& G);
+	// ---- skins (spec E): 16 cosmetic looks on 13 defenders. They only recolour the art; FUnitDef is never written
+	const TArray<FSkinDef>& Skins();
+	const FSkinDef* SkinById(const FString& Id);
+	const TArray<EUnit>& SkinUnits();              // the 14 units that have skins (the E1 table), in table order
+	void SkinsFor(EUnit U, TArray<const FSkinDef*>& Out);   // that unit's skins in table order (at most 2)
+	// feat 0: 20 recipes discovered; 1: Vigil best watch >= 20; 2: last campaign level cleared on Shatterpoint or
+	// higher; 3: every ultimate recipe discovered
+	bool FeatMet(int32 Key, const FFeatInputs& In);
+	const TCHAR* FeatText(int32 Key);              // "discover 20 recipes" ...
+	// the E2 rule: Facet skins by purchase, Feat skins by FeatMet, Geode skins by a harvested hue (bReveal: all)
+	bool SkinOwned(const FSkinDef& S, const TArray<FString>& Bought, const FGeode& G, const FFeatInputs& In, bool bReveal = false);
+	void PruneSkinSel(FMeta& M, const FFeatInputs& In);   // drop every selection of a skin that is not owned
 }

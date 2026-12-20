@@ -5,6 +5,47 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Murk foes, new defenders, the Geode, skins and difficulty tiers
+
+- **Ten new Murk foes**:
+  - Gleamhoarder, Veilshade, Ashwraith, Skein, Gloamer, Stillcrust, Broodmire,
+    Murkbloat and Ebbrise.
+  - The **Gloomwright** mini-boss.
+  - All ten appear in campaign levels and in the new **Murk bestiary** page of the Codex
+    (`/` switches between recipes and the bestiary).
+- **Eight new defenders from fusion**:
+  - Six tier-1 units: Frostwick, Embermist, Rimejaw, Skipshard, Slagcairn and
+    Quarrystone.
+  - Two tier-2 apex units: Hoarlight and Cinderveil.
+  - They come from 13 new pair recipes and 3 three-way triads.
+  - Two Facet Shop rows (60 and 90 Facets) open further recipe gates.
+  - The Codex now pages (`,` and `.`).
+- **The Geode** (G on the title screen, or the new pill):
+  - Six crystal sockets grow nodules in six hues while you are away and after won runs.
+  - Harvest a grown Crown for Facets. Matching neighbours resonate and grow faster.
+  - First harvest of a hue unlocks its Geode skin.
+  - A ready Crown gives a start-glow boon on your next run.
+- **Wardrobe** (A on the title screen, or the new pill): 16 cosmetic skins for 14
+  defenders. Skins are bought with Facets, earned by feats or grown in the Geode, and
+  they never change stats.
+- **Four difficulty tiers**:
+  - The tiers are Glimmer, Steadfast (the old Normal, unchanged), Shatterpoint and
+    Blackglass. Old difficulty names still load.
+  - Each tier scales foe health, glow and Facet payouts.
+  - Clearing a level on a tier earns a **Mark**, shown as dots on the campaign map and
+    in the card picker.
+  - New Shatterpoint and Blackglass marks pay bonus Facets and grant Geode nodules.
+- 12 new self-test steps (57 in total).
+- Test switches: `--open=geode|wardrobe|murk`, `--geode-fill`, `--geode-now`,
+  `--p4-reveal`, `--skin=Unit:Id`, `--codex-page=N` and `--gloom-shot`.
+
+### Fixed
+
+- Riddle 3, "Over the Wall", passes its puzzle-test again. The test had no setup
+  for it.
+- Brute now checks its maximum health correctly.
+- Every wave-health total is now scaled by the difficulty's health multiplier.
+
 ### Added — Campaign with five boards
 
 - **Campaign map** (W on the title screen, or the "Campaign" pill): 15 levels in five

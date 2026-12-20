@@ -198,6 +198,13 @@ void APrismPiece::SetPartColor(int32 Index, const FLinearColor& Color)
 	ApplyColors();
 }
 
+void APrismPiece::SetAllColors(const TArray<FLinearColor>& Cols)
+{
+	if (Cols.Num() != BaseColors.Num()) return;
+	BaseColors = Cols;
+	ApplyColors();
+}
+
 void APrismPiece::SetBrightness(float Mul)
 {
 	if (FMath::IsNearlyEqual(Mul, Brightness)) return;

@@ -420,10 +420,10 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	using namespace PrismArtLocal;
 	APrismPiece* P = NewPiece(At);
 	if (!P) return nullptr;
-	const FUnitDef& D = PrismData::Unit(Type);
 	FArt F(P, Assets);
-	const FLinearColor C = D.Color;
-	const FLinearColor Ac = D.Accent;
+	// the selected skin's colours (spec E3), else the def's; FUnitDef itself is never touched
+	FLinearColor C, Ac;
+	SkinColors(Type, C, Ac);
 
 	switch (Type)
 	{
@@ -932,11 +932,133 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		break;
 	}
 
+	// ---- Phase 4 defenders (appended recipe results)
+	case EUnit::Frostwick:
+	case EUnit::Hoarlight:
+	{
+		GlowbudPlant(F, C, Type == EUnit::Hoarlight);
+		// a crown of rime shards around the bloom: the cold glow that numbs whatever bites it
+		const int32 NShard = Type == EUnit::Hoarlight ? 7 : 5;
+		for (int32 k = 0; k < NShard; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * (360.f / NShard) + 15.f);
+			const FVector Dir(FMath::Cos(Ang) * 0.7f, FMath::Sin(Ang) * 0.7f, 1.f);
+			const FVector Foot(FMath::Cos(Ang) * 24.f, FMath::Sin(Ang) * 24.f, 2.f);
+			F.Part(EShape::Gem, Foot + FVector(0, 0, 8), FVector(0.07f, 0.07f, 0.18f - (k % 2) * 0.04f), Alpha(FLinearColor(0.75f, 0.94f, 1.f), 0.75f), PointZ(Dir), -1, EMat::Ghost, false);
+		}
+		const int32 Aura = F.Group(FVector(0, 0, 2), R0, -1);
+		F.Anim(Aura, EAnim::Spin, 18.f, 1.f);
+		F.Part(EShape::Ring, FVector::ZeroVector, FVector(0.42f, 0.42f, 0.5f), Mul(Ac, 1.5f), R0, Aura, EMat::Glow, false);
+		if (Type == EUnit::Hoarlight)
+		{
+			const int32 Orb = F.Group(FVector(0, 0, 78), R0, -1);
+			F.Anim(Orb, EAnim::Bob, 2.f, 1.1f);
+			const int32 Core = F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.08f), FLinearColor(0.7f, 1.3f, 2.2f), R0, Orb, EMat::Glow, false);
+			F.AnimPart(Core, EAnim::Pulse, 0.2f, 1.6f);
+		}
+		break;
+	}
+	case EUnit::Embermist:
+	case EUnit::Cinderveil:
+	{
+		const int32 Cap = Mushroom(F, C, Ac, true);
+		// a smouldering cap: ember vents that breathe with the spray
+		const int32 NVent = Type == EUnit::Cinderveil ? 5 : 3;
+		for (int32 k = 0; k < NVent; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * (360.f / NVent) + 40.f);
+			const int32 Vent = F.Group(FVector(FMath::Cos(Ang) * 16.f, FMath::Sin(Ang) * 16.f, 18.f), R0, Cap);
+			F.Anim(Vent, EAnim::Pulse, 0.18f, 2.f + k * 0.3f, k * 1.3f);
+			F.Part(EShape::Drop, FVector::ZeroVector, FVector(0.05f, 0.05f, 0.1f), k % 2 ? FLinearColor(2.4f, 1.2f, 0.2f) : FLinearColor(2.2f, 0.55f, 0.08f), R0, Vent, EMat::Glow, false);
+		}
+		if (Type == EUnit::Cinderveil)
+			F.Part(EShape::Torus, FVector(0, 0, 8), FVector(0.62f, 0.62f, 0.25f), Mul(Ac, 1.7f), R0, Cap, EMat::Glow, false);
+		break;
+	}
+	case EUnit::Rimejaw:
+	{
+		Soil(F, 1.f);
+		for (int32 k = 0; k < 4; ++k)
+			F.Part(EShape::Leaf, FVector(0, 0, 3), FVector(0.44f, 0.24f, 0.22f), k % 2 ? Mul(Ac, 0.8f) : Ac, FRotator(10, k * 90.f + 45.f, 0));
+		const int32 Sway = Stalk(F, FVector(-4, 0, 0), 38.f, 0.13f, Ac, 0.5f);
+		const int32 Head = F.Group(FVector(4, 0, 46), FRotator(0, 20, 0), Sway);
+		const int32 Nod = F.Group(FVector::ZeroVector, R0, Head);
+		F.Anim(Nod, EAnim::Pitch, 6.f, 0.6f);
+		F.Part(EShape::Sphere, FVector(-6, 0, 6), FVector(0.4f, 0.38f, 0.36f), C, R0, Nod, EMat::Gloss);
+		F.Part(EShape::Sphere, FVector(8, 0, 0), FVector(0.3f, 0.28f, 0.12f), FLinearColor(0.2f, 0.35f, 0.6f), R0, Nod, EMat::Gloss, false);
+		const int32 Upper = F.Group(FVector(-2, 0, 3), FRotator(14, 0, 0), Nod);
+		F.Anim(Upper, EAnim::Pitch, 8.f, 0.8f);
+		F.Part(EShape::Dome, FVector(10, 0, 0), FVector(0.38f, 0.35f, 0.26f), C, R0, Upper, EMat::Gloss);
+		// icicle fangs instead of bone ones
+		for (int32 k = 0; k < 5; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(-60.f + k * 30.f);
+			F.Part(EShape::Gem, FVector(10.f + FMath::Cos(Ang) * 16.f, FMath::Sin(Ang) * 15.f, -3.f), FVector(0.03f, 0.03f, 0.08f), Alpha(FLinearColor(0.8f, 0.95f, 1.f), 0.85f), FRotator(180, 0, 0), Upper, EMat::Ghost, false);
+		}
+		for (int32 k = 0; k < 3; ++k)
+			F.Part(EShape::Gem, FVector(-4.f + k * 6.f, (k - 1) * 9.f, 18.f), FVector(0.06f, 0.06f, 0.14f), Alpha(FLinearColor(0.75f, 0.92f, 1.f), 0.75f), FRotator(-15.f, 0, (k - 1) * 20.f), Upper, EMat::Ghost, false);
+		Eyes(F, Upper, FVector(4, 0, 12), 9.f, 0.08f, 1.f, 16.f);
+		F.Part(EShape::Dome, FVector(8, 0, -2), FVector(0.35f, 0.32f, 0.2f), Mul(C, 0.85f), FRotator(0, 0, 180), Nod, EMat::Gloss);
+		break;
+	}
+	case EUnit::Skipshard:
+	{
+		const int32 Cup = Pult(F, C, FLinearColor(0.55f, 0.5f, 0.62f));
+		// a flat, faceted skipping stone that glints between hops
+		F.Part(EShape::Gem, FVector(0, 0, 4), FVector(0.16f, 0.16f, 0.07f), Mix(Ac, White, 0.25f), FRotator(0, 30, 0), Cup, EMat::Gloss, false);
+		const int32 Glint = F.Part(EShape::Sphere, FVector(2, 0, 7), FVector(0.03f), Mul(Ac, 2.2f), R0, Cup, EMat::Glow, false);
+		F.AnimPart(Glint, EAnim::Pulse, 0.5f, 2.6f);
+		break;
+	}
+	case EUnit::Quarrystone:
+	{
+		const int32 Cup = Pult(F, C, FLinearColor(0.34f, 0.31f, 0.28f));
+		F.Part(EShape::RockC, FVector(0, 0, 6), FVector(0.2f), FLinearColor(0.46f, 0.43f, 0.4f), R0, Cup);
+		F.Part(EShape::RockB, FVector(4, 4, 13), FVector(0.08f), FLinearColor(0.52f, 0.48f, 0.42f), R0, Cup, EMat::Matte, false);
+		F.Part(EShape::Cube, FVector(0, 0, 1), FVector(0.03f, 0.24f, 0.03f), Mul(Ac, 1.6f), R0, Cup, EMat::Glow, false);
+		break;
+	}
+	case EUnit::Slagcairn:
+	{
+		const int32 Body = Boulder(F, C, 1.05f, 86.f, 83, false, 24.f);
+		// molten seams between the stacked stones
+		FRandomStream S(83);
+		for (int32 k = 0; k < 6; ++k)
+		{
+			const FVector P0 = OnBoulder(86.f, 1.05f, S.FRandRange(-100.f, 100.f), S.FRandRange(-20.f, 50.f));
+			F.Part(EShape::Cube, P0, FVector(0.03f, 0.03f, S.FRandRange(0.12f, 0.22f)), Mul(Ac, 2.f), FRotator(S.FRandRange(-30.f, 30.f), S.FRandRange(0.f, 180.f), S.FRandRange(-40.f, 40.f)), Body, EMat::Glow, false);
+		}
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			const int32 Arm = F.Group(FVector(0, s * 42.f, 50), FRotator(0, 0, s * 10.f), Body);
+			F.Anim(Arm, EAnim::Pitch, 20.f, 0.45f, s > 0 ? 0.f : UE_PI);
+			F.Part(EShape::Capsule, FVector(8, 0, -12), FVector(0.22f, 0.22f, 0.3f), Mul(C, 1.1f), FRotator(-30, 0, 0), Arm);
+			F.Part(EShape::RockC, FVector(18, 0, -28), FVector(0.32f, 0.32f, 0.32f), Mul(C, 0.85f), FRotator(0, 30, 0), Arm);
+			F.Part(EShape::Sphere, FVector(26, 0, -28), FVector(0.07f), Mul(Ac, 2.2f), R0, Arm, EMat::Glow, false);
+		}
+		F.Part(EShape::Cylinder, FVector(20, 0, 1), FVector(0.4f, 0.55f, 0.02f), Mul(Ac, 1.4f), R0, Body, EMat::Glow, false);
+		break;
+	}
+
 	default:
 	{
 		FHeadLook L; Shooter(F, C, L);
 		break;
 	}
+	}
+	// a skin's Extra: bit 1 a glowing rim at the base, bit 2 three crown shards round the feet, in the skin's trail colour
+	if (const FSkinDef* Skin = ActiveSkin(Type))
+	{
+		const FLinearColor Tr = Skin->Trail;
+		if (Skin->Extra & 1)
+			F.Part(EShape::Torus, FVector(0, 0, 1), FVector(0.78f, 0.78f, 0.22f), Mul(Tr, 1.6f), R0, -1, EMat::Glow, false);
+		if (Skin->Extra & 2)
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const float Yaw = 30.f + k * 120.f;
+				const FVector Ps = FRotator(0, Yaw, 0).RotateVector(FVector(34, 0, 4));
+				F.Part(EShape::Gem, Ps, FVector(0.1f, 0.1f, 0.16f), Mul(Tr, 1.8f), FRotator(0, Yaw, 12), -1, EMat::Glow, false);
+			}
 	}
 	return P;
 }
@@ -1384,12 +1506,175 @@ APrismPiece* APrismDirector::BuildEnemyPiece(EEnemy Type, const FVector& At, int
 		}
 		break;
 	}
+	// ---- Phase 4 foes (p4c2): each keeps the shared Murk body and adds one silhouette that names its trick
+	case EEnemy::Gleamhoarder:
+	{
+		// a hunched thief under a bulging sack slung over its back, a stolen gold gem glinting at the mouth
+		const int32 Sack = F.Group(FVector(10, 0, 40), FRotator(-10, 0, 0), Torso);
+		F.Anim(Sack, EAnim::Bob, 1.5f, 2.4f);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.46f, 0.42f, 0.4f), Mix(Cloth2, FLinearColor(0.42f, 0.3f, 0.14f), 0.6f), R0, Sack, EMat::Matte);
+		F.Part(EShape::Torus, FVector(-4, 0, 16), FVector(0.16f, 0.16f, 0.12f), FLinearColor(0.2f, 0.14f, 0.07f), R0, Sack, EMat::Matte, false);   // the cinched neck
+		F.Part(EShape::Gem, FVector(-6, 0, 24), FVector(0.1f, 0.1f, 0.15f), Mul(D.ShellColor, 2.2f), FRotator(0, 0, 20), Sack, EMat::Glow, false);
+		for (int32 k = 0; k < 3; ++k)
+			F.Part(EShape::Sphere, FVector(-8.f + k * 6.f, (k - 1) * 9.f, 19.f), FVector(0.04f), Mul(D.ShellColor, 1.8f), R0, Sack, EMat::Glow, false);   // spilled glints
+		F.Part(EShape::Capsule, FVector(-6, 12, 32), FVector(0.06f, 0.06f, 0.36f), Mul(Cloth, 0.7f), FRotator(0, 0, -40), Torso, EMat::Matte, false);   // the strap
+		break;
+	}
+	case EEnemy::Veilshade:
+	{
+		// a hooded walker wrapped in a drifting translucent veil (the veil is what fades while it is cloaked)
+		F.Part(EShape::Cone, FVector(-2, 0, 74), FVector(0.4f, 0.4f, 0.42f), Mul(D.Color, 1.2f), FRotator(-8, 0, 0), Torso, EMat::Matte, false);   // the peaked hood
+		const int32 Veil = F.Group(FVector(0, 0, 30), R0, Torso);
+		F.Anim(Veil, EAnim::Roll, 4.f, 0.8f);
+		F.Part(EShape::Cone, FVector(0, 0, 0), FVector(0.72f, 0.72f, 0.95f), Alpha(Mul(D.ShellColor, 1.3f), 0.32f), R0, Veil, EMat::Ghost, false);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 90.f + 45.f);
+			F.Part(EShape::Drop, FVector(FMath::Cos(Ang) * 20.f, FMath::Sin(Ang) * 20.f, -20.f), FVector(0.1f, 0.1f, 0.22f), Alpha(D.ShellColor, 0.28f), FRotator(180, 0, 0), Veil, EMat::Ghost, false);
+		}
+		for (int32 s = -1; s <= 1; s += 2)
+			F.Part(EShape::Sphere, FVector(-20, s * 6.f, 70), FVector(0.05f), Mul(D.ShellColor, 2.4f), R0, Torso, EMat::Glow, false);   // pale eyes in the hood
+		break;
+	}
+	case EEnemy::Ashwraith:
+	{
+		// a cinder spirit: a ring of ember shards orbiting the chest and a smoking crown of flakes
+		const int32 Ring = F.Group(FVector(0, 0, 36), R0, Torso);
+		F.Anim(Ring, EAnim::Spin, 90.f, 1.f);
+		for (int32 k = 0; k < 6; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 60.f);
+			F.Part(EShape::Gem, FVector(FMath::Cos(Ang) * 26.f, FMath::Sin(Ang) * 26.f, (k % 2) * 6.f), FVector(0.05f, 0.05f, 0.12f), Mul(D.ShellColor, 2.f), FRotator(20, k * 60.f, 0), Ring, EMat::Glow, false);
+		}
+		F.Part(EShape::Sphere, FVector(-4, 0, 30), FVector(0.42f, 0.46f, 0.36f), Alpha(Mul(D.ShellColor, 1.2f), 0.25f), R0, Torso, EMat::Ghost, false);   // heat haze
+		for (int32 k = 0; k < 4; ++k)
+			F.Part(EShape::Cone, FVector(-2.f + (k % 2) * 4.f, (k - 1.5f) * 6.f, 78.f), FVector(0.04f, 0.04f, 0.12f), Mix(D.ShellColor, FLinearColor(0.15f, 0.12f, 0.1f), 0.4f), FRotator((k - 1.5f) * 10.f, 0, 0), Torso, EMat::Gloss, false);
+		break;
+	}
+	case EEnemy::Skein:
+	{
+		// two thin bodies knotted together at the waist by a glowing thread - the one that slips lanes
+		const int32 Twin = F.Group(FVector(6, 18, 4), R0, Torso);
+		F.Anim(Twin, EAnim::Roll, 6.f, 1.3f, 1.2f);
+		F.Part(EShape::Capsule, FVector(0, 0, 22), FVector(0.34f, 0.36f, 0.42f), Mul(Cloth, 1.1f), R0, Twin, EMat::Matte);
+		F.Part(EShape::Sphere, FVector(0, 0, 50), FVector(0.3f), Skin, R0, Twin);
+		F.Part(EShape::Sphere, FVector(-11, 0, 52), FVector(0.05f), EyeC, R0, Twin, EMat::Glow, false);
+		const int32 Knot = F.Group(FVector(0, 9, 22), R0, Torso);
+		F.Anim(Knot, EAnim::Spin, 120.f, 1.f);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.3f, 0.3f, 0.12f), Mul(D.ShellColor, 1.9f), FRotator(90, 0, 0), Knot, EMat::Glow, false);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.26f, 0.26f, 0.1f), Mul(D.ShellColor, 1.5f), FRotator(0, 0, 90), Knot, EMat::Glow, false);
+		break;
+	}
+	case EEnemy::Gloamer:
+	{
+		// a lamplighter in reverse: a hooded walker holding up a dark lantern that drinks the light around it
+		const int32 Lamp = F.Group(FVector(-14, 26, 76), R0, Torso);
+		F.Anim(Lamp, EAnim::Roll, 8.f, 1.f);
+		F.Part(EShape::Capsule, FVector(4, 0, -16), FVector(0.04f, 0.04f, 0.4f), FLinearColor(0.1f, 0.08f, 0.07f), R0, Lamp, EMat::Gloss, false);   // the pole
+		const int32 Cage = F.Group(FVector(0, 0, 4), R0, Lamp);
+		if (D.Armor > 0.f) ShellPart = Cage;
+		F.Part(EShape::Cylinder, FVector::ZeroVector, FVector(0.18f, 0.18f, 0.22f), Alpha(Mul(D.ShellColor, 0.5f), 0.55f), R0, Cage, EMat::Ghost, false);
+		F.Part(EShape::Cone, FVector(0, 0, 14), FVector(0.2f, 0.2f, 0.1f), FLinearColor(0.08f, 0.07f, 0.09f), R0, Cage, EMat::Gloss);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.1f), FLinearColor(0.12f, 0.02f, 0.25f), R0, Cage, EMat::Glow, false);   // the black-violet flame
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.75f), Alpha(FLinearColor(0.05f, 0.02f, 0.1f), 0.25f), R0, Cage, EMat::Ghost, false);   // the pool of gloom it casts
+		break;
+	}
+	case EEnemy::Stillcrust:
+	{
+		// a squat walker under a rock carapace; its jaw is a stone clamp that sets defenders still
+		const int32 Crust = F.Group(FVector(4, 0, 46), FRotator(-12, 0, 0), Torso);
+		if (D.Armor > 0.f) ShellPart = Crust;
+		F.Part(EShape::RockB, FVector::ZeroVector, FVector(0.62f, 0.6f, 0.42f), D.ShellColor, R0, Crust, EMat::Matte);
+		F.Part(EShape::RockB, FVector(-6, 14, 12), FVector(0.24f), Mul(D.ShellColor, 0.8f), FRotator(0, 40, 20), Crust, EMat::Matte, false);
+		F.Part(EShape::RockB, FVector(-2, -15, 10), FVector(0.2f), Mul(D.ShellColor, 1.15f), FRotator(10, -30, 0), Crust, EMat::Matte, false);
+		for (int32 k = 0; k < 3; ++k)
+			F.Part(EShape::Cube, FVector(-20.f, (k - 1) * 6.f, -2.f), FVector(0.04f, 0.035f, 0.06f), Mul(D.ShellColor, 1.3f), R0, Torso, EMat::Gloss, false);   // stone teeth
+		break;
+	}
+	case EEnemy::Broodmire:
+	{
+		// a wide brood sac carried on the back, with a hatch at the rear where the young climb out
+		const int32 Sac = F.Group(FVector(14, 0, 36), R0, Torso);
+		F.Anim(Sac, EAnim::Bob, 2.5f, 1.4f);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.62f, 0.66f, 0.5f), Mul(D.ShellColor, 0.9f), R0, Sac, EMat::Gloss);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.64f, 0.68f, 0.52f), Alpha(Mul(D.ShellColor, 1.4f), 0.3f), R0, Sac, EMat::Ghost, false);
+		for (int32 k = 0; k < 4; ++k)
+			F.Part(EShape::Sphere, FVector(4.f + (k % 2) * 8.f, (k - 1.5f) * 10.f, 6.f - (k % 2) * 8.f), FVector(0.1f), Mul(D.ShellColor, 1.7f), R0, Sac, EMat::Glow, false);   // eggs inside
+		F.Part(EShape::Torus, FVector(30, 0, 4), FVector(0.22f, 0.22f, 0.1f), Mul(D.Color, 0.7f), FRotator(0, 0, 90), Sac, EMat::Matte, false);   // the rear hatch
+		break;
+	}
+	case EEnemy::Murkbloat:
+	{
+		// swollen to bursting: a tight round belly with a pulsing core and vents that leak green
+		const int32 Belly = F.Group(FVector(-6, 0, 26), R0, Torso);
+		F.Anim(Belly, EAnim::Bob, 1.2f, 3.f);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.72f, 0.76f, 0.66f), Mix(Skin, D.ShellColor, 0.5f), R0, Belly, EMat::Gloss);
+		F.Part(EShape::Sphere, FVector(-8, 0, 2), FVector(0.3f), Mul(D.ShellColor, 2.2f), R0, Belly, EMat::Glow, false);   // the core
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.78f, 0.82f, 0.72f), Alpha(Mul(D.ShellColor, 1.2f), 0.22f), R0, Belly, EMat::Ghost, false);
+		for (int32 k = 0; k < 5; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 72.f);
+			F.Part(EShape::Torus, FVector(FMath::Cos(Ang) * 30.f, FMath::Sin(Ang) * 32.f, 10.f), FVector(0.08f, 0.08f, 0.04f), Mul(D.ShellColor, 1.8f), FRotator(0, k * 72.f, 90), Belly, EMat::Glow, false);
+		}
+		break;
+	}
+	case EEnemy::Ebbrise:
+	{
+		// a tide-worn walker ringed by a rolling water rim at its feet - the pool it sinks into and rises from
+		const int32 Tide = F.Group(FVector(0, 0, 6), R0, -1);
+		F.Anim(Tide, EAnim::Spin, 50.f, 1.f);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.8f, 0.8f, 0.22f), Alpha(Mul(D.ShellColor, 1.4f), 0.55f), R0, Tide, EMat::Ghost, false);
+		F.Part(EShape::Torus, FVector(0, 0, 4), FVector(0.6f, 0.6f, 0.14f), Mul(D.ShellColor, 1.6f), R0, Tide, EMat::Glow, false);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 90.f);
+			F.Part(EShape::Drop, FVector(FMath::Cos(Ang) * 30.f, FMath::Sin(Ang) * 30.f, 10.f), FVector(0.06f, 0.06f, 0.12f), Alpha(D.ShellColor, 0.6f), R0, Tide, EMat::Ghost, false);
+		}
+		F.Part(EShape::Dome, FVector(0, 0, 50), FVector(0.46f, 0.5f, 0.2f), Mul(D.ShellColor, 0.8f), FRotator(0, 0, 0), Torso, EMat::Gloss, false);   // a shell-like mantle
+		break;
+	}
+	case EEnemy::Gloomwright:
+	{
+		// the crowned wall: a tall regent behind a broad dark slab, a violet crown above, a robed mantle behind
+		const FLinearColor Regal = D.ShellColor;
+		ShellPart = F.Group(FVector(-2, 0, 74), R0, Torso);   // the crown (lost with its armor)
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.34f, 0.34f, 0.14f), Mul(Regal, 1.2f), R0, ShellPart, EMat::Gloss);
+		for (int32 k = 0; k < 5; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 72.f);
+			F.Part(EShape::Cone, FVector(FMath::Cos(Ang) * 15.f, FMath::Sin(Ang) * 15.f, 8.f), FVector(0.05f, 0.05f, 0.14f), Mul(Regal, 1.4f), R0, ShellPart, EMat::Gloss, false);
+			F.Part(EShape::Sphere, FVector(FMath::Cos(Ang) * 15.f, FMath::Sin(Ang) * 15.f, 16.f), FVector(0.035f), Mul(Regal, 2.2f), R0, ShellPart, EMat::Glow, false);
+		}
+		F.Part(EShape::Cone, FVector(14, 0, 20), FVector(0.7f, 0.8f, 0.7f), Mul(D.Color, 1.3f), FRotator(-12, 0, 0), Torso, EMat::Matte, false);   // the mantle
+		ShieldPart = F.Group(FVector(-34, 0, 24), R0, Torso);   // the slab wall (lost when its shield breaks)
+		F.Part(EShape::Cube, FVector::ZeroVector, FVector(0.12f, 0.62f, 0.72f), Mul(D.Color, 1.6f), R0, ShieldPart, EMat::Gloss);
+		F.Part(EShape::Cube, FVector(-6, 0, 0), FVector(0.02f, 0.5f, 0.6f), Mul(Regal, 0.7f), R0, ShieldPart, EMat::Matte, false);
+		F.Part(EShape::Gem, FVector(-8, 0, 14), FVector(0.1f, 0.1f, 0.16f), Mul(Regal, 2.4f), R0, ShieldPart, EMat::Glow, false);   // the sigil
+		for (int32 s = -1; s <= 1; s += 2)
+			F.Part(EShape::Cube, FVector(-7, s * 26.f, 0), FVector(0.03f, 0.03f, 0.7f), Mul(Regal, 1.3f), R0, ShieldPart, EMat::Gloss, false);   // trim
+		break;
+	}
 	default:
+		P->Tags.Add(EnemyArtDefaultTag);   // no hand-built case: the plain murkling body only
 		break;
 	}
 
 	P->SetBaseScale(FVector(D.Scale));
 	return P;
+}
+
+const FName APrismDirector::EnemyArtDefaultTag(TEXT("art.default"));
+
+bool APrismDirector::EnemyHasArtCase(EEnemy T)
+{
+	// build the foe's real piece far off the board and check BuildEnemyPiece took a hand-built case
+	// (p4_enemies_registered reads this)
+	int32 ShellPart = -1, ShieldPart = -1;
+	APrismPiece* P = BuildEnemyPiece(T, FVector(0.f, -30000.f, -30000.f), ShellPart, ShieldPart);
+	if (!P) return false;
+	const bool bOwn = !P->Tags.Contains(EnemyArtDefaultTag);
+	P->Destroy();
+	return bOwn;
 }
 
 // =====================================================================================
@@ -1859,6 +2144,7 @@ void APrismDirector::BuildPortraits()
 		const FVector Base(-4000.f + i * 600.f, 6000.f, 30000.f);
 		APrismPiece* Unit = BuildUnitPiece(Cards[i], Base);
 		APrismPiece* Booth = NewPiece(Base);
+		CardPortraitActors.Add(Unit);   // retained so a skin change can swap just this defender (RebuildSkinPortraits)
 		if (!Unit || !Booth) { Portraits.Add(nullptr); continue; }
 		const FUnitDef& U = PrismData::Unit(Cards[i]);
 		FArt F(Booth, Assets);
@@ -1925,6 +2211,8 @@ void APrismDirector::BuildCodexPortraits()
 	const FVector Dir = (CamOff - Target).GetSafeNormal();
 	const int32 N = (int32)EUnit::Count;
 	CodexPortraits.Reserve(N);
+	CodexPortraitActors.SetNum(N);
+	CodexCamsByUnit.SetNum(N);
 	for (int32 i = 0; i < N; ++i)
 	{
 		const EUnit Type = (EUnit)i;
@@ -1932,6 +2220,7 @@ void APrismDirector::BuildCodexPortraits()
 		const FVector Base(-16000.f + i * 600.f, 12000.f, 30000.f);
 		APrismPiece* Unit = BuildUnitPiece(Type, Base);
 		APrismPiece* Booth = NewPiece(Base);
+		CodexPortraitActors[i] = Unit;
 		if (!Unit || !Booth) { CodexPortraits.Add(nullptr); continue; }
 		const FUnitDef& U = PrismData::Unit(Type);
 		FArt F(Booth, Assets);
@@ -1972,5 +2261,102 @@ void APrismDirector::BuildCodexPortraits()
 		Booth->AddInstanceComponent(Cap);
 		CodexPortraits.Add(RT);
 		CodexCams.Add(Cap);
+		CodexCamsByUnit[i] = Cap;
+	}
+}
+
+// A skin change swaps only that unit's two studio defenders (card and Codex) for freshly built ones at the
+// same spot and points the captures at them; the booths, render targets and cameras stay.
+void APrismDirector::RebuildSkinPortraits(EUnit Type)
+{
+	auto Swap = [this, Type](TObjectPtr<APrismPiece>& Slot, const FVector& Base, const TArray<TObjectPtr<USceneCaptureComponent2D>>& Cams)
+	{
+		APrismPiece* Old = Slot.Get();
+		if (!Old) return;
+		APrismPiece* New = BuildUnitPiece(Type, Base);
+		if (!New) return;
+		for (USceneCaptureComponent2D* Cap : Cams)
+		{
+			if (!Cap) continue;
+			bool bHit = false;
+			for (TObjectPtr<AActor>& A : Cap->ShowOnlyActors)
+				if (A.Get() == Old) { A = New; bHit = true; }
+			if (bHit) Cap->CaptureSceneDeferred();
+		}
+		Old->Destroy();
+		Slot = New;
+	};
+	const TArray<EUnit>& Cards = PrismData::CardUnits();
+	for (int32 i = 0; i < Cards.Num() && i < CardPortraitActors.Num(); ++i)
+		if (Cards[i] == Type) Swap(CardPortraitActors[i], FVector(-4000.f + i * 600.f, 6000.f, 30000.f), PortraitCams);
+	const int32 Idx = (int32)Type;
+	if (CodexPortraitActors.IsValidIndex(Idx)) Swap(CodexPortraitActors[Idx], FVector(-16000.f + Idx * 600.f, 12000.f, 30000.f), CodexCams);
+}
+
+// Murk bestiary portraits: the same studio idea for every foe type, keyed by EEnemy.
+// Foes face -X, so the camera sits on the -X side. Like the codex studios these capture
+// only while the book shows the Murk page (see TickCodexPortraits).
+UTextureRenderTarget2D* APrismDirector::MurkPortrait(EEnemy Type) const
+{
+	const int32 Idx = (int32)Type;
+	return MurkPortraits.IsValidIndex(Idx) ? MurkPortraits[Idx].Get() : nullptr;
+}
+
+void APrismDirector::BuildMurkPortraits()
+{
+	using namespace PrismArtLocal;
+	const int32 N = (int32)EEnemy::Count;
+	MurkPortraits.Reserve(N);
+	for (int32 i = 0; i < N; ++i)
+	{
+		const EEnemy Type = (EEnemy)i;
+		const FEnemyDef& E = PrismData::Enemy(Type);
+		const float Sc = FMath::Max(1.f, E.Scale);
+		// the Murk stand taller than the defenders: aim at the chest and stand further back so the head fits
+		const FVector Target(0.f, 0.f, 60.f * Sc);
+		const FVector CamOff = Target + FVector(-200.f, 236.f, 88.f) * Sc;
+		const FVector Dir = (CamOff - Target).GetSafeNormal();
+		const FVector Base(-16000.f + i * 600.f, 14000.f, 30000.f);
+		int32 ShellPart = -1, ShieldPart = -1;
+		APrismPiece* Foe = BuildEnemyPiece(Type, Base, ShellPart, ShieldPart);
+		APrismPiece* Booth = NewPiece(Base);
+		if (!Foe || !Booth) { MurkPortraits.Add(nullptr); continue; }
+		FArt F(Booth, Assets);
+		const FLinearColor Night(0.02f, 0.012f, 0.03f);
+		F.Deco(EShape::Cube, Target - Dir * 220.f * Sc, FVector(0.05f, 9.f * Sc, 9.f * Sc), Mix(Night, Mul(E.Color, 0.06f), 0.5f), Dir.Rotation(), -1, EMat::Glow, false);
+		F.Deco(EShape::Cylinder, Target - Dir * 150.f * Sc + FVector(0, 0, 10), FVector(1.9f * Sc, 1.9f * Sc, 0.01f), Mix(Night, Mul(E.Color, 0.16f), 0.6f), PointZ(Dir), -1, EMat::Glow, false);
+		F.Deco(EShape::Ring, Target - Dir * 148.f * Sc + FVector(0, 0, 10), FVector(2.f * Sc, 2.f * Sc, 0.3f), Mul(E.ShellColor, 0.35f), PointZ(Dir), -1, EMat::Glow, false);
+		F.Deco(EShape::Cylinder, FVector(0, 0, -9), FVector(0.95f * Sc, 0.95f * Sc, 0.16f), FLinearColor(0.16f, 0.14f, 0.15f), R0, -1, EMat::Matte, true);
+
+		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
+		RT->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8_SRGB;
+		RT->ClearColor = FLinearColor::Black;
+		RT->InitAutoFormat(224, 208);
+		RT->UpdateResourceImmediate(true);
+
+		USceneCaptureComponent2D* Cap = NewObject<USceneCaptureComponent2D>(Booth);
+		Cap->SetupAttachment(Booth->GetRootComponent());
+		Cap->SetRelativeLocation(CamOff);
+		Cap->SetRelativeRotation((Target - CamOff).Rotation());
+		Cap->FOVAngle = 31.f;
+		Cap->TextureTarget = RT;
+		Cap->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		Cap->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		Cap->ShowOnlyActors.Add(Foe);
+		Cap->ShowOnlyActors.Add(Booth);
+		Cap->bCaptureEveryFrame = false;
+		Cap->bCaptureOnMovement = false;
+		Cap->bAlwaysPersistRenderingState = true;
+		Cap->ShowFlags.SetFog(false);
+		Cap->ShowFlags.SetVolumetricFog(false);
+		Cap->ShowFlags.SetAtmosphere(false);
+		Cap->ShowFlags.SetMotionBlur(false);
+		Cap->ShowFlags.SetLensFlares(false);
+		Cap->PostProcessBlendWeight = 1.f;
+		ApplyLook(Cap->PostProcessSettings, true);
+		Cap->RegisterComponent();
+		Booth->AddInstanceComponent(Cap);
+		MurkPortraits.Add(RT);
+		MurkCams.Add(Cap);
 	}
 }
