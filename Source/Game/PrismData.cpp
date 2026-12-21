@@ -268,6 +268,32 @@ namespace
 		{ FUnitDef& D = U(EUnit::Quakespire); D.Name = TEXT("Quakespire"); D.Cost = 250; D.HP = 9000;   // SlamKeep + Thornkeep; Cost = fusion fee
 		  D.SlamDamage = 360; D.SlamInterval = 1.4f; D.ContactDps = 50;
 		  D.Color = FLinearColor(0.36f, 0.3f, 0.34f); D.Accent = FLinearColor(0.9f, 0.45f, 1.0f); D.Blurb = TEXT("9000 HP, slams 360, thorns 50/s"); }
+		// ---- Phase 4 fusions (gated recipes; Cost 0 like every other tier-1 fusion and apex). The bolt look rule
+		// (Color.R > 0.8 = fire) holds: the frost units keep R low, the ember units keep it high.
+		{ FUnitDef& D = U(EUnit::Frostwick); D.Name = TEXT("Frostwick"); D.HP = 400;   // Glowbud + Rime
+		  D.GlowInterval = 24; D.GlowAmount = 25; D.GlowFirst = 6; D.bSlowBiters = true;
+		  D.Color = FLinearColor(0.62f, 0.85f, 1.0f); D.Accent = FLinearColor(1.0f, 0.78f, 0.25f); D.Blurb = TEXT("+25 glow every 24 s, chills biters"); }
+		{ FUnitDef& D = U(EUnit::Embermist); D.Name = TEXT("Embermist"); D.HP = 300;   // Flare + Mistcap
+		  D.FireInterval = 1.8f; D.SprayRange = 2.5f; D.SprayDamage = 30;
+		  D.Color = FLinearColor(0.92f, 0.36f, 0.22f); D.Accent = FLinearColor(0.55f, 0.3f, 0.75f); D.Blurb = TEXT("Ember mist 30 dmg, 2.5 tiles, through shields"); }
+		{ FUnitDef& D = U(EUnit::Rimejaw); D.Name = TEXT("Rimejaw"); D.HP = 300;   // Rime + Gulpvine
+		  D.SwallowRange = 1.2f; D.ChewTime = 30; D.FreezeSec = 2;
+		  D.Color = FLinearColor(0.45f, 0.7f, 0.95f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Swallows a foe, freezes the 3x3 around it"); }
+		{ FUnitDef& D = U(EUnit::Skipshard); D.Name = TEXT("Skipshard"); D.HP = 300;   // Spark + Pebblepult
+		  D.FireInterval = 2.6f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.LobBounces = 2;
+		  D.Color = FLinearColor(0.62f, 0.45f, 0.95f); D.Accent = FLinearColor(0.45f, 0.4f, 0.36f); D.Blurb = TEXT("Lobs a 40 dmg shard that skips twice"); }
+		{ FUnitDef& D = U(EUnit::Slagcairn); D.Name = TEXT("Slagcairn"); D.HP = 2400;   // Cinderpod (placed) + Slamstone
+		  D.SlamDamage = 60; D.SlamInterval = 2.5f; D.ContactDps = 20;
+		  D.Color = FLinearColor(0.85f, 0.32f, 0.12f); D.Accent = FLinearColor(0.3f, 0.26f, 0.24f); D.Blurb = TEXT("2400 HP, slams 60, burns biters"); }
+		{ FUnitDef& D = U(EUnit::Quarrystone); D.Name = TEXT("Quarrystone"); D.HP = 2000;   // Slamstone (placed) + Cinderpod
+		  D.FireInterval = 3.5f; D.Bolts = 1; D.BoltDamage = 35; D.bLobbed = true;
+		  D.Color = FLinearColor(0.5f, 0.47f, 0.4f); D.Accent = FLinearColor(0.95f, 0.45f, 0.15f); D.Blurb = TEXT("2000 HP wall that lobs 35 dmg"); }
+		{ FUnitDef& D = U(EUnit::Hoarlight); D.Name = TEXT("Hoarlight"); D.HP = 300;   // Frostwick + Rime; triad Glowbud + Mistcap beside Rime
+		  D.GlowInterval = 20; D.GlowAmount = 50; D.GlowFirst = 6; D.bSlowBiters = true; D.FreezeSec = 1.5f;
+		  D.Color = FLinearColor(0.72f, 0.9f, 1.0f); D.Accent = FLinearColor(1.0f, 0.9f, 0.55f); D.Blurb = TEXT("+50 glow every 20 s, freezes biters"); }
+		{ FUnitDef& D = U(EUnit::Cinderveil); D.Name = TEXT("Cinderveil"); D.HP = 300;   // Embermist + Flare; triad Flare + Gulpvine beside Mistcap
+		  D.FireInterval = 1.8f; D.SprayRange = 3.5f; D.SprayDamage = 55; D.SplashDamage = 20; D.SplashRadius = 0.6f;
+		  D.Color = FLinearColor(0.95f, 0.3f, 0.12f); D.Accent = FLinearColor(1.0f, 0.75f, 0.3f); D.Blurb = TEXT("Ember veil 55 dmg, 3.5 tiles, splashes 20"); }
 		return T;
 	}
 
@@ -341,6 +367,84 @@ namespace
 		  E.bFlankable = true;   // the shield only covers its front - straight bolts from the lane die on it, but a back-bolt (Dir<0) flanks it and lobs/sprays clear it entirely
 		  E.Points = 180; E.Weight = 1700; E.FirstWave = 6; E.Scale = 1.05f;
 		  E.Color = FLinearColor(0.12f, 0.16f, 0.26f); E.ShellColor = FLinearColor(0.42f, 0.54f, 0.74f); }  // cold slate body behind a burnished cobalt wall
+		// ---- Phase 4: ten new Murk foes - my own designs, each with one distinct mechanic (spec B1)
+		{ FEnemyDef& E = T[(int32)EEnemy::Gleamhoarder]; E.Name = TEXT("Gleamhoarder"); E.HP = 260; E.Speed = 0.32f; E.BiteDps = 45;
+		  E.bHoards = true;   // scoops loose motes ahead of it (up to 3) and carries them off the right edge
+		  E.Points = 75; E.Weight = 600; E.FirstWave = 3; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.3f, 0.2f, 0.1f); E.ShellColor = FLinearColor(1.f, 0.8f, 0.32f); }   // a dun hide and a sack lit gold by what it stole
+		{ FEnemyDef& E = T[(int32)EEnemy::Veilshade]; E.Name = TEXT("Veilshade"); E.HP = 220; E.Speed = 0.30f; E.BiteDps = 45;
+		  E.CloakUntil = 2.0f;   // straight bolts cannot pick it until it is near a defender or something splashes it
+		  E.Points = 70; E.Weight = 700; E.FirstWave = 3; E.Scale = 0.95f;
+		  E.Color = FLinearColor(0.18f, 0.14f, 0.3f); E.ShellColor = FLinearColor(0.6f, 0.62f, 0.95f); }  // a dusk-violet hood under a pale veil
+		{ FEnemyDef& E = T[(int32)EEnemy::Ashwraith]; E.Name = TEXT("Ashwraith"); E.HP = 300; E.Speed = 0.38f; E.BiteDps = 45;
+		  E.bChillProof = true;   // no slow, no freeze meter, no freeze
+		  E.Points = 80; E.Weight = 600; E.FirstWave = 4; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.28f, 0.1f, 0.08f); E.ShellColor = FLinearColor(1.f, 0.5f, 0.15f); }    // charcoal with ember-tipped shards
+		{ FEnemyDef& E = T[(int32)EEnemy::Skein]; E.Name = TEXT("Skein"); E.HP = 280; E.Speed = 0.28f; E.BiteDps = 45;
+		  E.ShiftAtX = 5.0f;   // slides once to the quieter neighbouring lane when it reaches the fifth column
+		  E.Points = 70; E.Weight = 600; E.FirstWave = 3; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.2f, 0.26f, 0.36f); E.ShellColor = FLinearColor(0.55f, 0.85f, 0.8f); }  // twin slate bodies bound by a teal thread
+		{ FEnemyDef& E = T[(int32)EEnemy::Gloamer]; E.Name = TEXT("Gloamer"); E.HP = 400; E.Armor = 50; E.Speed = 0.22f; E.BiteDps = 45;
+		  E.DimRadius = 1.5f;   // producers within 1.5 tiles (its lane and the two beside it) stop making glow
+		  E.Points = 90; E.Weight = 500; E.FirstWave = 4; E.Scale = 1.05f;
+		  E.Color = FLinearColor(0.1f, 0.08f, 0.14f); E.ShellColor = FLinearColor(0.36f, 0.3f, 0.5f); }   // near-black, carrying a lantern that eats light
+		{ FEnemyDef& E = T[(int32)EEnemy::Stillcrust]; E.Name = TEXT("Stillcrust"); E.HP = 500; E.Armor = 150; E.Speed = 0.20f; E.BiteDps = 40;
+		  E.CalcifySec = 3.f; E.CalcifyInterval = 6.f;   // each bite turns the defender to stone for 3 s (once per 6 s)
+		  E.Points = 100; E.Weight = 400; E.FirstWave = 4; E.Scale = 1.15f;
+		  E.Color = FLinearColor(0.3f, 0.28f, 0.26f); E.ShellColor = FLinearColor(0.62f, 0.6f, 0.56f); }  // grey stone over a dull body
+		{ FEnemyDef& E = T[(int32)EEnemy::Broodmire]; E.Name = TEXT("Broodmire"); E.HP = 900; E.Speed = 0.18f; E.BiteDps = 40;
+		  E.SummonInterval = 7.f; E.SummonInto = EEnemy::Murkling; E.SummonCap = 4;   // hatches a Murkling behind it every 7 s, four alive at most
+		  E.Points = 160; E.Weight = 250; E.FirstWave = 6; E.Scale = 1.4f;
+		  E.Color = FLinearColor(0.2f, 0.24f, 0.12f); E.ShellColor = FLinearColor(0.5f, 0.62f, 0.3f); }   // a bog-green brood sac
+		{ FEnemyDef& E = T[(int32)EEnemy::Murkbloat]; E.Name = TEXT("Murkbloat"); E.HP = 350; E.Speed = 0.24f; E.BiteDps = 45;
+		  E.DeathBlast = 120.f; E.DeathBlastRadius = 1;   // bursts on death across a 3x3 of defenders - unless it dies frozen
+		  E.Points = 85; E.Weight = 500; E.FirstWave = 4; E.Scale = 1.2f;
+		  E.Color = FLinearColor(0.36f, 0.12f, 0.36f); E.ShellColor = FLinearColor(0.95f, 0.4f, 0.8f); }  // swollen plum skin over a hot pink core
+		{ FEnemyDef& E = T[(int32)EEnemy::Ebbrise]; E.Name = TEXT("Ebbrise"); E.HP = 240; E.Speed = 0.30f; E.BiteDps = 45;
+		  E.ReviveFrac = 0.5f; E.ReviveDelay = 2.5f;   // sinks on its first death and rises again at half health, unless splashed while down
+		  E.Points = 80; E.Weight = 500; E.FirstWave = 4; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.08f, 0.22f, 0.3f); E.ShellColor = FLinearColor(0.35f, 0.8f, 0.95f); }  // deep-water body with a bright tidal rim
+		{ FEnemyDef& E = T[(int32)EEnemy::Gloomwright]; E.Name = TEXT("Gloomwright"); E.HP = 3200; E.Armor = 200; E.Shield = 600; E.Speed = 0.14f; E.RageSpeed = 0.22f; E.BiteDps = 80;
+		  E.bFlankable = true; E.bWide = true; E.bMiniBoss = true;   // a crowned wall: flank its shield, and it calls Veilshades ahead of it
+		  E.SummonInterval = 12.f; E.SummonInto = EEnemy::Veilshade;
+		  E.Points = 400; E.Weight = 0; E.FirstWave = 9999; E.Scale = 2.0f;   // placed by hand (level finales, the Vigil, deep Endless), never rolled
+		  E.Color = FLinearColor(0.14f, 0.06f, 0.2f); E.ShellColor = FLinearColor(0.62f, 0.5f, 0.85f); }
+		// bestiary lines, one per foe in enum order (the Codex Murk page reads these)
+		{
+			const TCHAR* const Blurbs[] = {
+				TEXT("The common Murk. Slow, soft and many - it wins by numbers."),
+				TEXT("A Murkling under a scavenged shell. Break the shell, then the body."),
+				TEXT("Low, quick and tough. It reaches the wall before you expect it."),
+				TEXT("Plated in iron. Heavy hits strip the plate faster than many small ones."),
+				TEXT("A hulking smasher that flattens what it reaches, and flings an Imp once it is hurt."),
+				TEXT("The Murk's great body. It walks wide across three lanes and calls Murklings as it comes."),
+				TEXT("It carries the banner that leads a great wave in."),
+				TEXT("Hides behind a page of old stone. Lose the page and it runs."),
+				TEXT("A tall door held before it. Straight shots spend themselves on the door."),
+				TEXT("A plated rush down the lane. Stop it early or it is at the wall."),
+				TEXT("Small, quick and often thrown. It lands deep behind your front."),
+				TEXT("Vaults the first defender it reaches once, then walks on."),
+				TEXT("Floats over ground defenders. Only lobs, sprays and ice touch it."),
+				TEXT("Starts under the board, passes the front, and surfaces near the Keep."),
+				TEXT("On death it divides into two fast, weak children. One big hit makes two problems."),
+				TEXT("Pulses a restoring aura to nearby allies. Break the cluster or drop the Chanter first."),
+				TEXT("Leeches your glow while it walks. It costs you economy, not a defender - kill it quickly."),
+				TEXT("Whips itself into a brief frenzy, then settles. Time your burst for the lull."),
+				TEXT("A frontal shield eats straight bolts head-on. Flank it with back-bolts or go over it."),
+				TEXT("Scoops loose motes ahead of it and carries them off. Kill it and they spill back, with interest."),
+				TEXT("Unseen by straight bolts until it nears a defender. A splash, spray or lob strips the veil."),
+				TEXT("Frost slides off it. Bring fire, stone or sheer weight."),
+				TEXT("Two bodies on one thread. Mid-field it slips to the quieter neighbouring lane."),
+				TEXT("Its lantern eats light. Producers near it stop making glow while it lives."),
+				TEXT("Each bite turns a defender to stone for a moment. Keep it off your shooters."),
+				TEXT("A brood sac on legs. It hatches Murklings behind it until it falls."),
+				TEXT("Swollen with Murk. It bursts on the defenders around it - freeze it first and it dies quietly."),
+				TEXT("Sinks when it falls and rises again at half strength. Splash it while it is down."),
+				TEXT("A crowned wall of a foe. Flank its shield, and watch for the Veilshades it sends ahead."),
+			};
+			static_assert(UE_ARRAY_COUNT(Blurbs) == (int32)EEnemy::Count, "one bestiary line per foe");
+			for (int32 i = 0; i < UE_ARRAY_COUNT(Blurbs); ++i) T[i].Blurb = Blurbs[i];
+		}
 		return T;
 	}
 
@@ -430,6 +534,20 @@ namespace
 			{ EUnit::Cindermortar, EUnit::Magmapult, EUnit::Cinderfall, false },
 			{ EUnit::Blizzard, EUnit::Whiteout, EUnit::Hoarveil, false },
 			{ EUnit::SlamKeep, EUnit::Thornkeep, EUnit::Quakespire, false },
+			// ---- Phase 4 (appended so every older index stays put; each row is gated by the P4 mask)
+			{ EUnit::Glowbud, EUnit::Rime, EUnit::Frostwick, false, 1 },
+			{ EUnit::Flare, EUnit::Mistcap, EUnit::Embermist, false, 2 },
+			{ EUnit::Rime, EUnit::Gulpvine, EUnit::Rimejaw, false, 3 },
+			{ EUnit::Spark, EUnit::Pebblepult, EUnit::Skipshard, false, 4 },
+			{ EUnit::Cinderpod, EUnit::Slamstone, EUnit::Slagcairn, true, 6 },
+			{ EUnit::Slamstone, EUnit::Cinderpod, EUnit::Quarrystone, true, 6 },
+			{ EUnit::Frostwick, EUnit::Rime, EUnit::Hoarlight, false, 5 },
+			{ EUnit::Embermist, EUnit::Flare, EUnit::Cinderveil, false, 5 },
+			{ EUnit::Skipshard, EUnit::Pebblepult, EUnit::Boulderstorm, false, 4 },
+			{ EUnit::Rimejaw, EUnit::Mistcap, EUnit::Whiteout, false, 3 },
+			{ EUnit::Slagcairn, EUnit::Basalt, EUnit::Infernowall, false, 6 },
+			{ EUnit::Quarrystone, EUnit::Slamstone, EUnit::SlamKeep, false, 6 },
+			{ EUnit::Hoarlight, EUnit::Permafrost, EUnit::Hoarveil, false, 5 },
 		};
 	}
 
@@ -438,18 +556,24 @@ namespace
 		// my own balance knobs - scale enemy durability, pace and wave size at spawn time
 		TArray<FDifficultyDef> T;
 		T.SetNum((int32)EDifficulty::Count);
-		{ FDifficultyDef& D = T[(int32)EDifficulty::Easy];      D.Name = TEXT("Easy");
-		  D.HPMult = 0.7f;  D.SpeedMult = 0.85f; D.BudgetMult = 0.75f; D.Tint = FLinearColor(0.5f, 0.85f, 0.6f);
-		  D.Blurb = TEXT("Softer Murk, slower waves. A gentle run."); }
-		{ FDifficultyDef& D = T[(int32)EDifficulty::Normal];    D.Name = TEXT("Normal");
-		  D.HPMult = 1.f;   D.SpeedMult = 1.f;   D.BudgetMult = 1.f;   D.Tint = FLinearColor(0.85f, 0.85f, 0.9f);
-		  D.Blurb = TEXT("The roster as tuned. The intended fight."); }
-		{ FDifficultyDef& D = T[(int32)EDifficulty::Veteran];   D.Name = TEXT("Veteran");
-		  D.HPMult = 1.4f;  D.SpeedMult = 1.1f;  D.BudgetMult = 1.25f; D.Tint = FLinearColor(0.95f, 0.72f, 0.3f);
-		  D.Blurb = TEXT("Tougher, faster, fuller waves. Earn it."); }
-		{ FDifficultyDef& D = T[(int32)EDifficulty::Merciless]; D.Name = TEXT("Merciless");
-		  D.HPMult = 2.f;   D.SpeedMult = 1.25f; D.BudgetMult = 1.6f;  D.Tint = FLinearColor(0.95f, 0.3f, 0.3f);
-		  D.Blurb = TEXT("Double health, relentless swarms. No mercy."); }
+		// Phase 4 names (Glimmer / Steadfast / Shatterpoint / Blackglass); LegacyName keeps old saves and the CLI working.
+		// Steadfast is the identity: every multiplier exactly 1.
+		{ FDifficultyDef& D = T[(int32)EDifficulty::Easy];      D.Name = TEXT("Glimmer");      D.LegacyName = TEXT("Easy");
+		  D.HPMult = 0.7f;  D.SpeedMult = 0.85f; D.BudgetMult = 0.75f; D.GlowMult = 1.15f; D.FacetMult = 0.75f;
+		  D.Tint = FLinearColor(1.f, 0.84f, 0.48f);
+		  D.Blurb = TEXT("The Murk is thin tonight."); }
+		{ FDifficultyDef& D = T[(int32)EDifficulty::Normal];    D.Name = TEXT("Steadfast");    D.LegacyName = TEXT("Normal");
+		  D.HPMult = 1.f;   D.SpeedMult = 1.f;   D.BudgetMult = 1.f;   D.GlowMult = 1.f;   D.FacetMult = 1.f;
+		  D.Tint = FLinearColor(0.92f, 0.93f, 0.97f);
+		  D.Blurb = TEXT("The keep as it was built."); }
+		{ FDifficultyDef& D = T[(int32)EDifficulty::Veteran];   D.Name = TEXT("Shatterpoint"); D.LegacyName = TEXT("Veteran");
+		  D.HPMult = 1.4f;  D.SpeedMult = 1.1f;  D.BudgetMult = 1.25f; D.GlowMult = 0.9f;  D.FacetMult = 1.25f;
+		  D.Tint = FLinearColor(0.74f, 0.5f, 1.f);
+		  D.Blurb = TEXT("The Murk presses every lane."); }
+		{ FDifficultyDef& D = T[(int32)EDifficulty::Merciless]; D.Name = TEXT("Blackglass");   D.LegacyName = TEXT("Merciless");
+		  D.HPMult = 2.f;   D.SpeedMult = 1.25f; D.BudgetMult = 1.6f;  D.GlowMult = 0.8f;  D.FacetMult = 1.5f;
+		  D.Tint = FLinearColor(0.44f, 0.4f, 0.98f);
+		  D.Blurb = TEXT("No light to spare."); }
 		return T;
 	}
 
@@ -709,7 +833,7 @@ namespace PrismData
 		TArray<FTrialDef> T;
 		{
 			FTrialDef D = Mk(TEXT("t.shardsprint"), TEXT("Shardstream Sprint"), TEXT("No glow at all: hold 8 waves with whatever the stream deals."),
-				EBoard::Day, ETrialWin::Waves, 8, { EEnemy::Splitter }, 15, FLinearColor(0.45f, 0.85f, 1.f));
+				EBoard::Day, ETrialWin::Waves, 8, { EEnemy::Splitter, EEnemy::Veilshade, EEnemy::Skein }, 15, FLinearColor(0.45f, 0.85f, 1.f));
 			D.bBelt = true; D.BeltId = 0; D.StartGlow = 0;
 			T.Add(D);
 		}
@@ -748,7 +872,7 @@ namespace PrismData
 		}
 		{
 			FTrialDef D = Mk(TEXT("t.lowlight"), TEXT("Lowlight"), TEXT("The whole Keep is dark: only lit lanes can be seen. 10 waves."),
-				EBoard::Night, ETrialWin::Waves, 10, { EEnemy::Chanter, EEnemy::Surge }, 25, FLinearColor(0.55f, 0.5f, 1.f));
+				EBoard::Night, ETrialWin::Waves, 10, { EEnemy::Chanter, EEnemy::Surge, EEnemy::Gloamer, EEnemy::Ebbrise }, 25, FLinearColor(0.55f, 0.5f, 1.f));
 			D.StartRules = { Whole(EBoardRule::Darken) };
 			T.Add(D);
 		}
@@ -760,7 +884,7 @@ namespace PrismData
 		}
 		{
 			FTrialDef D = Mk(TEXT("t.prismfall"), TEXT("Prismfall"), TEXT("The Umbral Prism and its whole court. Opens after six trials."),
-				EBoard::Roof, ETrialWin::BossDown, 5, { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden }, 40, FLinearColor(0.6f, 0.4f, 0.9f));
+				EBoard::Roof, ETrialWin::BossDown, 5, { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden, EEnemy::Stillcrust, EEnemy::Murkbloat }, 40, FLinearColor(0.6f, 0.4f, 0.9f));
 			D.BossId = 3; D.Diff = EDifficulty::Veteran;
 			T.Add(D);
 		}
@@ -928,6 +1052,21 @@ namespace PrismData
 			FLevelDef Crown = Mk(TEXT("Crownfall"), EBoard::Roof, 14, 350.f, 8, -1, TEXT("The stream deals, the dusk crowns itself - outlast both."));
 			Crown.BeltId = 2; Crown.BossId = 2; Crown.NewFoes = { EEnemy::Chanter, EEnemy::Surge };
 			T.Add(Crown);
+			// ---- Phase 4 foes (appended to NewFoes only, so earlier foes keep their roll order)
+			T[6].NewFoes.Add(EEnemy::Gleamhoarder);
+			T[7].NewFoes.Add(EEnemy::Veilshade);
+			T[8].NewFoes.Add(EEnemy::Ashwraith);
+			T[9].NewFoes.Add(EEnemy::Skein);
+			T[10].NewFoes.Add(EEnemy::Gloamer);
+			T[11].NewFoes.Add(EEnemy::Stillcrust);
+			T[12].NewFoes.Add(EEnemy::Murkbloat);
+			T[13].NewFoes.Add(EEnemy::Ebbrise);
+			T[14].NewFoes.Add(EEnemy::Broodmire);
+			T[16].NewFoes.Append({ EEnemy::Broodmire, EEnemy::Murkbloat, EEnemy::Veilshade });
+			T[15].FinalWaveExtra = EEnemy::Gloomwright;   // Shardfield's last wave
+			T[17].FinalWaveExtra = EEnemy::Gloomwright;   // Crownfall's last (boss) wave
+			// Phase 4 recipe gates: clearing Day 6 / 9 / 12 / 15 / 18 opens P4 mask bits 0..4
+			T[5].RecipeGate = 1; T[8].RecipeGate = 2; T[11].RecipeGate = 3; T[14].RecipeGate = 4; T[17].RecipeGate = 5;
 			return T;
 		}();
 		return L;
@@ -939,10 +1078,32 @@ namespace PrismData
 		return S;
 	}
 
+	// the P4 mask: file-static, set by the Director (0 until it does, so tests see only ungated recipes)
+	static uint32 GP4Mask = 0;
+	void SetP4Mask(uint32 Mask) { GP4Mask = Mask; }
+	uint32 P4Mask() { return GP4Mask; }
+
+	bool ParseDifficulty(const FString& Text, EDifficulty& Out)
+	{
+		const FString T = Text.TrimStartAndEnd();
+		if (T.IsEmpty()) return false;
+		for (int32 L = 0; L < (int32)EDifficulty::Count; ++L)
+		{
+			const FDifficultyDef& D = Difficulty((EDifficulty)L);
+			if (D.Name.Equals(T, ESearchCase::IgnoreCase) || (!D.LegacyName.IsEmpty() && D.LegacyName.Equals(T, ESearchCase::IgnoreCase)))
+			{
+				Out = (EDifficulty)L;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	EUnit FuseResult(EUnit Placed, EUnit Card)
 	{
 		for (const FRecipe& R : Recipes())
 		{
+			if (!RecipeOpen(R.Gate, GP4Mask)) continue;
 			if (R.A == Placed && R.B == Card) return R.Result;
 			if (!R.bOrdered && R.A == Card && R.B == Placed) return R.Result;
 		}
@@ -954,6 +1115,7 @@ namespace PrismData
 		const TArray<FRecipe>& R = Recipes();
 		for (int32 i = 0; i < R.Num(); ++i)
 		{
+			if (!RecipeOpen(R[i].Gate, GP4Mask)) continue;
 			if (R[i].A == Placed && R[i].B == Card) return i;
 			if (!R[i].bOrdered && R[i].A == Card && R[i].B == Placed) return i;
 		}
@@ -966,6 +1128,7 @@ namespace PrismData
 		if (CardUnits().Contains(U)) return 0;
 		if (U >= EUnit::Prismstorm && U <= EUnit::Sunhaven) return 2;
 		if (U >= EUnit::Lumenarch && U <= EUnit::Quakespire) return 3;
+		if (U == EUnit::Hoarlight || U == EUnit::Cinderveil) return 2;   // Phase 4 triad results
 		return 1;
 	}
 
@@ -1002,7 +1165,73 @@ namespace PrismData
 		int32 N = 0;
 		for (const FRecipe& R : Recipes())
 			if (R.Result == Result) ++N;
+		for (const FTriad& T : Triads())
+			if (T.Result == Result) ++N;
 		return N;
+	}
+
+	const TArray<FTriad>& Triads()
+	{
+		// A placed, B dropped on it, Cat already standing left or right of A in the same lane (all three are used up)
+		static const TArray<FTriad> T = {
+			{ EUnit::Glowbud, EUnit::Mistcap, EUnit::Rime, EUnit::Hoarlight, 7 },
+			{ EUnit::Flare, EUnit::Gulpvine, EUnit::Mistcap, EUnit::Cinderveil, 7 },
+			{ EUnit::Spark, EUnit::Slamstone, EUnit::Basalt, EUnit::Voltbarrier, 7 },
+		};
+		return T;
+	}
+
+	int32 FindTriad(EUnit Placed, EUnit Card, EUnit Left, EUnit Right, bool& bCatRight)
+	{
+		bCatRight = false;
+		const TArray<FTriad>& T = Triads();
+		for (int32 i = 0; i < T.Num(); ++i)
+		{
+			if (!RecipeOpen(T[i].Gate, GP4Mask)) continue;
+			if (T[i].A != Placed || T[i].B != Card) continue;
+			if (Left == T[i].Cat) return i;
+			if (Right == T[i].Cat) { bCatRight = true; return i; }
+		}
+		return -1;
+	}
+
+	FString TriadKey(int32 TriadIdx)
+	{
+		if (!Triads().IsValidIndex(TriadIdx)) return FString();
+		const FTriad& T = Triads()[TriadIdx];
+		return Unit(T.A).Name + TEXT("+") + Unit(T.B).Name + TEXT("+") + Unit(T.Cat).Name + TEXT(">") + Unit(T.Result).Name;
+	}
+
+	int32 CodexCount() { return Recipes().Num() + Triads().Num(); }
+
+	EUnit CodexResult(int32 Idx)
+	{
+		const int32 NR = Recipes().Num();
+		if (Idx >= 0 && Idx < NR) return Recipes()[Idx].Result;
+		if (Idx >= NR && Idx < CodexCount()) return Triads()[Idx - NR].Result;
+		return EUnit::None;
+	}
+
+	uint8 CodexGate(int32 Idx)
+	{
+		const int32 NR = Recipes().Num();
+		if (Idx >= 0 && Idx < NR) return Recipes()[Idx].Gate;
+		if (Idx >= NR && Idx < CodexCount()) return Triads()[Idx - NR].Gate;
+		return 0;
+	}
+
+	int32 GateLevel(uint8 Gate)
+	{
+		const TArray<FLevelDef>& L = Levels();
+		for (int32 i = 0; Gate > 0 && i < L.Num(); ++i)
+			if (L[i].RecipeGate == Gate) return i;
+		return -1;
+	}
+
+	FString GateLockText(uint8 Gate)
+	{
+		const int32 L = GateLevel(Gate);
+		return L >= 0 ? FString::Printf(TEXT("Locked: clear Day %d"), L + 1) : FString(TEXT("Locked: Facet shop"));
 	}
 
 	const TCHAR* CardKeyLabel(int32 CardIdx)
@@ -1019,6 +1248,25 @@ namespace PrismData
 		for (int32 i = 0; i < Recipes().Num() && i < Fused.Num(); ++i)
 			if (Fused[i]) Out += RecipeKey(i) + TEXT("\n");
 		return Out;
+	}
+
+	FString SerializeDiscovered(const TArray<bool>& Fused, const TArray<bool>& TriadFused)
+	{
+		FString Out = SerializeDiscovered(Fused);
+		for (int32 i = 0; i < Triads().Num() && i < TriadFused.Num(); ++i)
+			if (TriadFused[i]) Out += TriadKey(i) + TEXT("\n");
+		return Out;
+	}
+
+	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused)
+	{
+		TriadFused.Init(false, Triads().Num());
+		for (const FString& Raw : Lines)
+		{
+			const FString Line = Raw.TrimStartAndEnd();
+			for (int32 i = 0; i < Triads().Num(); ++i)
+				if (Line == TriadKey(i)) TriadFused[i] = true;
+		}
 	}
 
 	void ParseDiscovered(const TArray<FString>& Lines, TArray<bool>& Fused)
@@ -1053,7 +1301,95 @@ namespace PrismData
 	{
 		FString S = FString::Printf(TEXT("version=1\nfacets=%d\n"), M.Facets);
 		for (int32 k = 0; k < 3; ++k) S += FString::Printf(TEXT("%s=%d\n"), MetaItemKeys[k], M.Ranks[k]);
+		// Phase 4 difficulty marks, one line per marked level in level order ("mark.<idx>=<bits>")
+		TArray<int32> Lv;
+		M.Marks.GetKeys(Lv);
+		Lv.Sort();
+		for (int32 L : Lv)
+			if (const uint8 Bits = M.Marks[L]) S += FString::Printf(TEXT("mark.%d=%d\n"), L, (int32)Bits);
+		if (M.P4Bought) S += FString::Printf(TEXT("p4.bought=%u\n"), M.P4Bought);
+		if (M.MurkSeen) S += FString::Printf(TEXT("murk.seen=%u\n"), M.MurkSeen);
+		// the Geode (only what is set, so a save that never touched it reads as before)
+		const FGeode& G = M.Geode;
+		if (G.HighWater > 0) S += FString::Printf(TEXT("geode.hw=%lld\n"), (long long)G.HighWater);
+		for (int32 i = 0; i < GeodeSockets; ++i)
+			if (G.S[i].Hue >= 0) S += FString::Printf(TEXT("geode.s%d=%d,%d\n"), i, (int32)G.S[i].Hue, G.S[i].GrowthMin);
+		if (G.Queue.Num())
+		{
+			TArray<FString> Q;
+			for (const FGeodeSocket& N : G.Queue) Q.Add(N.GrowthMin > 0 ? FString::Printf(TEXT("%d:%d"), (int32)N.Hue, N.GrowthMin) : FString::FromInt(N.Hue));
+			S += FString::Printf(TEXT("geode.queue=%s\n"), *FString::Join(Q, TEXT(",")));
+		}
+		if (G.HuesHarvested) S += FString::Printf(TEXT("geode.harv=%d\n"), (int32)G.HuesHarvested);
+		if (G.BoonGlow > 0) S += FString::Printf(TEXT("geode.boon=%d\n"), G.BoonGlow);
+		if (G.Src.Num()) S += FString::Printf(TEXT("geode.src=%s\n"), *FString::Join(G.Src, TEXT(",")));
+		// skins: the Facet-bought ids, then one selection per unit in EUnit order (only what is set)
+		if (M.SkinsOwned.Num()) S += FString::Printf(TEXT("skin.owned=%s\n"), *FString::Join(M.SkinsOwned, TEXT(",")));
+		TArray<EUnit> Su;
+		M.SkinSel.GetKeys(Su);
+		Su.Sort([](EUnit A, EUnit B) { return (int32)A < (int32)B; });
+		for (EUnit U : Su)
+			if (!M.SkinSel[U].IsEmpty()) S += FString::Printf(TEXT("skin.sel.%d=%s\n"), (int32)U, *M.SkinSel[U]);
 		return S;
+	}
+
+	// a plain non-negative integer ("12"; not "-1", "1.5", "" or "x"), for the Geode keys
+	static bool GeodeInt(const FString& V, int64& Out)
+	{
+		if (V.IsEmpty() || V.Len() > 18) return false;
+		for (TCHAR C : V) if (C < TEXT('0') || C > TEXT('9')) return false;
+		Out = FCString::Atoi64(*V);
+		return true;
+	}
+
+	// "<hue>,<growth>" (a socket) or "<hue>:<growth>" / "<hue>" (a queue entry); false when malformed
+	static bool GeodeNodule(const FString& V, const TCHAR* Sep, bool bGrowthOptional, FGeodeSocket& Out)
+	{
+		FString H = V, Gr;
+		if (!V.Split(Sep, &H, &Gr)) { if (!bGrowthOptional) return false; Gr = TEXT("0"); }
+		H.TrimStartAndEndInline(); Gr.TrimStartAndEndInline();
+		int64 Hue = 0, Grow = 0;
+		if (!GeodeInt(H, Hue) || !GeodeInt(Gr, Grow) || Hue >= GeodeHues) return false;
+		Out.Hue = (int8)Hue;
+		Out.GrowthMin = (int32)FMath::Min<int64>(Grow, GeodeMaxGrowth);
+		return true;
+	}
+
+	static bool ParseGeodeKey(const FString& Key, const FString& Val, FGeode& G)
+	{
+		int64 N = 0;
+		if (Key == TEXT("geode.hw")) { if (GeodeInt(Val, N)) G.HighWater = N; return true; }
+		if (Key == TEXT("geode.harv")) { if (GeodeInt(Val, N)) G.HuesHarvested = (uint8)FMath::Min<int64>(N, (1 << GeodeHues) - 1); return true; }
+		if (Key == TEXT("geode.boon")) { if (GeodeInt(Val, N)) G.BoonGlow = (int32)FMath::Min<int64>(N, 1000); return true; }
+		if (Key == TEXT("geode.queue"))
+		{
+			TArray<FString> Parts;
+			Val.ParseIntoArray(Parts, TEXT(","), true);
+			G.Queue.Reset();
+			for (const FString& P : Parts)
+			{
+				FGeodeSocket Nod;
+				if (G.Queue.Num() < GeodeQueueMax && GeodeNodule(P.TrimStartAndEnd(), TEXT(":"), true, Nod)) G.Queue.Add(Nod);
+			}
+			return true;
+		}
+		if (Key == TEXT("geode.src"))
+		{
+			TArray<FString> Parts;
+			Val.ParseIntoArray(Parts, TEXT(","), true);
+			G.Src.Reset();
+			for (FString& P : Parts) { P.TrimStartAndEndInline(); if (!P.IsEmpty()) G.Src.AddUnique(P); }
+			return true;
+		}
+		if (Key.Len() == 8 && Key.StartsWith(TEXT("geode.s"), ESearchCase::CaseSensitive))
+		{
+			const int32 i = Key[7] - TEXT('0');
+			if (i < 0 || i >= GeodeSockets) return false;
+			FGeodeSocket Nod;
+			G.S[i] = GeodeNodule(Val, TEXT(","), false, Nod) ? Nod : FGeodeSocket();   // malformed: the socket is empty
+			return true;
+		}
+		return false;
 	}
 
 	bool ParseMeta(const FString& Text, FMeta& Out)
@@ -1066,13 +1402,270 @@ namespace PrismData
 			FString Key, Val;
 			if (!Raw.TrimStartAndEnd().Split(TEXT("="), &Key, &Val)) continue;
 			Key.TrimStartAndEndInline(); Val.TrimStartAndEndInline();
+			if (Key.StartsWith(TEXT("geode."), ESearchCase::CaseSensitive))
+			{
+				if (ParseGeodeKey(Key, Val, Out.Geode)) bAny = true;
+				continue;
+			}
+			if (Key == TEXT("skin.owned"))
+			{
+				// Facet-bought skin ids; unknown ids and non-Facet skins (derived, never stored) are dropped
+				TArray<FString> Parts;
+				Val.ParseIntoArray(Parts, TEXT(","), true);
+				Out.SkinsOwned.Reset();
+				for (FString& P : Parts)
+				{
+					P.TrimStartAndEndInline();
+					const FSkinDef* S = SkinById(P);
+					if (S && S->Src == ESkinSrc::Facets) Out.SkinsOwned.AddUnique(S->Id);
+				}
+				bAny = true;
+				continue;
+			}
+			if (Key.StartsWith(TEXT("skin.sel."), ESearchCase::CaseSensitive))
+			{
+				// "skin.sel.<EUnit int>=<id>": kept only when the id exists and belongs to that unit
+				const FString Idx = Key.Mid(9);
+				if (Idx.IsEmpty() || !Idx.IsNumeric() || Idx.Contains(TEXT("-")) || Idx.Contains(TEXT("."))) continue;
+				const FSkinDef* S = SkinById(Val);
+				if (S && (int32)S->Unit == FCString::Atoi(*Idx)) Out.SkinSel.Add(S->Unit, S->Id);
+				bAny = true;
+				continue;
+			}
 			if (Val.IsEmpty() || !Val.IsNumeric()) continue;
 			const int32 V = FCString::Atoi(*Val);
 			if (Key == TEXT("facets")) { Out.Facets = FMath::Max(0, V); bAny = true; continue; }
+			if (Key == TEXT("p4.bought") || Key == TEXT("murk.seen"))
+			{
+				// unsigned bitmasks; a negative or fractional value is ignored
+				if (Val.Contains(TEXT("-")) || Val.Contains(TEXT("."))) continue;
+				const uint32 Bits = (uint32)FMath::Clamp<int64>(FCString::Atoi64(*Val), 0, 0xFFFFFFFFll);
+				if (Key == TEXT("p4.bought")) Out.P4Bought = Bits; else Out.MurkSeen = Bits;
+				bAny = true;
+				continue;
+			}
+			if (Key.StartsWith(TEXT("mark."), ESearchCase::CaseSensitive))
+			{
+				// "mark.<idx>=<bits>": a level index and its difficulty bits (4 difficulties, so 0..15)
+				const FString Idx = Key.Mid(5);
+				if (Idx.IsEmpty() || !Idx.IsNumeric() || Idx.Contains(TEXT("-")) || Idx.Contains(TEXT("."))) continue;
+				const uint8 Bits = (uint8)FMath::Clamp(V, 0, (1 << (int32)EDifficulty::Count) - 1);
+				if (Bits) Out.Marks.Add(FCString::Atoi(*Idx), Bits);
+				bAny = true;
+				continue;
+			}
 			for (int32 k = 0; k < 3; ++k)
 				if (Key == MetaItemKeys[k]) { Out.Ranks[k] = FMath::Clamp(V, 0, 3); bAny = true; }
 		}
 		return bAny;
+	}
+
+	// ---- the Geode
+	int32 GeodeStage(int32 GrowthMin)
+	{
+		return GrowthMin < 120 ? 0 : GrowthMin < 360 ? 1 : GrowthMin < GeodeMaxGrowth ? 2 : 3;
+	}
+
+	int32 GeodeStageStart(int32 Stage)
+	{
+		static const int32 Start[4] = { 0, 120, 360, GeodeMaxGrowth };
+		return Start[FMath::Clamp(Stage, 0, 3)];
+	}
+
+	const TCHAR* GeodeStageName(int32 Stage)
+	{
+		static const TCHAR* const N[4] = { TEXT("Nodule"), TEXT("Druse"), TEXT("Spar"), TEXT("Crown") };
+		return N[FMath::Clamp(Stage, 0, 3)];
+	}
+
+	const TCHAR* GeodeHueName(int32 Hue)
+	{
+		static const TCHAR* const N[GeodeHues] = { TEXT("Lumen"), TEXT("Ember"), TEXT("Rime"), TEXT("Volt"), TEXT("Basalt"), TEXT("Murkglass") };
+		return (Hue >= 0 && Hue < GeodeHues) ? N[Hue] : TEXT("");
+	}
+
+	FLinearColor GeodeHueColor(int32 Hue)
+	{
+		static const FLinearColor C[GeodeHues] = {
+			FLinearColor(1.00f, 0.90f, 0.55f),   // Lumen: warm gold-white
+			FLinearColor(1.00f, 0.42f, 0.18f),   // Ember
+			FLinearColor(0.55f, 0.85f, 1.00f),   // Rime
+			FLinearColor(0.72f, 0.45f, 1.00f),   // Volt
+			FLinearColor(0.62f, 0.52f, 0.44f),   // Basalt
+			FLinearColor(0.25f, 0.75f, 0.62f) }; // Murkglass
+		return (Hue >= 0 && Hue < GeodeHues) ? C[Hue] : FLinearColor(0.4f, 0.4f, 0.45f);
+	}
+
+	bool GeodeResonant(const FGeode& G, int32 i)
+	{
+		if (i < 0 || i >= GeodeSockets || G.S[i].Hue < 0) return false;
+		const int32 H = G.S[i].Hue;
+		const int32 Col = i % 3;
+		if (Col > 0 && G.S[i - 1].Hue == H) return true;
+		if (Col < 2 && G.S[i + 1].Hue == H) return true;
+		if (i - 3 >= 0 && G.S[i - 3].Hue == H) return true;
+		if (i + 3 < GeodeSockets && G.S[i + 3].Hue == H) return true;
+		return false;
+	}
+
+	int32 GeodeAdvance(FGeode& G, int64 Now, int32 TemperMin)
+	{
+		int64 Credit = 0;
+		if (G.HighWater == 0) G.HighWater = Now;
+		else if (Now > G.HighWater) { Credit = FMath::Min<int64>(Now - G.HighWater, GeodeClockCap); G.HighWater = Now; }
+		const int32 Min = (int32)(Credit / 60) + FMath::Max(0, TemperMin);
+		if (Min <= 0) return 0;
+		bool Res[GeodeSockets];
+		for (int32 i = 0; i < GeodeSockets; ++i) Res[i] = GeodeResonant(G, i);   // from the layout before anything grows
+		for (int32 i = 0; i < GeodeSockets; ++i)
+			if (G.S[i].Hue >= 0)
+				G.S[i].GrowthMin = FMath::Min(G.S[i].GrowthMin + Min * (Res[i] ? 5 : 4) / 4, GeodeMaxGrowth);
+		return Min;
+	}
+
+	bool GeodeAddNodule(FGeode& G, int32 Hue, const FString& SrcId)
+	{
+		if (Hue < 0 || Hue >= GeodeHues || SrcId.IsEmpty() || G.Src.Contains(SrcId)) return false;
+		FGeodeSocket N;
+		N.Hue = (int8)Hue;
+		for (int32 i = 0; i < GeodeSockets; ++i)
+			if (G.S[i].Hue < 0) { G.S[i] = N; G.Src.Add(SrcId); return true; }
+		if (G.Queue.Num() >= GeodeQueueMax) return false;   // no room: the source stays unspent and can grant later
+		G.Queue.Add(N);
+		G.Src.Add(SrcId);
+		return true;
+	}
+
+	bool GeodeHarvest(FGeode& G, int32 i, int32& OutFacets, bool& bNewHue)
+	{
+		OutFacets = 0; bNewHue = false;
+		if (i < 0 || i >= GeodeSockets || G.S[i].Hue < 0 || GeodeStage(G.S[i].GrowthMin) < 3) return false;
+		const int32 H = G.S[i].Hue;
+		OutFacets = 12 + (GeodeResonant(G, i) ? 4 : 0);
+		bNewHue = ((G.HuesHarvested >> H) & 1) == 0;
+		G.HuesHarvested |= (uint8)(1 << H);
+		G.BoonGlow = GeodeBoonGlow;
+		G.S[i] = FGeodeSocket();
+		if (G.Queue.Num()) { G.S[i] = G.Queue[0]; G.Queue.RemoveAt(0); }
+		return true;
+	}
+
+	bool GeodeSwap(FGeode& G, int32 i)
+	{
+		if (i < 0 || i >= GeodeSockets || G.Queue.Num() == 0) return false;
+		const FGeodeSocket Head = G.Queue[0];
+		G.Queue.RemoveAt(0);
+		if (G.S[i].Hue >= 0) G.Queue.Add(G.S[i]);
+		G.S[i] = Head;
+		return true;
+	}
+
+	bool GeodeHueOwned(const FGeode& G, int32 Hue)
+	{
+		return Hue >= 0 && Hue < GeodeHues && ((G.HuesHarvested >> Hue) & 1) != 0;
+	}
+
+	bool GeodeAnyCrown(const FGeode& G)
+	{
+		for (int32 i = 0; i < GeodeSockets; ++i)
+			if (G.S[i].Hue >= 0 && GeodeStage(G.S[i].GrowthMin) == 3) return true;
+		return false;
+	}
+
+	// ---- skins (spec E1/E2)
+	const TArray<FSkinDef>& Skins()
+	{
+		static TArray<FSkinDef> T;
+		if (T.Num()) return T;
+		auto Add = [&](const TCHAR* Id, EUnit U, const TCHAR* Name, FLinearColor C, FLinearColor Ac, FLinearColor Tr, uint8 Extra, ESkinSrc Src, int32 Price, int32 Key)
+		{
+			FSkinDef S; S.Id = Id; S.Unit = U; S.Name = Name; S.Color = C; S.Accent = Ac; S.Trail = Tr; S.Extra = Extra;
+			S.Src = Src; S.Price = Price; S.Key = Key;
+			T.Add(S);
+		};
+		using L = FLinearColor;
+		Add(TEXT("s.spit.obs"),   EUnit::Spitter,      TEXT("Obsidian Spitter"),   L(0.10f, 0.09f, 0.14f), L(0.55f, 0.30f, 0.95f), L(0.6f, 0.35f, 1.f),   1, ESkinSrc::Facets, 40, 0);
+		Add(TEXT("s.spit.aur"),   EUnit::Spitter,      TEXT("Auric Spitter"),      L(0.95f, 0.70f, 0.18f), L(0.45f, 0.28f, 0.08f), L(1.f, 0.85f, 0.35f),  3, ESkinSrc::Feat,   0,  0);
+		Add(TEXT("s.bud.dawn"),   EUnit::Glowbud,      TEXT("Dawnquartz Bud"),     L(1.00f, 0.55f, 0.62f), L(0.55f, 0.35f, 0.18f), L(1.f, 0.75f, 0.8f),   2, ESkinSrc::Geode,  0,  0);
+		Add(TEXT("s.bud.moon"),   EUnit::Glowbud,      TEXT("Moonstone Bud"),      L(0.78f, 0.84f, 0.98f), L(0.22f, 0.30f, 0.45f), L(0.85f, 0.9f, 1.f),   1, ESkinSrc::Facets, 40, 0);
+		Add(TEXT("s.bas.jade"),   EUnit::Basalt,       TEXT("Jadeback"),           L(0.12f, 0.42f, 0.28f), L(0.55f, 0.85f, 0.62f), L(0.4f, 0.9f, 0.6f),   2, ESkinSrc::Geode,  0,  4);
+		Add(TEXT("s.spk.vio"),    EUnit::Spark,        TEXT("Violet Arc"),         L(0.48f, 0.22f, 1.00f), L(0.20f, 0.12f, 0.35f), L(0.6f, 0.4f, 1.f),    1, ESkinSrc::Geode,  0,  3);
+		Add(TEXT("s.rime.opal"),  EUnit::Rime,         TEXT("Glacier Opal"),       L(0.70f, 0.98f, 0.92f), L(0.55f, 0.35f, 0.70f), L(0.75f, 1.f, 0.95f),  2, ESkinSrc::Geode,  0,  2);
+		Add(TEXT("s.flr.garnet"), EUnit::Flare,        TEXT("Garnet Flare"),       L(0.62f, 0.04f, 0.14f), L(1.00f, 0.45f, 0.35f), L(0.9f, 0.2f, 0.3f),   1, ESkinSrc::Geode,  0,  1);
+		Add(TEXT("s.fang.azur"),  EUnit::Hoarfang,     TEXT("Azurite Fang"),       L(0.12f, 0.30f, 0.85f), L(0.25f, 0.80f, 0.70f), L(0.3f, 0.5f, 1.f),    2, ESkinSrc::Geode,  0,  5);
+		Add(TEXT("s.cap.nacre"),  EUnit::Mistcap,      TEXT("Nacre Cap"),          L(0.92f, 0.86f, 0.80f), L(0.60f, 0.75f, 0.85f), L(0.95f, 0.9f, 0.85f), 1, ESkinSrc::Facets, 50, 0);
+		Add(TEXT("s.pod.smoke"),  EUnit::Cinderpod,    TEXT("Smokeglass Pod"),     L(0.30f, 0.27f, 0.30f), L(0.95f, 0.55f, 0.20f), L(0.6f, 0.5f, 0.45f),  2, ESkinSrc::Facets, 50, 0);
+		Add(TEXT("s.slam.iron"),  EUnit::Slamstone,    TEXT("Ironvein"),           L(0.34f, 0.36f, 0.42f), L(0.95f, 0.42f, 0.12f), L(1.f, 0.5f, 0.2f),    3, ESkinSrc::Feat,   0,  1);
+		Add(TEXT("s.gat.rose"),   EUnit::GatlingPrism, TEXT("Rosequartz Gatling"), L(0.98f, 0.50f, 0.66f), L(0.40f, 0.18f, 0.28f), L(1.f, 0.6f, 0.75f),   1, ESkinSrc::Facets, 80, 0);
+		Add(TEXT("s.cit.onyx"),   EUnit::Citadel,      TEXT("Onyx Citadel"),       L(0.08f, 0.08f, 0.10f), L(0.95f, 0.75f, 0.25f), L(1.f, 0.8f, 0.3f),    3, ESkinSrc::Feat,   0,  2);
+		Add(TEXT("s.storm.aur"),  EUnit::Prismstorm,   TEXT("Aurora Storm"),       L(0.35f, 1.00f, 0.55f), L(0.55f, 0.35f, 1.00f), L(0.45f, 1.f, 0.7f),   3, ESkinSrc::Facets, 120, 0);
+		Add(TEXT("s.arch.star"),  EUnit::Lumenarch,    TEXT("Starfall Arch"),      L(0.62f, 0.72f, 1.00f), L(1.00f, 0.96f, 0.85f), L(0.8f, 0.85f, 1.f),   3, ESkinSrc::Feat,   0,  3);
+		return T;
+	}
+
+	const FSkinDef* SkinById(const FString& Id)
+	{
+		if (Id.IsEmpty()) return nullptr;
+		for (const FSkinDef& S : Skins()) if (S.Id == Id) return &S;
+		return nullptr;
+	}
+
+	const TArray<EUnit>& SkinUnits()
+	{
+		static TArray<EUnit> U;
+		if (U.Num() == 0) for (const FSkinDef& S : Skins()) U.AddUnique(S.Unit);
+		return U;
+	}
+
+	void SkinsFor(EUnit U, TArray<const FSkinDef*>& Out)
+	{
+		Out.Reset();
+		for (const FSkinDef& S : Skins()) if (S.Unit == U) Out.Add(&S);
+	}
+
+	bool FeatMet(int32 Key, const FFeatInputs& In)
+	{
+		switch (Key)
+		{
+		case 0: return In.Discovered >= 20;
+		case 1: return In.VigilBest >= 20;
+		case 2: return (In.LastLevelMarks & ((1u << (int32)EDifficulty::Veteran) | (1u << (int32)EDifficulty::Merciless))) != 0;
+		case 3: return In.UltTotal > 0 && In.UltDiscovered >= In.UltTotal;
+		default: return false;
+		}
+	}
+
+	const TCHAR* FeatText(int32 Key)
+	{
+		switch (Key)
+		{
+		case 0: return TEXT("discover 20 recipes");
+		case 1: return TEXT("reach watch 20 in the Vigil");
+		case 2: return TEXT("clear the last level on Shatterpoint");
+		case 3: return TEXT("discover every ultimate recipe");
+		default: return TEXT("");
+		}
+	}
+
+	bool SkinOwned(const FSkinDef& S, const TArray<FString>& Bought, const FGeode& G, const FFeatInputs& In, bool bReveal)
+	{
+		if (bReveal) return true;
+		switch (S.Src)
+		{
+		case ESkinSrc::Facets: return Bought.Contains(S.Id);
+		case ESkinSrc::Feat: return FeatMet(S.Key, In);
+		case ESkinSrc::Geode: return GeodeHueOwned(G, S.Key);
+		default: return false;
+		}
+	}
+
+	void PruneSkinSel(FMeta& M, const FFeatInputs& In)
+	{
+		for (auto It = M.SkinSel.CreateIterator(); It; ++It)
+		{
+			const FSkinDef* S = SkinById(It->Value);
+			if (!S || S->Unit != It->Key || !SkinOwned(*S, M.SkinsOwned, M.Geode, In)) It.RemoveCurrent();
+		}
 	}
 
 	FString SerializeModes(const FModesSave& M)

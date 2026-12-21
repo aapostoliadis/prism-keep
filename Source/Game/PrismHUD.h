@@ -59,11 +59,13 @@ private:
 	void DrawCardTip(APrismDirector* D, float s);      // stats and fusions of the hovered card
 	void DrawScores(APrismDirector* D, float s);       // the saved high-score table
 	void DrawGraphics(APrismDirector* D, float s);     // the Ultra / Medium / Low picker
-	void DrawDifficulty(APrismDirector* D, float s);   // the Easy / Normal / Veteran / Merciless picker
+	void DrawDifficulty(APrismDirector* D, float s);   // the Glimmer / Steadfast / Shatterpoint / Blackglass picker
 	void DrawPuzzle(APrismDirector* D, float s);       // the hand-authored-board picker
 	void DrawCampaign(APrismDirector* D, float s);     // level map and pre-level card picker
 	void DrawShop(APrismDirector* D, float s);         // the Facet Shop: item ranks bought with Facets
 	void DrawModes(APrismDirector* D, float s);        // the title Modes hub: Vigil / Trials / Curios / Riddles
+	void DrawWardrobe(APrismDirector* D, float s);     // the Wardrobe: 14 skinned units, a live portrait and three swatches
+	void DrawGeode(APrismDirector* D, float s);        // the Geode: 6 crystal sockets, the nodule queue and the harvest pill
 	void DrawFog(APrismDirector* D, float s);          // Greyveil board: mist over the right-hand columns
 	void DrawVigil(APrismDirector* D, float s);        // the Vigil: the watch banner and the Respite card panel
 	// One of the guide's pictures (Content/HelpShots), captured from the game itself with "--help-shots".

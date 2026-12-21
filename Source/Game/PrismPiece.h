@@ -63,6 +63,8 @@ public:
 	void SetPartVisible(int32 Index, bool bVisible);
 	void SetGroupVisible(int32 Index, bool bVisible);
 	void SetPartColor(int32 Index, const FLinearColor& Color);
+	// replace every part's base colour at once (one material pass); Cols must have one entry per part
+	void SetAllColors(const TArray<FLinearColor>& Cols);
 	void SetBrightness(float Mul);
 	void SetFade(float Alpha);           // translucent parts only
 	void SetRate(float R) { Rate = R; }  // animation speed (0 = frozen)

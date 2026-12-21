@@ -43,6 +43,29 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (bMouse && WasInputKeyJustPressed(EKeys::LeftMouseButton)) D->HandleClick(M);
 	if (WasInputKeyJustPressed(EKeys::RightMouseButton)) D->HandleCancel();
 
+	if (D->bGeode && D->Phase == EPhase::Title)
+	{
+		// the Geode (before the global Help key, so H harvests here): 1-6 select, H harvest, X swap with the queue head,
+		// Esc / G / Space close
+		const FKey Nums[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Nums); ++i)
+			if (WasInputKeyJustPressed(Nums[i])) { D->GeodeSelect(i); return; }
+		if (WasInputKeyJustPressed(EKeys::H)) D->GeodeHarvestSel();
+		else if (WasInputKeyJustPressed(EKeys::X)) D->GeodeSwapSel();
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::G) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleGeode();
+		return;
+	}
+	if (D->bWardrobe && D->Phase == EPhase::Title)
+	{
+		// the Wardrobe: W/S (Up/Down) change unit, 1-3 equip or buy (a purchase needs a second press within 2 s), Esc / A / Space close
+		if (WasInputKeyJustPressed(EKeys::W) || WasInputKeyJustPressed(EKeys::Up)) D->WardrobeMove(-1);
+		else if (WasInputKeyJustPressed(EKeys::S) || WasInputKeyJustPressed(EKeys::Down)) D->WardrobeMove(+1);
+		else if (WasInputKeyJustPressed(EKeys::One)) D->WardrobePick(0);
+		else if (WasInputKeyJustPressed(EKeys::Two)) D->WardrobePick(1);
+		else if (WasInputKeyJustPressed(EKeys::Three)) D->WardrobePick(2);
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::A) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleWardrobe();
+		return;
+	}
 	if (WasInputKeyJustPressed(EKeys::H) || WasInputKeyJustPressed(EKeys::F1)) { D->ToggleHelp(); return; }
 	if (D->bHelp)
 	{
@@ -73,7 +96,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (D->bDifficulty)
 	{
-		// the difficulty picker: 1 Easy, 2 Normal, 3 Veteran, 4 Merciless, or close it
+		// the difficulty picker: 1 Glimmer, 2 Steadfast, 3 Shatterpoint, 4 Blackglass, or close it
 		const int32 Pick = WasInputKeyJustPressed(EKeys::One) ? (int32)EDifficulty::Easy
 			: WasInputKeyJustPressed(EKeys::Two) ? (int32)EDifficulty::Normal
 			: WasInputKeyJustPressed(EKeys::Three) ? (int32)EDifficulty::Veteran
@@ -98,6 +121,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::One)) D->BuyItem(0);
 		else if (WasInputKeyJustPressed(EKeys::Two)) D->BuyItem(1);
 		else if (WasInputKeyJustPressed(EKeys::Three)) D->BuyItem(2);
+		else if (WasInputKeyJustPressed(EKeys::Four)) D->BuyRecipeGate(0);
+		else if (WasInputKeyJustPressed(EKeys::Five)) D->BuyRecipeGate(1);
 		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::K) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleShop();
 		return;
 	}
@@ -135,6 +160,10 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::Right)) D->BookTurn(+1);
 		if (WasInputKeyJustPressed(EKeys::Up)) D->BookStep(-1);
 		if (WasInputKeyJustPressed(EKeys::Down)) D->BookStep(+1);
+		// , and . turn the page; / swaps between the recipe pages and the Murk bestiary
+		if (WasInputKeyJustPressed(EKeys::Comma)) D->BookPageTurn(-1);
+		if (WasInputKeyJustPressed(EKeys::Period)) D->BookPageTurn(+1);
+		if (WasInputKeyJustPressed(EKeys::Slash)) D->BookToggleMurk();
 		if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B) || WasInputKeyJustPressed(EKeys::Escape)) D->ToggleBook();
 		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
@@ -144,6 +173,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::K) && D->Phase == EPhase::Title) { D->ToggleShop(); return; }   // K opens the Facet Shop
 	if (WasInputKeyJustPressed(EKeys::J) && D->Phase == EPhase::Title) { D->ToggleModes(); return; }   // J opens the Modes hub
 	if (WasInputKeyJustPressed(EKeys::Y) && D->Phase == EPhase::Title) { D->StartVigil(); return; }   // Y starts the Vigil straight from the title
+	if (WasInputKeyJustPressed(EKeys::G) && D->Phase == EPhase::Title) { D->ToggleGeode(); return; }   // G opens the Geode (in a run G is autocollect)
+	if (WasInputKeyJustPressed(EKeys::A) && D->Phase == EPhase::Title) { D->ToggleWardrobe(); return; }   // A opens the Wardrobe (skins)
 	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
 	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
 	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();

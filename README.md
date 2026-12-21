@@ -69,6 +69,10 @@ The music fades between tracks, goes quiet while the game is paused or the recip
   - **Trials** are 10 set challenges that pay Facets on the first clear.
   - **Curios** are four mini-games: Kilnwork, Shiftlight, Wispwalk and Mirrorglass.
   - **Riddles** are the puzzle boards.
+- **Geode** (G on the title screen): six crystal sockets that grow while you are away and after won runs. In the panel, 1-6 pick a socket, H harvests a Crown for Facets, X swaps the picked socket with the next waiting nodule, and Esc or G closes it.
+- **Wardrobe** (A on the title screen): cosmetic skins for your defenders. W/S or Up/Down picks a defender, 1-3 equip a skin or buy it with Facets (press twice to buy), and Esc or A closes it. Skins never change a defender's stats.
+- **Difficulty** (D on the title screen): Glimmer, Steadfast, Shatterpoint and Blackglass. Each clear earns that tier's Mark on the campaign map.
+- **Fusion Codex** pages: , and . turn the page, and / swaps between the recipes and the Murk bestiary.
 - **Bosses** (Wintermaw, Tidewrack, Gloamcrown and the Umbral Prism) change the board as they lose health. They freeze defenders, flood or seal tiles, reverse lanes, lock cards or darken the field. Hit a boss hard during its wind-up to interrupt the cast.
 
 ## Running it
