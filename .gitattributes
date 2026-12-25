@@ -30,3 +30,6 @@
 *.exe     binary
 *.dll     binary
 *.zip     binary
+
+# Git hooks run under sh: keep them LF on every OS
+Tools/hooks/* text eol=lf

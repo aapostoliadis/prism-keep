@@ -55,7 +55,7 @@ struct FEnemy
 	float Armor = 0.f;
 	float SlowLeft = 0.f;
 	float FreezeLeft = 0.f;
-	float FreezeMeter = 0.f;    // filled by ice bolts (Zombie.AddfreezeLevel)
+	float FreezeMeter = 0.f;    // filled by ice bolts
 	float FreezeNeed = 100.f;   // meter needed for the next freeze; grows by 100 each time
 	float SmashTimer = 0.f;
 	float BiteTimer = 0.f;      // time to the next whole bite
@@ -124,7 +124,7 @@ struct FBeltTheft
 	float Age = 0.f;
 };
 
-// a fired ward pylon: a crystal that runs down its lane (the original's mower)
+// a fired ward pylon: a crystal that runs down its lane
 struct FSweep
 {
 	int32 Row = 0;
@@ -242,6 +242,19 @@ public:
 	void ToggleBook();
 	void HandleRestart();
 	void HandleMenu();
+	// R / M (and the pause menu's Restart / Quit): while a run is in progress they open a Yes / No prompt
+	// first; outside a run (title, end screen) they act at once, as before
+	void RequestRestart();
+	void RequestMenu();
+	void ConfirmRun(bool bYes);   // answer the open prompt: Yes restarts or quits, No goes back to where it was
+	// the pause menu: Resume, Restart, Codex, Options (the graphics picker), Quit to title
+	static constexpr int32 PauseItems = 5;
+	void PauseMove(int32 Dir);        // Up / Down
+	void PauseActivate(int32 Index);  // Enter or a click
+	FBox2D PausePanelRect() const;
+	FBox2D PauseItemRect(int32 Index) const;
+	FBox2D ConfirmPanelRect() const;
+	FBox2D ConfirmButtonRect(int32 Index) const;   // 0 Yes, 1 No
 	void StartMode(EMode M, int32 Level = -1);   // Level >= 0 runs that campaign level (Standard rules, its board and waves)
 	void ToggleFast();           // F: next speed gear, Shift+F: previous
 	void StepSpeed(int32 Dir);
@@ -254,7 +267,7 @@ public:
 	void HelpTurn(int32 Dir);    // previous / next help page
 	void CallNextWave();         // Space: send the next wave (or the next giant) right now
 	float NextWaveIn() const;    // game seconds until the next wave arrives, or -1 when none is coming
-	bool CanCallNextWave() const; // Board.get_CanStartNextWave 0x180487690: the current wave is worn down
+	bool CanCallNextWave() const; // the current wave is worn down
 
 	// ---- high scores (own design; kept in Saved/HighScores.csv) ----
 	struct FScore { int32 Points = 0; EMode Mode = EMode::Standard; int32 Reached = 0; int32 Kills = 0; int32 Seconds = 0; bool bWon = false; FString Date; };
@@ -352,6 +365,7 @@ public:
 	FBox2D PuzzlePanelRect() const;
 	FBox2D PuzzleOptionRect(int32 Index) const;
 	bool CardAllowed(int32 Index) const;        // false for cards outside the active puzzle's / level's loadout
+	bool LockCandidate(int32 Index) const;     // a card a boss Lock may target: allowed now, or on a belt run, on the belt
 
 	// ---- campaign (own design; worlds of levels, each with a board rule, cards unlocked as you clear them) ----
 	EBoard CurBoard = EBoard::Day;   // the running field's rule
@@ -495,6 +509,11 @@ public:
 	FBox2D PickCardRect(int32 CardIdx) const;   // a card toggle in the picker
 	FBox2D PickStartRect() const;
 	FBox2D PickBackRect() const;
+	// a Shardstream (belt) level deals its cards, so it skips the card picker: the picker shows "Foes ahead" instead
+	bool LevelIsBelt(int32 Level) const;
+	// the foes a level's waves can roll (standard pool gated by FirstWave <= Waves, then its NewFoes, the
+	// Flagbearer when a flag wave comes, the final extra and the boss body), in that order; bNew marks NewFoes
+	TArray<EEnemy> LevelFoes(int32 Level, TArray<bool>* bNew = nullptr) const;
 
 	// ---- Facets (own design; a second currency won by clearing campaign levels, kept in Saved/Meta.txt) ----
 	int32 Facets = 0;                // unspent Facets
@@ -564,6 +583,10 @@ public:
 	bool BuyRecipeGate(int32 Row);   // false (and an error blip) if owned or short
 	void LoadMeta();
 	void SaveMeta() const;
+	// safe saves (PrismSave in PrismDirector.cpp): true once a progress file and its .bak could not be read, or the
+	// save is from a newer build; nothing is written for the rest of the session. SaveNotice is the HUD's one line.
+	static bool SavesBlocked();
+	static const FString& SaveNotice();
 	FBox2D ShopButtonRect() const;              // "Facet Shop (K)" in the Campaign panel header
 	FBox2D ShopPanelRect() const;
 	FBox2D ShopBuyRect(int32 Item) const;       // a row's buy button (0..2 items, 3..4 the recipe gates)
@@ -622,7 +645,7 @@ public:
 	void NoteMurkSeen(EEnemy Type);               // first sight of a foe: set its bit and save (never on test runs)
 
 	// ---- options (shown in the footer) ----
-	// speed gears and the slow-motion scale come from the original (see MECHANICS.md, "Game speed")
+	// speed gears and the slow-motion scale (see MECHANICS.md, "Game speed")
 	static constexpr int32 NumGears = 8;
 	static constexpr int32 NormalGear = 4;
 	static constexpr int32 DefaultGear = 5;   // runs start at 1.5x (own design: a quicker pace)
@@ -633,7 +656,7 @@ public:
 	bool bFast = true;           // true when the chosen gear is not 1.0x (lights the HUD chip)
 	bool bMusicOn = true;
 	bool bSfxOn = true;
-	bool bAutoCollect = true;    // glow motes gather themselves, as in the original (G turns it off)
+	bool bAutoCollect = true;    // glow motes gather themselves (G turns it off)
 
 	// ---- juice read by the HUD ----
 	TArray<FPop> Pops;
@@ -650,6 +673,9 @@ public:
 	float ProgressPanelLeftX() const { return ViewSize.X - 324.f * UiScale(); }
 	FBox2D GlowRect() const;
 	FBox2D CardRect(int32 Index) const;   // Index == NumCards -> shovel
+	// belt slot i where it is DRAWN: CardRect(i) shifted right while a fresh card still slides in from
+	// under the trash (one source for the HUD draw and the click test)
+	FBox2D BeltCardRect(int32 i) const;
 	FBox2D MenuButtonRect(int32 Index) const;
 	bool ProjectToScreen(const FVector& World, FVector2D& Out) const;
 	bool GlowCounterWorld(FVector& Out) const;   // a point in front of the camera under the glow counter
@@ -672,6 +698,11 @@ public:
 	EDifficulty ComposeTrialDiff(EDifficulty Authored) const;
 	const FMutatorDef& ActiveMut() const;              // mutator in force this run (None in Puzzle mode)
 	bool bPaused = false;
+	// the run-ending Yes / No prompt (it holds the run paused while open)
+	enum class EConfirm : uint8 { None, Restart, Quit };
+	EConfirm RunConfirm = EConfirm::None;
+	bool bConfirmFromPause = false;   // opened from the pause menu: No goes back to the menu, not to play
+	int32 PauseSel = 0;               // highlighted pause-menu row
 	bool bBook = false;
 	int32 BookPage = 0;              // Phase 4: the Codex page
 	bool bBookMurk = false;          // Phase 4: the Codex shows the Murk bestiary
@@ -737,6 +768,8 @@ public:
 	bool bHudDrewCards = false;
 	bool bHudDrewWave = false;
 	bool bHudDrewMenu = false;
+	// the centre-column banners (watch, combo pill, banner, boss shout, "Interrupted!", combo text) as last drawn
+	TArray<FBox2D> HudCenterRects;
 
 	// stats
 	int32 ShotsFired = 0;
@@ -758,7 +791,7 @@ public:
 
 private:
 	void BuildWorld();
-	void BuildField();            // (re)builds the width-dependent board (lawn, surroundings, keep) at the current FieldCols
+	void BuildField();            // (re)builds the width-dependent board (meadow, surroundings, keep) at the current FieldCols
 	void BuildPortraits();
 	void BuildCodexPortraits();   // one studio per unit for the Fusion Codex, captured only while the book is open
 	void BuildMurkPortraits();    // one studio per Murk type for the bestiary page
@@ -789,8 +822,11 @@ public:
 	bool IsDiscovered(int32 RecipeIdx) const;   // read by the HUD (Codex book + card almanac gating); a Codex index
 	int32 DiscoveredCount() const;              // read by the HUD (Codex counter)
 	int32 WaysKnown(EUnit Result) const;        // how many of the recipes making Result have been fused
+	// Facet Shop footer: the first-clear and replay Facet ranges over every campaign level, from
+	// PrismData::FacetsForClear and the chosen difficulty's FacetMult (the same sums CompleteLevel pays)
+	FString FacetPayLine() const;
 private:
-	void LoadSpeed();            // GameSpeedMgr.Start 0x180739320: restore the saved speed as its nearest gear
+	void LoadSpeed();            // restore the saved speed as its nearest gear
 	void SaveSpeed() const;
 	void RecordScore();
 	void DetectGpu();
@@ -868,6 +904,9 @@ private:
 	void SaveScreenshot(const FString& Path);
 	void OnShotCaptured(int32 W, int32 H, const TArray<FColor>& Px);
 	void WriteSelfTest();
+	// self-test "safe_saves": SafeWrite, .bak fallback, the session save block and the once-only first-clear
+	// payout, all run against a temp folder (never the real save folder); restores every field it touches
+	bool SelfTestSafeSaves(FString& Detail);
 	// "--puzzle-test FILE": drives the teaching puzzle loaded by "--puzzle N" — places the
 	// loadout counter at the authored lane tiles, runs the scripted waves, records whether the
 	// counter latched (Drifter grounded / Burrower surfaced early / Vaulter spent its vault) and
@@ -967,7 +1006,7 @@ private:
 	float WaveHealth = 0.f;      // total HP + armor of the last wave sent
 	float WaveThreshold = 0.f;   // remaining health that triggers the next wave early
 	float SinceWave = 0.f;       // seconds since the current wave arrived
-	int32 CallableWave = -1;     // wave that is worn down and may be followed early (orig Board+0x2b4)
+	int32 CallableWave = -1;     // wave that is worn down and may be followed early
 	float SkyTimer = 0.f;
 	float BossBreak = -1.f;
 	FRandomStream Rng;
@@ -982,6 +1021,8 @@ private:
 	int32 TestStage = 0;
 	struct FStep { FString Name; bool bPassed = false; FString Detail; };
 	TArray<FStep> TestSteps;
+	bool bCenterProbe = false;            // self-test: two centre banners raised at once
+	TArray<FBox2D> TestCenterRects;      // self-test: the HUD's recorded centre-stack rects while they overlap in time
 	TSet<int32> TestHoverCells;
 	float TestEnemyStartX = 0.f;
 	APrismPiece* TestLobEnemy[4] = {};   // self-test: lava burst target, its neighbour lane, bounce target, bounce follow-up
@@ -1014,7 +1055,7 @@ private:
 	float VbSecondaryHealthLast = -1.f;   // sampled each tick while alive
 	bool bVbSecondarySeen = false;        // the arc target was observed alive after the shot
 	// Cinderboulder self-test: a lobbed shell splashes SplashDamage within SplashRadius, same lane only (no bounce)
-	bool bCbFusedOk = false;              // Boulderpult + Cinderpod fused live into a placeable Cinderboulder
+	bool bCbFusedOk = false;              // Bouldersling + Cinderpod fused live into a placeable Cinderboulder
 	EUnit CbFuseResult = EUnit::None;     // what FuseResult returned for that pairing
 	APrismPiece* CbCenter = nullptr;      // held enemy at the lob's landing X (inside the splash radius)
 	float CbCenterHealth0 = 0.f;          // its HP+Armor+Shield at spawn
@@ -1039,7 +1080,7 @@ private:
 	int32 ShGlowMotes0 = 0;               // motes of that value on the board before forcing a glow (expect 0)
 	int32 ShGlowMotesMax = 0;             // most motes of that value seen at once after forcing a glow tick
 	// rank-up self-test: drop a defender's own card on it to merge Lv N -> N+1, scaling HP and damage by LevelMult
-	bool bRankPlacedOk = false;           // a fresh Shard Spitter was planted via the real card gesture (starts Lv1)
+	bool bRankPlacedOk = false;           // a fresh Shard Spitter was placed via the real card gesture (starts Lv1)
 	int32 RankLevelFinal = 0;             // its level after three more same-card drops (expect the MaxDefenderLevel cap)
 	bool bRankCapHeld = false;            // the fourth drop was refused at the cap (level held at MaxDefenderLevel)
 	float RankHP0 = 0.f;                  // the base (Lv1) HP of a Shard Spitter
@@ -1051,7 +1092,7 @@ private:
 	float RankBoltExpect = 0.f;           // expected loss = base BoltDamage x LevelMult(cap)
 
 	// glove ("Move" tool) self-test state
-	bool bGlovePlacedOk = false;          // a Glowbud was planted on the source tile to be moved
+	bool bGlovePlacedOk = false;          // a Glowbud was placed on the source tile to be moved
 	bool bGloveLifted = false;            // the glove picked it up: source tile emptied, carry armed
 	bool bGloveMovedOk = false;           // it was set down on the target tile, same live piece, carry cleared
 	FVector GloveMovedPos = FVector::ZeroVector;   // the moved piece's actor location after the drop
@@ -1070,7 +1111,7 @@ private:
 	// alternate-recipe / ultimate self-test state
 	EUnit AltResult = EUnit::None;        // Rime card dropped on a CryoTrap (expect Glaciermine)
 	bool bAltIdxFused = false;            // the alternate recipe is marked fused
-	bool bAltOrigFused = true;            // the original CryoTrap+Spark recipe is still unfused (expect false)
+	bool bAltFirstFused = true;           // the first CryoTrap+Spark recipe is still unfused (expect false)
 	int32 AltWaysKnown = 0, AltWaysTotal = 0;
 	EUnit UltType = EUnit::None;          // Rimestorm carried onto Voltstorm (expect Stormlattice at the target)
 	EUnit UltSrcType = EUnit::None;       // the source tile afterwards (expect empty)

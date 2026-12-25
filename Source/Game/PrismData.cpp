@@ -1,8 +1,6 @@
 #include "PrismData.h"
 
-// Numbers marked "orig" come from the owner's copy of the original game's data assets
-// (PlantDataAsset / ZombieDataAsset, read through PlantDataManager.Init 0x180722b30 and
-// ZombieDataManager.LoadData 0x18072e4a0). Everything else is estimated - see MECHANICS.md.
+// Unit, foe and recipe tables. All numbers are Prism Keep tuning; MECHANICS.md explains the rules.
 
 namespace
 {
@@ -12,114 +10,113 @@ namespace
 		T.SetNum((int32)EUnit::Count);
 		auto U = [&T](EUnit E) -> FUnitDef& { return T[(int32)E]; };
 
-		// base cards: cost / recharge / HP / damage / fire interval are orig
-		{ FUnitDef& D = U(EUnit::Glowbud); D.Name = TEXT("Glowbud"); D.Cost = 50; D.Cooldown = 7.5f; D.HP = 300;
-		  D.GlowInterval = 25; D.GlowAmount = 25; D.GlowFirst = 6;
-		  D.Color = FLinearColor(1.0f, 0.72f, 0.12f); D.Accent = FLinearColor(0.15f, 0.45f, 0.2f); D.Blurb = TEXT("+25 glow every 25 s"); }
-		{ FUnitDef& D = U(EUnit::Spitter); D.Name = TEXT("Shard Spitter"); D.Cost = 100; D.Cooldown = 7.5f; D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 20;
-		  D.Color = FLinearColor(0.08f, 0.78f, 0.95f); D.Accent = FLinearColor(0.2f, 0.25f, 0.35f); D.Blurb = TEXT("20 dmg bolt every 1.5 s"); }
-		{ FUnitDef& D = U(EUnit::Basalt); D.Name = TEXT("Basalt Block"); D.Cost = 50; D.Cooldown = 30; D.HP = 4000;
-		  D.Color = FLinearColor(0.26f, 0.22f, 0.25f); D.Accent = FLinearColor(0.5f, 0.45f, 0.5f); D.Blurb = TEXT("4000 HP wall"); }
-		{ FUnitDef& D = U(EUnit::Spark); D.Name = TEXT("Spark Trap"); D.Cost = 25; D.Cooldown = 30; D.HP = 300;
-		  D.bMine = true; D.ArmTime = 14; D.ArmTimeMax = 16; D.BlastDamage = 1800; D.BlastRadius = 0;
-		  D.Color = FLinearColor(0.85f, 0.4f, 1.0f); D.Accent = FLinearColor(0.3f, 0.25f, 0.3f); D.Blurb = TEXT("Arms in 14-16 s, 1800 dmg"); }
-		{ FUnitDef& D = U(EUnit::Rime); D.Name = TEXT("Rime Prism"); D.Cost = 75; D.Cooldown = 50; D.HP = 300;
+		// base cards (Prism Keep tuning)
+		{ FUnitDef& D = U(EUnit::Glowbud); D.Name = TEXT("Glowbud"); D.Cost = 50; D.Cooldown = 7.0f; D.HP = 320;
+		  D.GlowInterval = 24; D.GlowAmount = 25; D.GlowFirst = 6;
+		  D.Color = FLinearColor(1.0f, 0.72f, 0.12f); D.Accent = FLinearColor(0.15f, 0.45f, 0.2f); D.Blurb = TEXT("+25 glow every 24 s"); }
+		{ FUnitDef& D = U(EUnit::Spitter); D.Name = TEXT("Shard Spitter"); D.Cost = 100; D.Cooldown = 7.0f; D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20;
+		  D.Color = FLinearColor(0.08f, 0.78f, 0.95f); D.Accent = FLinearColor(0.2f, 0.25f, 0.35f); D.Blurb = TEXT("20 dmg bolt every 1.4 s"); }
+		{ FUnitDef& D = U(EUnit::Basalt); D.Name = TEXT("Basalt Block"); D.Cost = 50; D.Cooldown = 28; D.HP = 3600;
+		  D.Color = FLinearColor(0.26f, 0.22f, 0.25f); D.Accent = FLinearColor(0.5f, 0.45f, 0.5f); D.Blurb = TEXT("3600 HP wall"); }
+		{ FUnitDef& D = U(EUnit::Spark); D.Name = TEXT("Spark Trap"); D.Cost = 25; D.Cooldown = 28; D.HP = 320;
+		  D.bMine = true; D.ArmTime = 13; D.ArmTimeMax = 15; D.BlastDamage = 1700; D.BlastRadius = 0;
+		  D.Color = FLinearColor(0.85f, 0.4f, 1.0f); D.Accent = FLinearColor(0.3f, 0.25f, 0.3f); D.Blurb = TEXT("Arms in 13-15 s, 1700 dmg"); }
+		{ FUnitDef& D = U(EUnit::Rime); D.Name = TEXT("Rime Prism"); D.Cost = 75; D.Cooldown = 45; D.HP = 320;
 		  D.bBomb = true; D.ArmTime = 1.0f; D.BlastDamage = PrismConst::FreezeHitDamage; D.BlastRadius = PrismConst::Rows; D.FreezeSec = 4;
 		  D.Color = FLinearColor(0.62f, 0.86f, 1.0f); D.Accent = FLinearColor(0.25f, 0.4f, 0.6f); D.Blurb = TEXT("Freezes every enemy"); }
-		{ FUnitDef& D = U(EUnit::Flare); D.Name = TEXT("Flare Bloom"); D.Cost = 150; D.Cooldown = 50; D.HP = 300;
-		  D.bBomb = true; D.ArmTime = 1.0f; D.BlastDamage = 1800; D.BlastRadius = 1;
-		  D.Color = FLinearColor(1.0f, 0.32f, 0.08f); D.Accent = FLinearColor(1.0f, 0.8f, 0.2f); D.Blurb = TEXT("Bursts: 1800 dmg 3x3"); }
+		{ FUnitDef& D = U(EUnit::Flare); D.Name = TEXT("Flare Bloom"); D.Cost = 140; D.Cooldown = 45; D.HP = 320;
+		  D.bBomb = true; D.ArmTime = 1.0f; D.BlastDamage = 1700; D.BlastRadius = 1;
+		  D.Color = FLinearColor(1.0f, 0.32f, 0.08f); D.Accent = FLinearColor(1.0f, 0.8f, 0.2f); D.Blurb = TEXT("Bursts: 1700 dmg 3x3"); }
 
-		// fused units: HP / damage / interval are orig for the matching recipe result
-		{ FUnitDef& D = U(EUnit::TwinSpitter); D.Name = TEXT("Twin Spitter"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 2; D.BoltDamage = 20; D.BoltSpacing = 0.15f;
+		// fused units (Prism Keep tuning)
+		{ FUnitDef& D = U(EUnit::TwinSpitter); D.Name = TEXT("Twin Spitter"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 2; D.BoltDamage = 20; D.BoltSpacing = 0.15f;
 		  D.Color = FLinearColor(0.04f, 0.62f, 0.78f); D.Accent = FLinearColor(0.2f, 0.25f, 0.35f); D.Blurb = TEXT("2 bolts per volley"); }
-		{ FUnitDef& D = U(EUnit::ForkSpitter); D.Name = TEXT("Fork Spitter"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 20; D.BackBolts = 2; D.BoltSpacing = 0.15f;
+		{ FUnitDef& D = U(EUnit::ForkSpitter); D.Name = TEXT("Fork Spitter"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20; D.BackBolts = 2; D.BoltSpacing = 0.15f;
 		  D.Color = FLinearColor(0.1f, 0.7f, 0.62f); D.Accent = FLinearColor(0.2f, 0.25f, 0.35f); D.Blurb = TEXT("Shoots ahead and 2 behind"); }
-		{ FUnitDef& D = U(EUnit::Sunlance); D.Name = TEXT("Sunlance"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 30; D.GlowInterval = 25; D.GlowAmount = 25; D.GlowFirst = 6; D.GlowJitterSec = 2;
-		  D.Color = FLinearColor(1.0f, 0.85f, 0.3f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("30 dmg bolt, +25 glow / 25 s"); }
-		{ FUnitDef& D = U(EUnit::Bastion); D.Name = TEXT("Bastion"); D.HP = 4000;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 20;
-		  D.Color = FLinearColor(0.3f, 0.26f, 0.3f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("4000 HP wall that shoots"); }
-		{ FUnitDef& D = U(EUnit::Hoarfang); D.Name = TEXT("Hoarfang"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 20; D.SlowSec = PrismConst::SlowSeconds; D.bFreezeMeter = true;
+		{ FUnitDef& D = U(EUnit::Sunlance); D.Name = TEXT("Sunlance"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 30; D.GlowInterval = 24; D.GlowAmount = 25; D.GlowFirst = 6; D.GlowJitterSec = 2;
+		  D.Color = FLinearColor(1.0f, 0.85f, 0.3f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("30 dmg bolt, +25 glow / 24 s"); }
+		{ FUnitDef& D = U(EUnit::Bastion); D.Name = TEXT("Bastion"); D.HP = 3600;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20;
+		  D.Color = FLinearColor(0.3f, 0.26f, 0.3f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("3600 HP wall that shoots"); }
+		{ FUnitDef& D = U(EUnit::Hoarfang); D.Name = TEXT("Hoarfang"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20; D.SlowSec = PrismConst::SlowSeconds; D.bFreezeMeter = true;
 		  D.Color = FLinearColor(0.8f, 0.96f, 1.0f); D.Accent = FLinearColor(0.08f, 0.6f, 0.95f); D.Blurb = TEXT("20 dmg slowing bolt"); }
-		{ FUnitDef& D = U(EUnit::VoltSpitter); D.Name = TEXT("Volt Spitter"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 30; D.SplashRadius = 0.7f; D.SplashDamage = 30;
+		{ FUnitDef& D = U(EUnit::VoltSpitter); D.Name = TEXT("Volt Spitter"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 30; D.SplashRadius = 0.7f; D.SplashDamage = 30;
 		  D.Color = FLinearColor(0.58f, 0.28f, 1.0f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("30 dmg bolts that burst"); }
-		{ FUnitDef& D = U(EUnit::EmberMortar); D.Name = TEXT("Ember Mortar"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 40; D.SplashRadius = 0.8f; D.SplashDamage = 40; D.bLobbed = true;
+		{ FUnitDef& D = U(EUnit::EmberMortar); D.Name = TEXT("Ember Mortar"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 40; D.SplashRadius = 0.8f; D.SplashDamage = 40; D.bLobbed = true;
 		  D.Color = FLinearColor(0.92f, 0.45f, 0.12f); D.Accent = FLinearColor(0.3f, 0.2f, 0.18f); D.Blurb = TEXT("Lobbed 40 dmg splash"); }
-		{ FUnitDef& D = U(EUnit::TwinGlowbud); D.Name = TEXT("Twin Glowbud"); D.HP = 300;
-		  D.GlowInterval = 20; D.GlowAmount = 25; D.GlowCount = 2; D.GlowFirst = 6;
-		  D.Color = FLinearColor(1.0f, 0.58f, 0.08f); D.Accent = FLinearColor(0.15f, 0.45f, 0.2f); D.Blurb = TEXT("+50 glow every 20 s"); }
-		{ FUnitDef& D = U(EUnit::Thornwall); D.Name = TEXT("Thornwall"); D.HP = 4000; D.ContactDps = 20;
-		  D.Color = FLinearColor(0.3f, 0.24f, 0.2f); D.Accent = FLinearColor(0.85f, 0.4f, 1.0f); D.Blurb = TEXT("Biters take 20 dmg/s"); }
-		{ FUnitDef& D = U(EUnit::GlacierWall); D.Name = TEXT("Glacier Wall"); D.HP = 4000; D.bSlowBiters = true;
-		  D.Color = FLinearColor(0.55f, 0.76f, 0.92f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("4000 HP, slows biters"); }
-		{ FUnitDef& D = U(EUnit::CryoTrap); D.Name = TEXT("Cryo Trap"); D.HP = 300;
-		  D.bMine = true; D.ArmTime = 14; D.ArmTimeMax = 16; D.BlastDamage = 1800; D.BlastRadius = 1; D.FreezeSec = 4;   // arm: IceMine.Awake 0x1804e0f40; freeze: <Freeze>d__9.MoveNext 0x1804f4550 -> Zombie.SetFreeze(4.0) 0x1807108d0
-		  D.Color = FLinearColor(0.3f, 0.62f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("1800 dmg, freezes 3x3"); }
-		{ FUnitDef& D = U(EUnit::GatlingPrism); D.Name = TEXT("Gatling Prism"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 4; D.BoltDamage = 20; D.BoltSpacing = 0.12f;
+		{ FUnitDef& D = U(EUnit::TwinGlowbud); D.Name = TEXT("Twin Glowbud"); D.HP = 320;
+		  D.GlowInterval = 18; D.GlowAmount = 25; D.GlowCount = 2; D.GlowFirst = 6;
+		  D.Color = FLinearColor(1.0f, 0.58f, 0.08f); D.Accent = FLinearColor(0.15f, 0.45f, 0.2f); D.Blurb = TEXT("+50 glow every 18 s"); }
+		{ FUnitDef& D = U(EUnit::Thornwall); D.Name = TEXT("Thornwall"); D.HP = 3600; D.ContactDps = 22;
+		  D.Color = FLinearColor(0.3f, 0.24f, 0.2f); D.Accent = FLinearColor(0.85f, 0.4f, 1.0f); D.Blurb = TEXT("Biters take 22 dmg/s"); }
+		{ FUnitDef& D = U(EUnit::GlacierWall); D.Name = TEXT("Glacier Wall"); D.HP = 3600; D.bSlowBiters = true;
+		  D.Color = FLinearColor(0.55f, 0.76f, 0.92f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("3600 HP, slows biters"); }
+		{ FUnitDef& D = U(EUnit::CryoTrap); D.Name = TEXT("Cryo Trap"); D.HP = 320;
+		  D.bMine = true; D.ArmTime = 13; D.ArmTimeMax = 15; D.BlastDamage = 1700; D.BlastRadius = 1; D.FreezeSec = 4;
+		  D.Color = FLinearColor(0.3f, 0.62f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("1700 dmg, freezes 3x3"); }
+		{ FUnitDef& D = U(EUnit::GatlingPrism); D.Name = TEXT("Gatling Prism"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 4; D.BoltDamage = 20; D.BoltSpacing = 0.12f;
 		  D.Color = FLinearColor(0.0f, 0.92f, 0.7f); D.Accent = FLinearColor(0.2f, 0.25f, 0.35f); D.Blurb = TEXT("4 bolts per volley"); }
-		{ FUnitDef& D = U(EUnit::Citadel); D.Name = TEXT("Citadel"); D.HP = 8000;
-		  D.FireInterval = 1.5f; D.Bolts = 2; D.BoltDamage = 20;
-		  D.Color = FLinearColor(0.36f, 0.33f, 0.42f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("8000 HP, 2 bolts"); }
+		{ FUnitDef& D = U(EUnit::Citadel); D.Name = TEXT("Citadel"); D.HP = 7200;
+		  D.FireInterval = 1.4f; D.Bolts = 2; D.BoltDamage = 20;
+		  D.Color = FLinearColor(0.36f, 0.33f, 0.42f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("7200 HP, 2 bolts"); }
 
-		// second set of base cards: cost / recharge / HP / damage / interval / ranges are orig (chew time estimated)
-		// swallow reach: Chomper..ctor 0x180523420 sets ChompRange 2.0 units = 1.48 tiles
-		{ FUnitDef& D = U(EUnit::Gulpvine); D.Name = TEXT("Gulpvine"); D.Cost = 150; D.Cooldown = 7.5f; D.HP = 300;
-		  D.SwallowRange = 1.48f; D.ChewTime = 42;
+		// second set of base cards (Prism Keep tuning); swallow reach is 1.4 tiles
+		{ FUnitDef& D = U(EUnit::Gulpvine); D.Name = TEXT("Gulpvine"); D.Cost = 140; D.Cooldown = 7.0f; D.HP = 320;
+		  D.SwallowRange = 1.4f; D.ChewTime = 38;
 		  D.Color = FLinearColor(0.55f, 0.12f, 0.5f); D.Accent = FLinearColor(0.2f, 0.55f, 0.18f); D.Blurb = TEXT("Swallows an enemy whole, then chews"); }
-		{ FUnitDef& D = U(EUnit::Slamstone); D.Name = TEXT("Slamstone"); D.Cost = 50; D.Cooldown = 30; D.HP = 300;
-		  D.bMine = true; D.ArmTime = 0; D.TriggerRange = 1.11f; D.BlastDamage = 1800;   // Squash.get_Range 0x18057e7c0: 3.0 x 3.0 unit box, half = 1.5 units = 1.11 tiles
-		  D.Color = FLinearColor(0.42f, 0.5f, 0.3f); D.Accent = FLinearColor(0.3f, 0.28f, 0.26f); D.Blurb = TEXT("Leaps on the first enemy near, 1800 dmg"); }
-		{ FUnitDef& D = U(EUnit::Cinderpod); D.Name = TEXT("Cinderpod"); D.Cost = 125; D.Cooldown = 50; D.HP = 300;
-		  D.bBomb = true; D.ArmTime = 1.0f; D.BlastDamage = 1800; D.bRowBlast = true;
-		  D.Color = FLinearColor(0.95f, 0.15f, 0.05f); D.Accent = FLinearColor(0.2f, 0.45f, 0.12f); D.Blurb = TEXT("Burns the whole lane, 1800 dmg"); }
-		{ FUnitDef& D = U(EUnit::Mistcap); D.Name = TEXT("Mistcap"); D.Cost = 75; D.Cooldown = 7.5f; D.HP = 300;
-		  D.FireInterval = 1.5f; D.SprayRange = 5.19f; D.SprayDamage = 20;   // FumeShroom..ctor 0x1805d6120: range 7.0 units = 5.19 tiles
+		{ FUnitDef& D = U(EUnit::Slamstone); D.Name = TEXT("Slamstone"); D.Cost = 50; D.Cooldown = 28; D.HP = 320;
+		  D.bMine = true; D.ArmTime = 0; D.TriggerRange = 1.05f; D.BlastDamage = 1700;   // leaps on anything within 1.05 tiles
+		  D.Color = FLinearColor(0.42f, 0.5f, 0.3f); D.Accent = FLinearColor(0.3f, 0.28f, 0.26f); D.Blurb = TEXT("Leaps on the first enemy near, 1700 dmg"); }
+		{ FUnitDef& D = U(EUnit::Cinderpod); D.Name = TEXT("Cinderpod"); D.Cost = 120; D.Cooldown = 45; D.HP = 320;
+		  D.bBomb = true; D.ArmTime = 1.0f; D.BlastDamage = 1700; D.bRowBlast = true;
+		  D.Color = FLinearColor(0.95f, 0.15f, 0.05f); D.Accent = FLinearColor(0.2f, 0.45f, 0.12f); D.Blurb = TEXT("Burns the whole lane, 1700 dmg"); }
+		{ FUnitDef& D = U(EUnit::Mistcap); D.Name = TEXT("Mistcap"); D.Cost = 75; D.Cooldown = 7.0f; D.HP = 320;
+		  D.FireInterval = 1.4f; D.SprayRange = 5.0f; D.SprayDamage = 20;
 		  D.Color = FLinearColor(0.5f, 0.3f, 0.75f); D.Accent = FLinearColor(0.85f, 0.8f, 0.7f); D.Blurb = TEXT("Mist 20 dmg, 5 tiles, through shields"); }
-		{ FUnitDef& D = U(EUnit::Pebblepult); D.Name = TEXT("Pebblepult"); D.Cost = 100; D.Cooldown = 7.5f; D.HP = 300;
-		  // Bullet_cabbage.HitZombie 0x180b01650: the shell hurts only the enemy it hits (no splash)
-		  D.FireInterval = 3.0f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true;
+		{ FUnitDef& D = U(EUnit::Pebblesling); D.Name = TEXT("Pebblesling"); D.Cost = 100; D.Cooldown = 7.0f; D.HP = 320;
+		  // the stone hurts only the enemy it lands on (no splash)
+		  D.FireInterval = 2.8f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true;
 		  D.Color = FLinearColor(0.35f, 0.6f, 0.25f); D.Accent = FLinearColor(0.45f, 0.4f, 0.36f); D.Blurb = TEXT("Lobs 40 dmg over shields"); }
 
-		// their fusions (orig numbers; chew time of Fangspitter and contact damage of Magmawall estimated)
-		{ FUnitDef& D = U(EUnit::Fangspitter); D.Name = TEXT("Fangspitter"); D.HP = 300;
-		  D.FireInterval = 3.0f; D.Bolts = 1; D.BoltDamage = 80; D.SwallowRange = 1.48f; D.ChewTime = 20;   // PeaChomper..ctor -> Chomper..ctor
+		// their fusions (Prism Keep tuning)
+		{ FUnitDef& D = U(EUnit::Fangspitter); D.Name = TEXT("Fangspitter"); D.HP = 320;
+		  D.FireInterval = 2.8f; D.Bolts = 1; D.BoltDamage = 80; D.SwallowRange = 1.4f; D.ChewTime = 18;
 		  D.Color = FLinearColor(0.6f, 0.15f, 0.55f); D.Accent = FLinearColor(0.08f, 0.78f, 0.95f); D.Blurb = TEXT("80 dmg bolt, swallows when close"); }
-		{ FUnitDef& D = U(EUnit::Gulpstone); D.Name = TEXT("Gulpstone"); D.HP = 4000;
-		  D.SwallowRange = 1.48f; D.ChewTime = 42;   // NutChomper..ctor -> Chomper..ctor
-		  D.Color = FLinearColor(0.32f, 0.26f, 0.3f); D.Accent = FLinearColor(0.55f, 0.12f, 0.5f); D.Blurb = TEXT("4000 HP wall that swallows"); }
-		{ FUnitDef& D = U(EUnit::Emberspitter); D.Name = TEXT("Emberspitter"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 30;
+		{ FUnitDef& D = U(EUnit::Gulpstone); D.Name = TEXT("Gulpstone"); D.HP = 3600;
+		  D.SwallowRange = 1.4f; D.ChewTime = 38;
+		  D.Color = FLinearColor(0.32f, 0.26f, 0.3f); D.Accent = FLinearColor(0.55f, 0.12f, 0.5f); D.Blurb = TEXT("3600 HP wall that swallows"); }
+		{ FUnitDef& D = U(EUnit::Emberspitter); D.Name = TEXT("Emberspitter"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 30;
 		  D.Color = FLinearColor(0.95f, 0.3f, 0.06f); D.Accent = FLinearColor(0.2f, 0.25f, 0.35f); D.Blurb = TEXT("30 dmg fire bolt"); }
-		{ FUnitDef& D = U(EUnit::Magmawall); D.Name = TEXT("Magmawall"); D.HP = 4000; D.ContactDps = 40;
-		  D.Color = FLinearColor(0.3f, 0.12f, 0.08f); D.Accent = FLinearColor(1.0f, 0.4f, 0.05f); D.Blurb = TEXT("4000 HP, burns biters 40/s"); }
-		{ FUnitDef& D = U(EUnit::Mistspitter); D.Name = TEXT("Mistspitter"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 20; D.SprayRange = 4.f; D.SprayDamage = 20;
+		{ FUnitDef& D = U(EUnit::Magmawall); D.Name = TEXT("Magmawall"); D.HP = 3600; D.ContactDps = 36;
+		  D.Color = FLinearColor(0.3f, 0.12f, 0.08f); D.Accent = FLinearColor(1.0f, 0.4f, 0.05f); D.Blurb = TEXT("3600 HP, burns biters 36/s"); }
+		{ FUnitDef& D = U(EUnit::Mistspitter); D.Name = TEXT("Mistspitter"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20; D.SprayRange = 4.f; D.SprayDamage = 20;
 		  D.Color = FLinearColor(0.35f, 0.45f, 0.85f); D.Accent = FLinearColor(0.85f, 0.8f, 0.7f); D.Blurb = TEXT("Bolt plus piercing mist"); }
-		{ FUnitDef& D = U(EUnit::Boulderpult); D.Name = TEXT("Boulderpult"); D.HP = 300;
-		  // Bullet_peaCabbage.HitZombie 0x180422760: no splash; after its first hit the shell bounces on once
-		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.LobBounces = PrismConst::LobBounces;
+		{ FUnitDef& D = U(EUnit::Bouldersling); D.Name = TEXT("Bouldersling"); D.HP = 320;
+		  // no splash; after its first hit the boulder bounces on once
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.LobBounces = PrismConst::LobBounces;
 		  D.Color = FLinearColor(0.2f, 0.62f, 0.55f); D.Accent = FLinearColor(0.45f, 0.4f, 0.36f); D.Blurb = TEXT("Lobs 40 dmg that bounces on"); }
-		{ FUnitDef& D = U(EUnit::Lavapult); D.Name = TEXT("Lavapult"); D.HP = 300;
-		  // Bullet_cabbage_fire.HitZombie 0x180b02080: full damage to the hit enemy, then 9 small shells over the 3x3 tiles
-		  D.FireInterval = 3.0f; D.Bolts = 1; D.BoltDamage = 60; D.bLobbed = true; D.bLobBurst = true;
+		{ FUnitDef& D = U(EUnit::Lavasling); D.Name = TEXT("Lavasling"); D.HP = 320;
+		  // full damage to the hit enemy, then 9 shards over the 3x3 tiles
+		  D.FireInterval = 2.8f; D.Bolts = 1; D.BoltDamage = 60; D.bLobbed = true; D.bLobBurst = true;
 		  D.Color = FLinearColor(0.85f, 0.25f, 0.06f); D.Accent = FLinearColor(0.3f, 0.2f, 0.18f); D.Blurb = TEXT("60 dmg shell bursts over 3x3 tiles"); }
-		{ FUnitDef& D = U(EUnit::Frostpult); D.Name = TEXT("Frostpult"); D.HP = 300;
-		  D.FireInterval = 3.0f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.SplashRadius = 0.3f; D.SplashDamage = 40; D.SlowSec = PrismConst::SlowSeconds;
+		{ FUnitDef& D = U(EUnit::Frostsling); D.Name = TEXT("Frostsling"); D.HP = 320;
+		  D.FireInterval = 2.8f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.SplashRadius = 0.3f; D.SplashDamage = 40; D.SlowSec = PrismConst::SlowSeconds;
 		  D.Color = FLinearColor(0.6f, 0.85f, 1.0f); D.Accent = FLinearColor(0.45f, 0.4f, 0.36f); D.Blurb = TEXT("Lobs 40 dmg ice, slows"); }
-		{ FUnitDef& D = U(EUnit::Slamwall); D.Name = TEXT("Slamwall"); D.HP = 4000;
-		  D.SlamDamage = 160; D.SlamInterval = 2.0f;
-		  D.Color = FLinearColor(0.38f, 0.42f, 0.28f); D.Accent = FLinearColor(0.5f, 0.45f, 0.5f); D.Blurb = TEXT("4000 HP, slams biters 160"); }
-		{ FUnitDef& D = U(EUnit::Frostcap); D.Name = TEXT("Frostcap"); D.HP = 300;
-		  D.FireInterval = 1.5f; D.SprayRange = 5.19f; D.SprayDamage = 40; D.SlowSec = PrismConst::SlowSeconds;   // IceFumeShroom..ctor = FumeShroom..ctor
+		{ FUnitDef& D = U(EUnit::Slamwall); D.Name = TEXT("Slamwall"); D.HP = 3600;
+		  D.SlamDamage = 150; D.SlamInterval = 1.8f;
+		  D.Color = FLinearColor(0.38f, 0.42f, 0.28f); D.Accent = FLinearColor(0.5f, 0.45f, 0.5f); D.Blurb = TEXT("3600 HP, slams biters 150"); }
+		{ FUnitDef& D = U(EUnit::Frostcap); D.Name = TEXT("Frostcap"); D.HP = 320;
+		  D.FireInterval = 1.4f; D.SprayRange = 5.0f; D.SprayDamage = 40; D.SlowSec = PrismConst::SlowSeconds;
 		  D.Color = FLinearColor(0.55f, 0.75f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Freezing mist 40 dmg, slows"); }
 
 		// dedicated archetype counters (own design): lane bodies that disarm a movement trick as the
@@ -155,12 +152,12 @@ namespace
 		// second wave of tier-2 apex fusions: each scales up its own parent fusion's wired field shape
 		{ FUnitDef& D = U(EUnit::Sunflare); D.Name = TEXT("Sunflare"); D.HP = 300;   // Sunlance + Glowbud
 		  D.FireInterval = 1.2f; D.Bolts = 1; D.BoltDamage = 50; D.GlowInterval = 20; D.GlowAmount = 40; D.GlowFirst = 6; D.GlowJitterSec = 2;
-		  D.Color = FLinearColor(1.0f, 0.95f, 0.5f); D.Accent = FLinearColor(0.2f, 0.88f, 1.0f); D.Blurb = TEXT("Faster sun lance, bigger glow burst"); }
+		  D.Color = FLinearColor(1.0f, 0.95f, 0.5f); D.Accent = FLinearColor(0.2f, 0.88f, 1.0f); D.Blurb = TEXT("Faster Sunlance, bigger glow burst"); }
 		{ FUnitDef& D = U(EUnit::Voltstorm); D.Name = TEXT("Voltstorm"); D.HP = 300;   // VoltSpitter + Spark
 		  D.FireInterval = 1.2f; D.Bolts = 1; D.BoltDamage = 50; D.SplashRadius = 1.0f; D.SplashDamage = 50;
 		  D.ChainCount = 3; D.ChainRange = 2.0f; D.ChainFalloff = 0.6f;   // bolt arcs to 3 more enemies, 2 tiles per jump, 60% damage each jump
 		  D.Color = FLinearColor(0.72f, 0.45f, 1.0f); D.Accent = FLinearColor(0.2f, 0.88f, 1.0f); D.Blurb = TEXT("Chain-lightning: arcs to 3 more foes, wide splash"); }
-		{ FUnitDef& D = U(EUnit::Magmapult); D.Name = TEXT("Magmapult"); D.HP = 300;   // Lavapult + Cinderpod
+		{ FUnitDef& D = U(EUnit::Magmasling); D.Name = TEXT("Magmasling"); D.HP = 300;   // Lavasling + Cinderpod
 		  D.FireInterval = 2.5f; D.Bolts = 1; D.BoltDamage = 100; D.bLobbed = true; D.bLobBurst = true;
 		  D.Color = FLinearColor(1.0f, 0.4f, 0.12f); D.Accent = FLinearColor(0.45f, 0.3f, 0.26f); D.Blurb = TEXT("Heavier lobbed magma, bursts on impact"); }
 		{ FUnitDef& D = U(EUnit::SlamKeep); D.Name = TEXT("Slam Keep"); D.HP = 6000;   // Slamwall + Slamstone
@@ -169,14 +166,14 @@ namespace
 		{ FUnitDef& D = U(EUnit::Maweater); D.Name = TEXT("Maweater"); D.HP = 300;   // Fangspitter + Gulpvine
 		  D.FireInterval = 2.5f; D.Bolts = 1; D.BoltDamage = 130; D.SwallowRange = 1.6f; D.ChewTime = 16;
 		  D.Color = FLinearColor(0.78f, 0.25f, 0.72f); D.Accent = FLinearColor(0.2f, 0.88f, 1.0f); D.Blurb = TEXT("Bigger bite, swallows faster"); }
-		{ FUnitDef& D = U(EUnit::Permapult); D.Name = TEXT("Permapult"); D.HP = 300;   // Frostpult + Rime
+		{ FUnitDef& D = U(EUnit::Permasling); D.Name = TEXT("Permasling"); D.HP = 300;   // Frostsling + Rime
 		  D.FireInterval = 2.5f; D.Bolts = 1; D.BoltDamage = 70; D.bLobbed = true; D.SplashRadius = 0.4f; D.SplashDamage = 70; D.SlowSec = PrismConst::SlowSeconds;
 		  D.Color = FLinearColor(0.75f, 0.92f, 1.0f); D.Accent = FLinearColor(0.6f, 0.55f, 0.5f); D.Blurb = TEXT("Heavy lobbed frost splash, slows"); }
 		// third wave of tier-2 apex fusions: each scales up its own parent fusion's wired field shape
 		{ FUnitDef& D = U(EUnit::Forkstorm); D.Name = TEXT("Forkstorm"); D.HP = 300;   // ForkSpitter + Spark
 		  D.FireInterval = 1.0f; D.Bolts = 2; D.BoltDamage = 30; D.BackBolts = 3; D.BoltSpacing = 0.12f;
 		  D.Color = FLinearColor(0.2f, 0.9f, 0.78f); D.Accent = FLinearColor(0.85f, 0.4f, 1.0f); D.Blurb = TEXT("2 bolts ahead and 3 behind, fast"); }
-		{ FUnitDef& D = U(EUnit::Boulderstorm); D.Name = TEXT("Boulderstorm"); D.HP = 300;   // Boulderpult + Pebblepult
+		{ FUnitDef& D = U(EUnit::Boulderstorm); D.Name = TEXT("Boulderstorm"); D.HP = 300;   // Bouldersling + Pebblesling
 		  D.FireInterval = 1.2f; D.Bolts = 1; D.BoltDamage = 90; D.bLobbed = true; D.LobBounces = PrismConst::LobBounces;
 		  D.Color = FLinearColor(0.3f, 0.8f, 0.68f); D.Accent = FLinearColor(0.45f, 0.4f, 0.36f); D.Blurb = TEXT("Lobs 90 dmg that bounces on, fast"); }
 		{ FUnitDef& D = U(EUnit::Thornkeep); D.Name = TEXT("Thornkeep"); D.HP = 6000; D.ContactDps = 45;   // Thornwall + Basalt
@@ -226,7 +223,7 @@ namespace
 		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 45; D.SplashRadius = 1.0f; D.SplashDamage = 45;
 		  D.ChainCount = 2; D.ChainRange = 2.0f; D.ChainFalloff = 0.6f;   // armored chain: arcs to 2 more foes
 		  D.Color = FLinearColor(0.5f, 0.42f, 0.7f); D.Accent = FLinearColor(0.2f, 0.88f, 1.0f); D.Blurb = TEXT("Armored chain-lightning: 800 HP, arcs to 2 foes"); }
-		{ FUnitDef& D = U(EUnit::Cinderboulder); D.Name = TEXT("Cinderboulder"); D.HP = 300;   // Boulderpult + Cinderpod: fiery bouncing lob
+		{ FUnitDef& D = U(EUnit::Cinderboulder); D.Name = TEXT("Cinderboulder"); D.HP = 300;   // Bouldersling + Cinderpod: fiery bouncing lob
 		  D.FireInterval = 1.3f; D.Bolts = 1; D.BoltDamage = 110; D.bLobbed = true; D.LobBounces = PrismConst::LobBounces; D.SplashRadius = 0.4f; D.SplashDamage = 40;
 		  D.Color = FLinearColor(0.85f, 0.4f, 0.16f); D.Accent = FLinearColor(1.0f, 0.65f, 0.2f); D.Blurb = TEXT("Lobs 110 dmg boulder that bounces, splashes fire"); }
 		{ FUnitDef& D = U(EUnit::Rimestorm); D.Name = TEXT("Rimestorm"); D.HP = 300;   // Hoarfang + Spark: faster freezing volley
@@ -259,7 +256,7 @@ namespace
 		{ FUnitDef& D = U(EUnit::Aegisfold); D.Name = TEXT("Aegisfold"); D.Cost = 300; D.HP = 24000;   // Bulwark + Ironclad; Cost = fusion fee
 		  D.FireInterval = 1.2f; D.Bolts = 4; D.BoltDamage = 30; D.ContactDps = 40;
 		  D.Color = FLinearColor(0.5f, 0.48f, 0.6f); D.Accent = FLinearColor(0.3f, 0.95f, 1.0f); D.Blurb = TEXT("24000 HP fortress, 4 bolts, burns biters"); }
-		{ FUnitDef& D = U(EUnit::Cinderfall); D.Name = TEXT("Cinderfall"); D.Cost = 300; D.HP = 300;   // Cindermortar + Magmapult; Cost = fusion fee
+		{ FUnitDef& D = U(EUnit::Cinderfall); D.Name = TEXT("Cinderfall"); D.Cost = 300; D.HP = 300;   // Cindermortar + Magmasling; Cost = fusion fee
 		  D.FireInterval = 1.0f; D.Bolts = 1; D.bLobbed = true; D.BoltDamage = 150; D.SplashRadius = 1.4f; D.SplashDamage = 150;
 		  D.Color = FLinearColor(0.95f, 0.28f, 0.04f); D.Accent = FLinearColor(1.0f, 0.78f, 0.3f); D.Blurb = TEXT("Lobbed 150 dmg, wide splash"); }
 		{ FUnitDef& D = U(EUnit::Hoarveil); D.Name = TEXT("Hoarveil"); D.Cost = 300; D.HP = 300;   // Blizzard + Whiteout; Cost = fusion fee
@@ -279,7 +276,7 @@ namespace
 		{ FUnitDef& D = U(EUnit::Rimejaw); D.Name = TEXT("Rimejaw"); D.HP = 300;   // Rime + Gulpvine
 		  D.SwallowRange = 1.2f; D.ChewTime = 30; D.FreezeSec = 2;
 		  D.Color = FLinearColor(0.45f, 0.7f, 0.95f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Swallows a foe, freezes the 3x3 around it"); }
-		{ FUnitDef& D = U(EUnit::Skipshard); D.Name = TEXT("Skipshard"); D.HP = 300;   // Spark + Pebblepult
+		{ FUnitDef& D = U(EUnit::Skipshard); D.Name = TEXT("Skipshard"); D.HP = 300;   // Spark + Pebblesling
 		  D.FireInterval = 2.6f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.LobBounces = 2;
 		  D.Color = FLinearColor(0.62f, 0.45f, 0.95f); D.Accent = FLinearColor(0.45f, 0.4f, 0.36f); D.Blurb = TEXT("Lobs a 40 dmg shard that skips twice"); }
 		{ FUnitDef& D = U(EUnit::Slagcairn); D.Name = TEXT("Slagcairn"); D.HP = 2400;   // Cinderpod (placed) + Slamstone
@@ -299,39 +296,39 @@ namespace
 
 	TArray<FEnemyDef> BuildEnemies()
 	{
-		// HP / armor / bite / cost / weight / first wave (summon level) are orig; speed and scale are estimated
+		// the Murk roster (Prism Keep tuning)
 		TArray<FEnemyDef> T;
 		T.SetNum((int32)EEnemy::Count);
-		{ FEnemyDef& E = T[(int32)EEnemy::Murkling]; E.Name = TEXT("Murkling"); E.HP = 270; E.Speed = 0.25f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Murkling]; E.Name = TEXT("Murkling"); E.HP = 250; E.Speed = 0.25f; E.BiteDps = 50;
 		  E.Points = 50; E.Weight = 4000; E.FirstWave = 1; E.Scale = 1.f;
 		  E.Color = FLinearColor(0.26f, 0.08f, 0.32f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Shellback]; E.Name = TEXT("Shellback"); E.HP = 270; E.Armor = 370; E.Speed = 0.25f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Shellback]; E.Name = TEXT("Shellback"); E.HP = 250; E.Armor = 340; E.Speed = 0.25f; E.BiteDps = 50;
 		  E.Points = 75; E.Weight = 4000; E.FirstWave = 2; E.Scale = 1.f;
 		  E.Color = FLinearColor(0.26f, 0.08f, 0.32f); E.ShellColor = FLinearColor(0.5f, 0.42f, 0.28f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Skitter]; E.Name = TEXT("Skitter"); E.HP = 720; E.Speed = 0.55f; E.BiteDps = 50;
-		  E.Points = 100; E.Weight = 2000; E.FirstWave = 2; E.Scale = 0.8f;
+		{ FEnemyDef& E = T[(int32)EEnemy::Skitter]; E.Name = TEXT("Skitter"); E.HP = 660; E.Speed = 0.55f; E.BiteDps = 50;
+		  E.Points = 100; E.Weight = 1800; E.FirstWave = 2; E.Scale = 0.8f;
 		  E.Color = FLinearColor(0.14f, 0.36f, 0.12f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Ironhusk]; E.Name = TEXT("Ironhusk"); E.HP = 270; E.Armor = 1100; E.Speed = 0.22f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Ironhusk]; E.Name = TEXT("Ironhusk"); E.HP = 250; E.Armor = 1000; E.Speed = 0.22f; E.BiteDps = 50;
 		  E.Points = 125; E.Weight = 3000; E.FirstWave = 4; E.Scale = 1.05f;
 		  E.Color = FLinearColor(0.26f, 0.08f, 0.32f); E.ShellColor = FLinearColor(0.6f, 0.63f, 0.68f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Brute]; E.Name = TEXT("Brute"); E.HP = 3000; E.Speed = 0.18f; E.BiteDps = 0; E.SmashDamage = 1800; E.SmashInterval = 2.5f;
+		{ FEnemyDef& E = T[(int32)EEnemy::Brute]; E.Name = TEXT("Brute"); E.HP = 3300; E.Speed = 0.18f; E.BiteDps = 0; E.SmashDamage = 1700; E.SmashInterval = 2.5f;
 		  E.Points = 300; E.Weight = 1500; E.FirstWave = 10; E.Scale = 1.6f; E.Color = FLinearColor(0.42f, 0.05f, 0.12f); E.bBoss = true; E.bThrowsImp = true; }
-		{ FEnemyDef& E = T[(int32)EEnemy::Flagbearer]; E.Name = TEXT("Flagbearer"); E.HP = 270; E.Speed = 0.3f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Flagbearer]; E.Name = TEXT("Flagbearer"); E.HP = 250; E.Speed = 0.3f; E.BiteDps = 50;
 		  E.Points = 75; E.Weight = 1000; E.FirstWave = 1; E.Scale = 1.f; E.bFlag = true;
 		  E.Color = FLinearColor(0.26f, 0.08f, 0.32f); E.ShellColor = FLinearColor(0.85f, 0.2f, 0.25f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Pagehusk]; E.Name = TEXT("Pagehusk"); E.HP = 270; E.Shield = 200; E.Speed = 0.25f; E.RageSpeed = 0.55f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Pagehusk]; E.Name = TEXT("Pagehusk"); E.HP = 250; E.Shield = 220; E.Speed = 0.25f; E.RageSpeed = 0.55f; E.BiteDps = 50;
 		  E.Points = 75; E.Weight = 1000; E.FirstWave = 2; E.Scale = 1.f;
 		  E.Color = FLinearColor(0.3f, 0.1f, 0.3f); E.ShellColor = FLinearColor(0.9f, 0.86f, 0.74f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Doorguard]; E.Name = TEXT("Doorguard"); E.HP = 270; E.Shield = 1100; E.Speed = 0.22f; E.BiteDps = 50;
-		  E.Points = 100; E.Weight = 3500; E.FirstWave = 4; E.Scale = 1.05f;
+		{ FEnemyDef& E = T[(int32)EEnemy::Doorguard]; E.Name = TEXT("Doorguard"); E.HP = 250; E.Shield = 1000; E.Speed = 0.22f; E.BiteDps = 50;
+		  E.Points = 100; E.Weight = 3200; E.FirstWave = 4; E.Scale = 1.05f;
 		  E.Color = FLinearColor(0.26f, 0.08f, 0.32f); E.ShellColor = FLinearColor(0.55f, 0.58f, 0.62f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Charger]; E.Name = TEXT("Charger"); E.HP = 270; E.Armor = 1400; E.Speed = 0.5f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Charger]; E.Name = TEXT("Charger"); E.HP = 250; E.Armor = 1300; E.Speed = 0.5f; E.BiteDps = 50;
 		  E.Points = 175; E.Weight = 2000; E.FirstWave = 7; E.Scale = 1.15f;
 		  E.Color = FLinearColor(0.26f, 0.08f, 0.32f); E.ShellColor = FLinearColor(0.75f, 0.12f, 0.12f); }
-		{ FEnemyDef& E = T[(int32)EEnemy::Imp]; E.Name = TEXT("Imp"); E.HP = 270; E.Speed = 0.4f; E.BiteDps = 50;
+		{ FEnemyDef& E = T[(int32)EEnemy::Imp]; E.Name = TEXT("Imp"); E.HP = 250; E.Speed = 0.4f; E.BiteDps = 50;
 		  E.Points = 50; E.Weight = 1000; E.FirstWave = 10; E.Scale = 0.6f;
 		  E.Color = FLinearColor(0.34f, 0.1f, 0.38f); }
-		// my own final boss - no counterpart in the original's data
+		// the final boss
 		{ FEnemyDef& E = T[(int32)EEnemy::Colossus]; E.Name = TEXT("Murk Colossus"); E.HP = 24000; E.Speed = 0.09f; E.BiteDps = 0; E.SmashDamage = 99999; E.SmashInterval = 3.0f;
 		  E.SummonInterval = 14; E.Points = 0; E.Weight = 0; E.FirstWave = 9999; E.Scale = 3.2f; E.Color = FLinearColor(0.16f, 0.02f, 0.22f); E.bBoss = true; E.bWide = true; }
 		// movement archetypes - my own designs; stats tuned to sit alongside the roster above
@@ -450,7 +447,7 @@ namespace
 
 	TArray<FRecipe> BuildRecipes()
 	{
-		// the original registers its pairs unordered (MixData.AddRecipe 0x1804e3120, called from MixData.FirstMix 0x1804e31a0)
+		// unordered pairs: either placing order gives the result
 		return {
 			{ EUnit::Spitter, EUnit::Spitter, EUnit::TwinSpitter, false },
 			{ EUnit::TwinSpitter, EUnit::Spitter, EUnit::ForkSpitter, false },
@@ -468,12 +465,12 @@ namespace
 			{ EUnit::Spitter, EUnit::Cinderpod, EUnit::Emberspitter, false },
 			{ EUnit::Basalt, EUnit::Cinderpod, EUnit::Magmawall, false },
 			{ EUnit::Spitter, EUnit::Mistcap, EUnit::Mistspitter, false },
-			{ EUnit::Spitter, EUnit::Pebblepult, EUnit::Boulderpult, false },
-			{ EUnit::Cinderpod, EUnit::Pebblepult, EUnit::Lavapult, false },
-			{ EUnit::Rime, EUnit::Pebblepult, EUnit::Frostpult, false },
+			{ EUnit::Spitter, EUnit::Pebblesling, EUnit::Bouldersling, false },
+			{ EUnit::Cinderpod, EUnit::Pebblesling, EUnit::Lavasling, false },
+			{ EUnit::Rime, EUnit::Pebblesling, EUnit::Frostsling, false },
 			{ EUnit::Basalt, EUnit::Slamstone, EUnit::Slamwall, false },
 			{ EUnit::Rime, EUnit::Mistcap, EUnit::Frostcap, false },
-			// my own additions - the original has no matching pair
+			// same-card and wall-on-wall pairs
 			{ EUnit::Glowbud, EUnit::Glowbud, EUnit::TwinGlowbud, false },
 			{ EUnit::Bastion, EUnit::Basalt, EUnit::Citadel, false },
 			// ordered pairs: placing order picks the result (each pair unused in both orders before)
@@ -485,7 +482,7 @@ namespace
 			{ EUnit::CryoTrap, EUnit::Rime, EUnit::Glaciermine, false },
 			{ EUnit::Bastion, EUnit::Spark, EUnit::Thornkeep, false },
 			{ EUnit::Mistspitter, EUnit::Rime, EUnit::Whiteout, false },
-			{ EUnit::Boulderpult, EUnit::Flare, EUnit::Magmapult, false },
+			{ EUnit::Bouldersling, EUnit::Flare, EUnit::Magmasling, false },
 			{ EUnit::TwinGlowbud, EUnit::Spitter, EUnit::Sunflare, false },
 			{ EUnit::Gulpstone, EUnit::Spitter, EUnit::Maweater, false },
 			// tier-2 apex fusions: a tier-1 fusion (placed) + a base card (dropped) -> a scaled-up apex
@@ -498,13 +495,13 @@ namespace
 			// second wave of tier-2 apex fusions
 			{ EUnit::Sunlance, EUnit::Glowbud, EUnit::Sunflare, false },
 			{ EUnit::VoltSpitter, EUnit::Spark, EUnit::Voltstorm, false },
-			{ EUnit::Lavapult, EUnit::Cinderpod, EUnit::Magmapult, false },
+			{ EUnit::Lavasling, EUnit::Cinderpod, EUnit::Magmasling, false },
 			{ EUnit::Slamwall, EUnit::Slamstone, EUnit::SlamKeep, false },
 			{ EUnit::Fangspitter, EUnit::Gulpvine, EUnit::Maweater, false },
-			{ EUnit::Frostpult, EUnit::Rime, EUnit::Permapult, false },
+			{ EUnit::Frostsling, EUnit::Rime, EUnit::Permasling, false },
 			// third wave of tier-2 apex fusions
 			{ EUnit::ForkSpitter, EUnit::Spark, EUnit::Forkstorm, false },
-			{ EUnit::Boulderpult, EUnit::Pebblepult, EUnit::Boulderstorm, false },
+			{ EUnit::Bouldersling, EUnit::Pebblesling, EUnit::Boulderstorm, false },
 			{ EUnit::Thornwall, EUnit::Basalt, EUnit::Thornkeep, false },
 			{ EUnit::Mistspitter, EUnit::Mistcap, EUnit::Mistral, false },
 			// fourth wave of tier-2 apex fusions
@@ -524,26 +521,26 @@ namespace
 			{ EUnit::GatlingPrism, EUnit::Basalt, EUnit::Prismnova, false },
 			// seventh wave of tier-2 apex fusions (second apexes on single-apex fusions)
 			{ EUnit::VoltSpitter, EUnit::Basalt, EUnit::Voltbarrier, false },
-			{ EUnit::Boulderpult, EUnit::Cinderpod, EUnit::Cinderboulder, false },
+			{ EUnit::Bouldersling, EUnit::Cinderpod, EUnit::Cinderboulder, false },
 			{ EUnit::Hoarfang, EUnit::Spark, EUnit::Rimestorm, false },
 			{ EUnit::TwinGlowbud, EUnit::Basalt, EUnit::Sunhaven, false },
 			// tier-3 ultimates: apex + apex, carried with the Move tool (either one may be the carried one)
 			{ EUnit::Solspire, EUnit::Sunwell, EUnit::Lumenarch, false },
 			{ EUnit::Voltstorm, EUnit::Rimestorm, EUnit::Stormlattice, false },
 			{ EUnit::Bulwark, EUnit::Ironclad, EUnit::Aegisfold, false },
-			{ EUnit::Cindermortar, EUnit::Magmapult, EUnit::Cinderfall, false },
+			{ EUnit::Cindermortar, EUnit::Magmasling, EUnit::Cinderfall, false },
 			{ EUnit::Blizzard, EUnit::Whiteout, EUnit::Hoarveil, false },
 			{ EUnit::SlamKeep, EUnit::Thornkeep, EUnit::Quakespire, false },
 			// ---- Phase 4 (appended so every older index stays put; each row is gated by the P4 mask)
 			{ EUnit::Glowbud, EUnit::Rime, EUnit::Frostwick, false, 1 },
 			{ EUnit::Flare, EUnit::Mistcap, EUnit::Embermist, false, 2 },
 			{ EUnit::Rime, EUnit::Gulpvine, EUnit::Rimejaw, false, 3 },
-			{ EUnit::Spark, EUnit::Pebblepult, EUnit::Skipshard, false, 4 },
+			{ EUnit::Spark, EUnit::Pebblesling, EUnit::Skipshard, false, 4 },
 			{ EUnit::Cinderpod, EUnit::Slamstone, EUnit::Slagcairn, true, 6 },
 			{ EUnit::Slamstone, EUnit::Cinderpod, EUnit::Quarrystone, true, 6 },
 			{ EUnit::Frostwick, EUnit::Rime, EUnit::Hoarlight, false, 5 },
 			{ EUnit::Embermist, EUnit::Flare, EUnit::Cinderveil, false, 5 },
-			{ EUnit::Skipshard, EUnit::Pebblepult, EUnit::Boulderstorm, false, 4 },
+			{ EUnit::Skipshard, EUnit::Pebblesling, EUnit::Boulderstorm, false, 4 },
 			{ EUnit::Rimejaw, EUnit::Mistcap, EUnit::Whiteout, false, 3 },
 			{ EUnit::Slagcairn, EUnit::Basalt, EUnit::Infernowall, false, 6 },
 			{ EUnit::Quarrystone, EUnit::Slamstone, EUnit::SlamKeep, false, 6 },
@@ -599,7 +596,7 @@ namespace
 	}
 
 	// Loadout indices match CardUnits() order:
-	// 0 Glowbud 1 Spitter 2 Basalt 3 Spark 4 Rime 5 Flare 6 Gulpvine 7 Slamstone 8 Cinderpod 9 Mistcap 10 Pebblepult
+	// 0 Glowbud 1 Spitter 2 Basalt 3 Spark 4 Rime 5 Flare 6 Gulpvine 7 Slamstone 8 Cinderpod 9 Mistcap 10 Pebblesling
 	// 11 Tethervine 12 TremorStake
 	TArray<FPuzzleDef> BuildPuzzles()
 	{
@@ -735,7 +732,7 @@ namespace
 			// targetable above ground, so a Tremor Stake (75 glow, 15s cooldown, 700 HP)
 			// placed forward jolts it up near mid-board and blocks it while it bites. Its
 			// 50 BiteDps would chew the stake in ~14s, so a Slamstone (one-shots on
-			// contact for 1800) seated one tile behind drops the surfaced walker before
+			// contact for 1700) seated one tile behind drops the surfaced walker before
 			// the stake can fall, and the spitter covers the overlap. Three Burrowers in
 			// two lanes ~10-12s apart let one stake+slam pairing recharge between them;
 			// 350 glow seats a stake, a slam and a spitter across the live lanes.
@@ -751,7 +748,7 @@ namespace
 			P.StartGlow = 350.f;
 			P.Tint = FLinearColor(0.7f, 0.55f, 0.95f);
 			P.Blurb = TEXT("Lobs reach the Drifters; a trap catches the Burrowers.");
-			P.Loadout = { 10, 7, 4 };                      // Pebblepult, Slamstone, Rime
+			P.Loadout = { 10, 7, 4 };                      // Pebblesling, Slamstone, Rime
 			P.Preplaced = { {0, 0, EUnit::Glowbud}, {2, 0, EUnit::Glowbud}, {4, 0, EUnit::Glowbud} };
 			P.Script = {
 				{ 2.f, 2, EEnemy::Drifter },  { 5.f, 1, EEnemy::Burrower },
@@ -759,13 +756,13 @@ namespace
 				{ 14.f, 2, EEnemy::Drifter }, { 16.f, 3, EEnemy::Drifter },
 			};
 			// Balance (a counter for each threat): the old kit {Spitter, Rime,
-			// Pebblepult} had nothing that could kill a 650 HP Burrower inside the
+			// Pebblesling} had nothing that could kill a 650 HP Burrower inside the
 			// ~8.7s it is exposed near the keep - the board was unwinnable. Spitter is
 			// swapped for Slamstone: a mine that arms instantly and leaps on the first
-			// enemy near it for 1800 dmg, one-shotting a surfacing Burrower. Pebblepult
+			// enemy near it for 1700 dmg, one-shotting a surfacing Burrower. Pebblesling
 			// still lobs onto the airborne Drifters and Rime still freezes to buy time.
 			// Burrowers trimmed from four to two (rows 1 and 4) so the two Slamstones -
-			// one card, 30s cooldown, placeable at t0 and t30 - each cover one before
+			// one card, 28s cooldown, placeable at t0 and t28 - each cover one before
 			// it surfaces (row 1 at ~t33, row 4 at ~t39).
 			T.Add(P);
 		}
@@ -809,7 +806,7 @@ namespace PrismData
 	const TArray<EUnit>& CardUnits()
 	{
 		static const TArray<EUnit> C = { EUnit::Glowbud, EUnit::Spitter, EUnit::Basalt, EUnit::Spark, EUnit::Rime, EUnit::Flare,
-			EUnit::Gulpvine, EUnit::Slamstone, EUnit::Cinderpod, EUnit::Mistcap, EUnit::Pebblepult,
+			EUnit::Gulpvine, EUnit::Slamstone, EUnit::Cinderpod, EUnit::Mistcap, EUnit::Pebblesling,
 			EUnit::Tethervine, EUnit::TremorStake };
 		return C;
 	}
@@ -1027,7 +1024,7 @@ namespace PrismData
 			auto Mk = [](const TCHAR* N, EBoard B, int32 W, float G, int32 S, int32 U, const TCHAR* Bl)
 			{ FLevelDef D; D.Name = N; D.Board = B; D.Waves = W; D.StartGlow = G; D.Slots = S; D.Unlock = U; D.Blurb = Bl; return D; };
 			TArray<FLevelDef> T;
-			T.Add(Mk(TEXT("First Light"),    EBoard::Day,   5,  300.f, 4,  2, TEXT("Plant glowbuds, hold the meadow.")));
+			T.Add(Mk(TEXT("First Light"),    EBoard::Day,   5,  300.f, 4,  2, TEXT("Grow glowbuds, hold the meadow.")));
 			T.Add(Mk(TEXT("Clover Rise"),    EBoard::Day,   7,  300.f, 5,  3, TEXT("A walling stone joins you.")));
 			T.Add(Mk(TEXT("Hearth Gate"),    EBoard::Day,   9,  300.f, 5,  4, TEXT("Sparks crackle along the lanes.")));
 			T.Add(Mk(TEXT("Lantern Moss"),   EBoard::Night, 8,  400.f, 6,  9, TEXT("No sky glow - every mote is earned.")));
@@ -1130,6 +1127,49 @@ namespace PrismData
 		if (U >= EUnit::Lumenarch && U <= EUnit::Quakespire) return 3;
 		if (U == EUnit::Hoarlight || U == EUnit::Cinderveil) return 2;   // Phase 4 triad results
 		return 1;
+	}
+
+	static int32 EffectiveCostDepth(EUnit U, int32 Depth)
+	{
+		if (U == EUnit::None) return 0;
+		const FUnitDef& D = Unit(U);
+		if (CardUnits().Contains(U) || Depth > 8) return D.Cost;
+		const int32 Fee = Tier(U) == 3 ? D.Cost : 0;   // an ultimate's Cost is its fusion fee (ResolveGloveDrop)
+		for (const FRecipe& R : Recipes())
+			if (R.Result == U && R.A != U && R.B != U)
+				return EffectiveCostDepth(R.A, Depth + 1) + EffectiveCostDepth(R.B, Depth + 1) + Fee;
+		for (const FTriad& T : Triads())
+			if (T.Result == U)
+				return EffectiveCostDepth(T.A, Depth + 1) + EffectiveCostDepth(T.B, Depth + 1) + EffectiveCostDepth(T.Cat, Depth + 1) + Fee;
+		return D.Cost;
+	}
+
+	int32 EffectiveCost(EUnit U) { return EffectiveCostDepth(U, 0); }
+
+	int32 CodexEffectiveCost(int32 Idx, int32& OutA, int32& OutB, int32& OutCat, int32& OutFee)
+	{
+		OutA = OutB = OutCat = OutFee = 0;
+		const TArray<FRecipe>& R = Recipes();
+		const TArray<FTriad>& T = Triads();
+		EUnit A = EUnit::None, B = EUnit::None, Cat = EUnit::None, Res = EUnit::None;
+		if (R.IsValidIndex(Idx)) { A = R[Idx].A; B = R[Idx].B; Res = R[Idx].Result; }
+		else if (T.IsValidIndex(Idx - R.Num())) { const FTriad& Tr = T[Idx - R.Num()]; A = Tr.A; B = Tr.B; Cat = Tr.Cat; Res = Tr.Result; }
+		else return 0;
+		OutA = EffectiveCost(A);
+		OutB = EffectiveCost(B);
+		OutCat = Cat != EUnit::None ? EffectiveCost(Cat) : 0;
+		OutFee = Tier(Res) == 3 ? Unit(Res).Cost : 0;
+		return OutA + OutB + OutCat + OutFee;
+	}
+
+	float PaperDps(EUnit U)
+	{
+		if (U == EUnit::None) return 0.f;
+		const FUnitDef& D = Unit(U);
+		float Dps = D.ContactDps;
+		if (D.FireInterval > 0.f) Dps += (D.Bolts * D.BoltDamage + D.SprayDamage) / D.FireInterval;
+		if (D.SlamInterval > 0.f) Dps += D.SlamDamage / D.SlamInterval;
+		return Dps;
 	}
 
 	EDrop ResolveCardDrop(EUnit Placed, int32 Level, EUnit Card, bool bForceRank, int32& OutRecipe)
@@ -1258,12 +1298,18 @@ namespace PrismData
 		return Out;
 	}
 
+	// The lobbing line was renamed to -sling; saves written before the rename still carry the old suffix.
+	FString MigrateUnitNames(const FString& Line)
+	{
+		return Line.Replace(TEXT("pult"), TEXT("sling"), ESearchCase::CaseSensitive); // provenance:allow (old save suffix)
+	}
+
 	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused)
 	{
 		TriadFused.Init(false, Triads().Num());
 		for (const FString& Raw : Lines)
 		{
-			const FString Line = Raw.TrimStartAndEnd();
+			const FString Line = MigrateUnitNames(Raw.TrimStartAndEnd());
 			for (int32 i = 0; i < Triads().Num(); ++i)
 				if (Line == TriadKey(i)) TriadFused[i] = true;
 		}
@@ -1276,7 +1322,7 @@ namespace PrismData
 		const bool bV2 = Lines.Num() > 0 && Lines[0].TrimStartAndEnd() == TEXT("#v2");
 		for (int32 l = bV2 ? 1 : 0; l < Lines.Num(); ++l)
 		{
-			const FString Line = Lines[l].TrimStartAndEnd();
+			const FString Line = MigrateUnitNames(Lines[l].TrimStartAndEnd());
 			if (Line.IsEmpty() || Line.StartsWith(TEXT("#"))) continue;
 			if (bV2)
 			{
@@ -1284,7 +1330,7 @@ namespace PrismData
 				if (Idx >= 0) Fused[Idx] = true;
 				continue;
 			}
-			// legacy: a result name; credit only its first recipe (the original route)
+			// legacy: a result name; credit only its first recipe (the default route)
 			for (int32 i = 0; i < R.Num(); ++i)
 				if (Unit(R[i].Result).Name == Line) { Fused[i] = true; break; }
 		}
@@ -1449,8 +1495,12 @@ namespace PrismData
 				// "mark.<idx>=<bits>": a level index and its difficulty bits (4 difficulties, so 0..15)
 				const FString Idx = Key.Mid(5);
 				if (Idx.IsEmpty() || !Idx.IsNumeric() || Idx.Contains(TEXT("-")) || Idx.Contains(TEXT("."))) continue;
+				// a level past the table (a hand edit, or a save from a build with more levels) is dropped
+				const int64 Li = FCString::Atoi64(*Idx);
+				if (Li < 0 || Li >= Levels().Num()) continue;
+				// keep the full 4-bit value: bits 2 and 3 are the Shatterpoint and Blackglass marks
 				const uint8 Bits = (uint8)FMath::Clamp(V, 0, (1 << (int32)EDifficulty::Count) - 1);
-				if (Bits) Out.Marks.Add(FCString::Atoi(*Idx), Bits);
+				if (Bits) Out.Marks.Add((int32)Li, Bits);
 				bAny = true;
 				continue;
 			}

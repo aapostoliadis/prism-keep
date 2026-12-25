@@ -41,6 +41,16 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	D->bForceRankHeld = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
 	if (bMouse) D->HandleHover(M);
 	if (bMouse && WasInputKeyJustPressed(EKeys::LeftMouseButton)) D->HandleClick(M);
+
+	if (D->RunConfirm != APrismDirector::EConfirm::None)
+	{
+		// "Restart this run?" / "Quit to the title?": Y or Enter confirms, N, Esc, Backspace or a right-click cancels;
+		// nothing else gets through (a right-click must not drop the held card / tool under the prompt)
+		if (WasInputKeyJustPressed(EKeys::Y) || WasInputKeyJustPressed(EKeys::Enter)) D->ConfirmRun(true);
+		else if (WasInputKeyJustPressed(EKeys::N) || WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace)
+			|| WasInputKeyJustPressed(EKeys::RightMouseButton)) D->ConfirmRun(false);
+		return;
+	}
 	if (WasInputKeyJustPressed(EKeys::RightMouseButton)) D->HandleCancel();
 
 	if (D->bGeode && D->Phase == EPhase::Title)
@@ -169,6 +179,21 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
 		return;
 	}
+	if (D->bPaused && D->Phase == EPhase::Playing)
+	{
+		// the pause menu: Up / Down pick a row, Enter runs it; Esc or P resume; R / M ask before ending the run; L opens Options
+		if (WasInputKeyJustPressed(EKeys::Up)) D->PauseMove(-1);
+		if (WasInputKeyJustPressed(EKeys::Down)) D->PauseMove(+1);
+		if (WasInputKeyJustPressed(EKeys::Enter)) { D->PauseActivate(D->PauseSel); return; }
+		if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) { D->TogglePause(); return; }
+		if (WasInputKeyJustPressed(EKeys::R)) { D->RequestRestart(); return; }
+		if (WasInputKeyJustPressed(EKeys::M)) { D->RequestMenu(); return; }
+		if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) { D->ToggleBook(); return; }
+		if (WasInputKeyJustPressed(EKeys::L)) { D->PauseActivate(3); return; }   // Options (L is the graphics key everywhere else)
+		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
+		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+		return;
+	}
 	if (WasInputKeyJustPressed(EKeys::W) && D->Phase == EPhase::Title) { D->ToggleCampaign(); return; }   // W opens the campaign map
 	if (WasInputKeyJustPressed(EKeys::K) && D->Phase == EPhase::Title) { D->ToggleShop(); return; }   // K opens the Facet Shop
 	if (WasInputKeyJustPressed(EKeys::J) && D->Phase == EPhase::Title) { D->ToggleModes(); return; }   // J opens the Modes hub
@@ -196,9 +221,10 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 			if (WasInputKeyJustPressed(Cards[i])) D->ToggleSurvCard(i);
 		if (WasInputKeyJustPressed(EKeys::K)) D->MendPylon();
 		if (WasInputKeyJustPressed(EKeys::Enter)) D->HoldTheLine();
+		// at most one of pause / restart / menu per tick, so two keys in one frame cannot leave an odd confirm state
 		if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
-		if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();
-		if (WasInputKeyJustPressed(EKeys::M)) D->HandleMenu();
+		else if (WasInputKeyJustPressed(EKeys::R)) D->RequestRestart();   // asks first while a run is in progress
+		else if (WasInputKeyJustPressed(EKeys::M)) D->RequestMenu();
 		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
 		return;
@@ -211,10 +237,11 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::Z)) D->HandleItemKey(0);   // upgrade items: Lens / Rind / Quickglass
 	if (WasInputKeyJustPressed(EKeys::X)) D->HandleItemKey(1);
 	if (WasInputKeyJustPressed(EKeys::U)) D->HandleItemKey(2);
+	// at most one of pause / restart / menu per tick, so two keys in one frame cannot leave an odd confirm state
 	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
+	else if (WasInputKeyJustPressed(EKeys::R)) D->RequestRestart();   // asks first while a run is in progress
+	else if (WasInputKeyJustPressed(EKeys::M) && D->Phase != EPhase::Title) D->RequestMenu();   // on the title M is the mutator key
 	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
-	if (WasInputKeyJustPressed(EKeys::R)) D->HandleRestart();
-	if (WasInputKeyJustPressed(EKeys::M) && D->Phase != EPhase::Title) D->HandleMenu();   // on the title M is the mutator key
 	if (WasInputKeyJustPressed(EKeys::F))
 		D->StepSpeed(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? -1 : +1);
 	if (WasInputKeyJustPressed(EKeys::T)) D->ToggleSlowMo();

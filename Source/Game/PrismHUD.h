@@ -8,6 +8,7 @@ class APrismDirector;
 class UFont;
 class UTexture2D;
 enum class EUnit : uint8;
+enum class EBoardRule : uint8;
 
 // All 2D drawing: glow counter, card bar, wave progress, menus and overlays.
 // Shapes are soft-edged triangle meshes (rounded glass panels, gradients, glows);
@@ -36,13 +37,16 @@ private:
 
 	// rounded glass panel with drop shadow, gloss and gradient rim
 	void Glass(float X, float Y, float W, float H, float R, float s, const FLinearColor& RimTop, const FLinearColor& RimBot, const FLinearColor& Tint = FLinearColor::Transparent, bool bShadow = true);
-	void Button(const FBox2D& B, const FString& Label, const FString& Sub, const FLinearColor& Accent, float s);
+	// Hot: -1 follows the mouse, 0 / 1 force the highlight off / on (keyboard-driven menus)
+	void Button(const FBox2D& B, const FString& Label, const FString& Sub, const FLinearColor& Accent, float s, int32 Hot = -1);
 	void KeyCap(float X, float Y, const FString& Key, float s, float& OutW);
 
 	void DrawTitle(APrismDirector* D, float s);
 	void DrawTopBar(APrismDirector* D, float s);
 	void DrawItems(APrismDirector* D, float s);        // the upgrade-item buttons under the glow counter (owned ranks only)
 	void DrawWorldBits(APrismDirector* D, float s);
+	void DrawRuleTag(EBoardRule R, float Cx, float Cy, float Left, const FLinearColor& C, float s);   // glyph + word + countdown on a rule warning
+	void DrawLockTelegraphs(APrismDirector* D, float s);   // pending Lock rings on tray/belt cards, drawn above the top bar
 	void DrawRules(APrismDirector* D, float s);      // board-rule tiles, cast telegraphs, boss shout and "Interrupted!"
 	void DrawTrial(APrismDirector* D, float s);      // trial / curio panels: the kiln order, Shiftlight's turn arrows, the curio pill
 	void DrawProgress(APrismDirector* D, float s);
@@ -50,6 +54,7 @@ private:
 	void DrawJuice(APrismDirector* D, float s);
 	void DrawBanner(APrismDirector* D, float s);
 	void DrawPause(APrismDirector* D, float s);
+	void DrawConfirm(APrismDirector* D, float s);      // the run-ending Yes / No prompt (R, M, or the pause menu)
 	void DrawBook(APrismDirector* D, float s);         // the Fusion Codex: index of every fusion + featured detail
 	// a rounded tile showing a unit's live 3D portrait, centred at (Cx,Cy); falls back to the orb chip
 	void BookPortrait(APrismDirector* D, EUnit Type, float Cx, float Cy, float Rad, const FLinearColor& Col, float s);
@@ -81,4 +86,13 @@ private:
 	float SizePerPx = 0.f;   // font size that gives 1 pixel of line height
 	bool bCrisp = false;     // runtime font cache available
 	float Now = 0.f;         // real seconds, for gentle animation
+
+	// Centre-of-screen layout: every banner that sits on the middle column reserves its band here once per
+	// frame, in a fixed priority order, so two of them can never land on top of each other.
+	enum ECenterSlot : uint8 { CsWatch, CsComboPill, CsBanner, CsShout, CsInterrupt, CsComboText, CsCount };
+	float CenterTop[CsCount] = {};   // assigned top edge of each slot this frame (< 0: not shown)
+	float CenterCursor = 0.f;
+	float ReserveCenter(float PrefTop, float Height, float s);   // top = max(PrefTop, below the last reserved band)
+	void LayoutCenter(APrismDirector* D, float s);
+	void NoteCenter(APrismDirector* D, float X, float Y, float W, float H);   // record a drawn centre rect for the self-test
 };

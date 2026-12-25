@@ -253,7 +253,7 @@ namespace
 	{
 		switch (S)
 		{
-		case ESfx::Plant:
+		case ESfx::Place:
 		{
 			TArray<float> B = Blank(0.55f); FTrack T{ B, false };
 			Tone(T, 0.f, 0.3f, 0.9f, [](float t) { return 70.f + 170.f * FMath::Exp(-t * 18.f); }, [](float t) { return AD(t, 0.002f, 0.06f); });
@@ -443,13 +443,12 @@ namespace
 	}
 
 	// how loud, how often, how many at once, and the random pitch range.
-	// Pitch rule from the original (MECHANICS.md, "Sound pitch"): a caller's pitch other than 1.0 is used as is;
-	// at 1.0 the pitch is drawn from the sound's range. The ranges are the original's; which of my sounds gets
-	// which range is my own choice.
+	// Pitch rule (MECHANICS.md, "Sound pitch"): a caller's pitch other than 1.0 is used as is;
+	// at 1.0 the pitch is drawn from the sound's range, so repeated sounds never sound identical.
 	struct FSfxRule { float Gain; float MinGap; int32 MaxSame; float PitchLo; float PitchHi; };
 	const FSfxRule Rules[(int32)ESfx::Count] =
 	{
-		/*Plant*/   { 0.80f, 0.04f, 3, 0.8f, 1.2f },
+		/*Place*/   { 0.80f, 0.04f, 3, 0.8f, 1.2f },
 		/*Fuse*/    { 0.90f, 0.10f, 2, 1.0f, 1.0f },
 		/*Shoot*/   { 0.32f, 0.035f, 5, 1.0f, 1.3f },
 		/*Hit*/     { 0.40f, 0.03f, 5, 1.0f, 1.3f },

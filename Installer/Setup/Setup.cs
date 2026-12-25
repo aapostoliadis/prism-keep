@@ -2,6 +2,8 @@
 // The game files travel inside this .exe as a zip archive appended after the program itself.
 // Setup unpacks them to a temporary folder, runs Install.ps1 from that folder (shortcuts,
 // Installed apps entry, uninstaller), then removes the temporary folder.
+// The version comes from SetupVersion.Value, which make_setup.py generates from ProjectVersion in
+// Config/DefaultGame.ini.
 // Built by Tools/make_setup.py with the C# compiler that ships with Windows (.NET Framework 4.x),
 // so it runs on any Windows 10/11 PC without installing anything first.
 using System;
@@ -17,9 +19,9 @@ static class Setup
 
     static int Main(string[] args)
     {
-        Console.Title = "Prism Keep Setup";
+        Console.Title = "Prism Keep Setup " + SetupVersion.Value;
         Console.WriteLine();
-        Console.WriteLine("  Prism Keep - Setup");
+        Console.WriteLine("  Prism Keep " + SetupVersion.Value + " - Setup");
         Console.WriteLine();
 
         string self = Assembly.GetExecutingAssembly().Location;

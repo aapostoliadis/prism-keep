@@ -27,8 +27,175 @@
 #include "RHIStats.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "HAL/PlatformFileManager.h"
+#include "Templates/Function.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"   // MoveFileExW: the one-step replace SafeWrite needs
+#endif
 
 using namespace PrismConst;
+
+// ---- safe saves -------------------------------------------------------------
+// Every save file goes through SafeWrite: the new text is written and flushed to <file>.tmp, the current
+// file is copied to <file>.bak, then the .tmp replaces the file in one step (no moment without a file).
+// A load that cannot read a file tries a leftover .tmp (a save whose replace never finished), then its .bak.
+// If Meta.txt or Campaign.txt still cannot be read, saving stops for the whole session so a broken file is
+// never overwritten with defaults (the title screen says so in one line). A broken HighScores.csv or
+// Discovered.csv only starts fresh: its first save keeps the broken copy as <file>.corrupt.
+namespace PrismSave
+{
+	static FString DirOverride;        // the save self-test points every save file at a temp folder
+	static FString OldDirOverride;     // ... and the pre-move folder too, to test the one-time copy
+	static bool bBlocked = false;      // set once per session: a progress file could not be read, or is from a newer build
+	static FString Notice;             // the one-line HUD notice that says why
+	static TSet<FString> BadMain;      // files whose main copy failed to load: their good .bak is kept on the next write
+	static TSet<FString> Quarantine;   // unreadable side files (scores, Codex): renamed to <file>.corrupt before their first write
+	constexpr int32 MetaVersion = 1;   // the "version=" Meta.txt carries (PrismData::SerializeMeta writes it)
+
+	// saves live in %LOCALAPPDATA%\PrismKeep, so an install folder can be read-only and an uninstall keeps progress
+	static FString Dir()
+	{
+		if (!DirOverride.IsEmpty()) return DirOverride;
+		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT("PrismKeep"));
+	}
+	static FString Path(const TCHAR* Name) { return FPaths::Combine(Dir(), Name); }
+
+	static const TCHAR* const Files[] = { TEXT("Meta.txt"), TEXT("Campaign.txt"), TEXT("HighScores.csv"), TEXT("Discovered.csv"),
+		TEXT("Difficulty.txt"), TEXT("Mutator.txt"), TEXT("GameSpeed.txt"), TEXT("Graphics.txt") };
+
+	static int32 ReadKey(const FString& Text, const TCHAR* Name, int32 Absent);
+
+	// first launch from an install: copy (never move or delete) the saves from its old <project>\Saved folder.
+	// Each old folder is handled once (Migrated.txt lists them) and only fills files the new folder lacks;
+	// an old Meta.txt with more progress than the one in use is never copied over it, only named in the notice
+	static void MigrateOld()
+	{
+		IFileManager& FM = IFileManager::Get();
+		const FString Old = FPaths::ConvertRelativePathToFull(OldDirOverride.IsEmpty() ? FPaths::ProjectSavedDir() : OldDirOverride);
+		const FString Marker = Path(TEXT("Migrated.txt"));
+		FString Done;
+		TArray<FString> DoneLines;
+		if (FFileHelper::LoadFileToString(Done, *Marker)) Done.ParseIntoArrayLines(DoneLines);
+		for (const FString& L : DoneLines) if (FPaths::IsSamePath(L.TrimStartAndEnd(), Old)) return;
+		int32 Copied = 0, Found = 0;
+		for (const TCHAR* F : Files)
+		{
+			const FString Src = FPaths::Combine(Old, F);
+			if (!FM.FileExists(*Src)) continue;
+			++Found;
+			FM.MakeDirectory(*Dir(), true);
+			if (!FM.FileExists(*Path(F))) { if (FM.Copy(*Path(F), *Src, false) == COPY_OK) ++Copied; continue; }
+			if (FCString::Strcmp(F, TEXT("Meta.txt")) != 0) continue;
+			FString OldT, NewT;
+			FFileHelper::LoadFileToString(OldT, *Src); FFileHelper::LoadFileToString(NewT, *Path(F));
+			if (ReadKey(OldT, TEXT("campaign"), 0) > ReadKey(NewT, TEXT("campaign"), 0) || ReadKey(OldT, TEXT("facets"), 0) > ReadKey(NewT, TEXT("facets"), 0))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Prism Keep: %s holds an older save with more progress; it was not copied over %s"), *Src, *Path(F));
+				if (Notice.IsEmpty()) Notice = FString::Printf(TEXT("An older save with more progress is in %s - it was not copied over this one"), *Old);
+			}
+		}
+		if (Found) FFileHelper::SaveStringToFile(Old + LINE_TERMINATOR, *Marker, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &FM, FILEWRITE_Append);
+		if (Copied) UE_LOG(LogTemp, Display, TEXT("Prism Keep: copied %d save file(s) from %s to %s"), Copied, *Old, *Dir());
+	}
+
+	// replace Dest with Src in one step: never a moment with neither file, and no retry loop
+	static bool Replace(const FString& Dest, const FString& Src)
+	{
+#if PLATFORM_WINDOWS
+		FString D = FPaths::ConvertRelativePathToFull(Dest), S = FPaths::ConvertRelativePathToFull(Src);
+		FPaths::MakePlatformFilename(D); FPaths::MakePlatformFilename(S);
+		return ::MoveFileExW(*S, *D, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+		return IFileManager::Get().Move(*Dest, *Src, true, true, false, true);   // rename(2) replaces atomically
+#endif
+	}
+
+	static bool Write(const FString& Text, const FString& File)
+	{
+		if (bBlocked) return false;
+		IFileManager& FM = IFileManager::Get();
+		IPlatformFile& PF = FPlatformFileManager::Get().GetPlatformFile();
+		FM.MakeDirectory(*FPaths::GetPath(File), true);
+		const FString Tmp = File + TEXT(".tmp"), Bak = File + TEXT(".bak");
+		{
+			FTCHARToUTF8 Utf8(*Text);
+			TUniquePtr<IFileHandle> H(PF.OpenWrite(*Tmp));
+			const bool bOk = H && H->Write((const uint8*)Utf8.Get(), Utf8.Length()) && H->Flush(true);
+			H.Reset();
+			if (!bOk) { PF.DeleteFile(*Tmp); UE_LOG(LogTemp, Warning, TEXT("Prism Keep: could not write %s"), *Tmp); return false; }
+		}
+		// an unreadable side file is kept as <file>.corrupt (never overwritten) before the fresh one is saved
+		if (Quarantine.Contains(File) && FM.FileExists(*File) && !Replace(File + TEXT(".corrupt"), File))
+		{
+			PF.DeleteFile(*Tmp); UE_LOG(LogTemp, Warning, TEXT("Prism Keep: could not set aside %s"), *File); return false;
+		}
+		Quarantine.Remove(File);
+		// keep the previous file as the .bak, unless it failed to load (then the .bak is the good copy)
+		if (FM.FileExists(*File) && !BadMain.Contains(File)) FM.Copy(*Bak, *File, true, true);
+		if (!Replace(File, Tmp)) { PF.DeleteFile(*Tmp); UE_LOG(LogTemp, Warning, TEXT("Prism Keep: could not replace %s"), *File); return false; }
+		BadMain.Remove(File);
+		return true;
+	}
+
+	// read a save file: the main copy if Valid accepts it, else a leftover .tmp (written and flushed, but its
+	// replace never finished), else its .bak. A missing file with no .tmp is a fresh start (a deleted save is not
+	// brought back from its .bak). False when nothing usable is found. For a progress file (bProgress) whose copy
+	// exists but fails: Meta.txt / Campaign.txt block saving for the session, any other is set aside on its next write
+	static bool Load(const FString& File, FString& Out, TFunctionRef<bool(const FString&)> Valid, bool bProgress)
+	{
+		IFileManager& FM = IFileManager::Get();
+		const FString Tmp = File + TEXT(".tmp"), Bak = File + TEXT(".bak");
+		const bool bMain = FM.FileExists(*File), bHasTmp = FM.FileExists(*Tmp);
+		if (bMain && FFileHelper::LoadFileToString(Out, *File) && Valid(Out)) return true;
+		if (bMain) BadMain.Add(File);
+		if (bHasTmp && FFileHelper::LoadFileToString(Out, *Tmp) && Valid(Out))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Prism Keep: %s was not finished saving, loaded its .tmp"), *File);
+			return true;
+		}
+		if ((bMain || bHasTmp) && FM.FileExists(*Bak) && FFileHelper::LoadFileToString(Out, *Bak) && Valid(Out))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Prism Keep: %s could not be read, loaded its backup"), *File);
+			return true;
+		}
+		Out.Reset();
+		if (!(bMain || bHasTmp) || !bProgress) return false;
+		const FString Name = FPaths::GetCleanFilename(File);
+		if (Name != TEXT("Meta.txt") && Name != TEXT("Campaign.txt"))
+		{
+			Quarantine.Add(File);
+			if (Notice.IsEmpty()) Notice = FString::Printf(TEXT("%s could not be read (nor its backup) - started fresh, the old one is kept as %s.corrupt"), *Name, *Name);
+			UE_LOG(LogTemp, Error, TEXT("Prism Keep: %s and its backup could not be read; starting fresh (kept as .corrupt on the next save)"), *File);
+		}
+		else if (!bBlocked)
+		{
+			bBlocked = true;
+			Notice = FString::Printf(TEXT("%s could not be read (nor its backup) - progress is not saved this session"), *Name);
+			UE_LOG(LogTemp, Error, TEXT("Prism Keep: %s and its backup could not be read; saving is off for this session"), *File);
+		}
+		return false;
+	}
+
+	static bool NonEmpty(const FString& T) { return !T.TrimStartAndEnd().IsEmpty(); }
+
+	// a whole-number "<Name>=<n>" line of Meta.txt ("version", "campaign"): Absent when missing, -1 when not a number
+	static int32 ReadKey(const FString& Text, const TCHAR* Name, int32 Absent)
+	{
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		for (const FString& Raw : Lines)
+		{
+			FString Key, Val;
+			if (!Raw.TrimStartAndEnd().Split(TEXT("="), &Key, &Val) || Key.TrimStartAndEnd() != Name) continue;
+			Val.TrimStartAndEndInline();
+			return (!Val.IsEmpty() && Val.IsNumeric() && !Val.Contains(TEXT("-")) && !Val.Contains(TEXT("."))) ? FCString::Atoi(*Val) : -1;
+		}
+		return Absent;
+	}
+}
+
+bool APrismDirector::SavesBlocked() { return PrismSave::bBlocked; }
+const FString& APrismDirector::SaveNotice() { return PrismSave::Notice; }
 
 namespace
 {
@@ -187,12 +354,18 @@ void APrismDirector::BeginPlay()
 	// "--help-page N" opens the guide on page N (1-5) at start, so screenshots can show it
 	const FString HelpArg = ArgValue(TEXT("help-page"));
 	if (!HelpArg.IsEmpty()) { bHelp = true; HelpPage = FMath::Clamp(FCString::Atoi(*HelpArg) - 1, 0, HelpPages - 1); }
+	// saves moved to %LOCALAPPDATA%\PrismKeep: a real launch copies the old ones across once (tests never write there)
+	if (!bAutomated && ScreenshotPath.IsEmpty()) PrismSave::MigrateOld();
+	// "--save-notice-shot" shows the saving-is-off notice on the title screen (screenshots; nothing is blocked)
+	if (HasFlag(TEXT("save-notice-shot"))) PrismSave::Notice = TEXT("Meta.txt could not be read (nor its backup) - progress is not saved this session");
 	LoadScores();
 	LoadDiscovered();
-	// "--codex-all" marks every recipe discovered for this run only (never saved under automation),
-	// so screenshots can show a fully-unlocked Fusion Codex
+	// "--codex-all" marks every recipe discovered for this run only, so screenshots can show a fully-unlocked
+	// Fusion Codex. It is a dev flag: SaveDiscovered (and every other save) is off for the run, so the
+	// faked discovery never reaches the real Discovered.csv.
 	if (HasFlag(TEXT("codex-all")))
 	{
+		bCampaignDevFlags = true;
 		for (int32 i = 0; i < Discovered.Num(); ++i) Discovered[i] = true;
 		for (int32 i = 0; i < TriadDiscovered.Num(); ++i) TriadDiscovered[i] = true;
 	}
@@ -370,7 +543,7 @@ void APrismDirector::BeginPlay()
 	{
 		// "--wide N" starts a scrolling field N columns wide (clamped to [Cols, MaxCols]); the camera
 		// pans to follow the fight. Omitted, or N <= Cols, keeps the standard single-screen board.
-		// Parsed before BuildWorld so the lawn is laid out at the full width.
+		// Parsed before BuildWorld so the meadow is laid out at the full width.
 		const FString WideArg = ArgValue(TEXT("wide")).TrimStartAndEnd();
 		if (!WideArg.IsEmpty())
 		{
@@ -485,10 +658,30 @@ void APrismDirector::BeginPlay()
 		}
 	}
 
+	// "--pause-shot": a Standard Run paused, the pause menu open on its Restart row.
+	// "--confirm-shot": the same, with Restart chosen so the Yes / No prompt sits over the menu;
+	// "--confirm-shot=quit": the Quit prompt straight over the run, as a press of M in play opens it. Saves nothing.
+	if (HasFlag(TEXT("pause-shot")) || HasFlag(TEXT("confirm-shot")))
+	{
+		StartMode(EMode::Standard);
+		BannerLeft = 0.f; SkyTimer = 999.f; Wave = 3; WaveTimer = 20.f; Glow = 300.f;
+		HoverRow = HoverCol = -1;
+		bAutomated = true;   // keep the live mouse (parked mid-window) from moving the highlighted row before the shot
+		PlaceUnit(1, 1, EUnit::Spitter); PlaceUnit(2, 0, EUnit::Glowbud); PlaceUnit(2, 1, EUnit::Basalt);
+		SpawnEnemy(EEnemy::Brute, 2, 6.0f);
+		if (ArgValue(TEXT("confirm-shot")).TrimStartAndEnd().Equals(TEXT("quit"), ESearchCase::IgnoreCase)) RequestMenu();
+		else
+		{
+			TogglePause();
+			PauseSel = 1;
+			if (HasFlag(TEXT("confirm-shot"))) PauseActivate(1);
+		}
+	}
+
 	// "--apex-shot": a static board holding the four seventh-wave apex fusions, each beside its closest
 	// same-family sibling, so the procedural art can be eyeballed (recognizable silhouette, distinct colors).
 	// Sunhaven sits next to Sunwell on purpose: both are TwinGlowbud-line gold wells, so the shot shows
-	// whether Sunhaven reads as distinct (its Accent is never drawn by the shared GlowbudPlant helper).
+	// whether Sunhaven reads as distinct (its Accent is never drawn by the shared GlowbudBody helper).
 	if (HasFlag(TEXT("apex-shot")))
 	{
 		StartMode(EMode::Standard);
@@ -569,6 +762,35 @@ void APrismDirector::BeginPlay()
 		PlaceUnit(1, 1, EUnit::Spitter); PlaceUnit(2, 1, EUnit::Basalt); PlaceUnit(3, 2, EUnit::Mistcap);
 		SelectedBelt = 1;
 		SpawnEnemy(EEnemy::Brute, 1, 6.5f);
+		bComboShot = true;   // reuse the combo-shot automation hold so the staged run keeps ticking
+	}
+
+	// "--centre-shot": the centre stack and the rule warnings at once. A belt level with a banner and a boss
+	// shout both up (stacked by ReserveCenter, not on top of each other) and one warning of each rule kind
+	// telegraphed, so every glyph, word and countdown shows and the Lock halo rings each matching belt card.
+	if (HasFlag(TEXT("centre-shot")) && PrismData::Levels().IsValidIndex(15))
+	{
+		StartMode(EMode::Standard, 15);
+		SkyTimer = 999.f; Wave = 3; WaveTimer = 20.f;
+		HoverRow = HoverCol = -1;
+		static const int32 Deal[] = { 1, 2, 3, 1, 4 };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Deal); ++i) { FBeltCard C; C.Card = Deal[i]; C.Age = 5.f; Belt.Add(C); }
+		BeltTimer = 999.f;
+		PlaceUnit(0, 2, EUnit::Spitter); PlaceUnit(3, 1, EUnit::Basalt);
+		Say(TEXT("Wave 3 - the shards gather"), 999.f, FLinearColor(0.6f, 0.95f, 1.f));
+		BossShout = TEXT("The deep tide answers!");
+		BossShoutLeft = 999.f;
+		auto Warn = [this](EBoardRule R, int32 Row, int32 Col, float Tele)
+		{
+			FRuleTile T; T.Rule = R; T.Row = Row; T.Col = Col; T.Telegraph = Tele; T.TimeLeft = 8.f; BoardRules.Add(T);
+		};
+		// rows 0-1 sit under the centre stack, so the field warnings go lower down where they read clearly
+		Warn(EBoardRule::Freeze, 3, 1, 40.f);
+		Warn(EBoardRule::Flood, 5, -1, 41.f);
+		Warn(EBoardRule::Seal, 2, 5, 42.f); Warn(EBoardRule::Seal, 2, 6, 42.f);
+		Warn(EBoardRule::Darken, 2, 2, 43.f);
+		Warn(EBoardRule::Reverse, 4, -1, 44.f);
+		Warn(EBoardRule::Lock, -1, 1, 45.f);
 		bComboShot = true;   // reuse the combo-shot automation hold so the staged run keeps ticking
 	}
 
@@ -803,7 +1025,7 @@ void APrismDirector::TickJuice(float RealDt)
 	UpdateMusic();
 }
 
-// gear table: same values and order as the original's speed slider
+// gear table: the speed slider's stops, slowest first
 const float APrismDirector::Gears[APrismDirector::NumGears] = { 0.1f, 0.2f, 0.5f, 0.75f, 1.f, 1.5f, 2.f, 3.f };
 
 float APrismDirector::GameSpeed() const
@@ -827,7 +1049,7 @@ void APrismDirector::ToggleFast() { StepSpeed(+1); }
 
 void APrismDirector::ToggleSlowMo()
 {
-	// same rule as the original's slow-motion button: at 0.2x go back to the chosen gear, otherwise drop to 0.2x
+	// slow-motion button: at 0.2x go back to the chosen gear, otherwise drop to 0.2x
 	const float Now = bSlowMo ? SlowMoScale : Gears[GearIdx];
 	bSlowMo = !FMath::IsNearlyEqual(Now, SlowMoScale);
 	Sfx(ESfx::Click);
@@ -872,9 +1094,9 @@ void APrismDirector::Dispose(APrismPiece*& P)
 
 void APrismDirector::SetupTitleDemo()
 {
-	PlaceUnit(0, 0, EUnit::Glowbud);     PlaceUnit(0, 1, EUnit::Spitter);    PlaceUnit(0, 2, EUnit::Pebblepult); PlaceUnit(0, 3, EUnit::ForkSpitter); PlaceUnit(0, 5, EUnit::Basalt);
+	PlaceUnit(0, 0, EUnit::Glowbud);     PlaceUnit(0, 1, EUnit::Spitter);    PlaceUnit(0, 2, EUnit::Pebblesling); PlaceUnit(0, 3, EUnit::ForkSpitter); PlaceUnit(0, 5, EUnit::Basalt);
 	PlaceUnit(1, 0, EUnit::TwinGlowbud); PlaceUnit(1, 1, EUnit::Mistcap);    PlaceUnit(1, 2, EUnit::GatlingPrism); PlaceUnit(1, 4, EUnit::Gulpvine);
-	PlaceUnit(2, 0, EUnit::Glowbud);     PlaceUnit(2, 1, EUnit::Sunlance);   PlaceUnit(2, 2, EUnit::Lavapult);   PlaceUnit(2, 4, EUnit::Citadel);     PlaceUnit(2, 6, EUnit::Slamstone);
+	PlaceUnit(2, 0, EUnit::Glowbud);     PlaceUnit(2, 1, EUnit::Sunlance);   PlaceUnit(2, 2, EUnit::Lavasling);   PlaceUnit(2, 4, EUnit::Citadel);     PlaceUnit(2, 6, EUnit::Slamstone);
 	PlaceUnit(3, 1, EUnit::Hoarfang);    PlaceUnit(3, 2, EUnit::Frostcap);   PlaceUnit(3, 5, EUnit::GlacierWall);
 	PlaceUnit(4, 0, EUnit::EmberMortar); PlaceUnit(4, 1, EUnit::Emberspitter); PlaceUnit(4, 3, EUnit::VoltSpitter); PlaceUnit(4, 4, EUnit::Magmawall); PlaceUnit(4, 6, EUnit::Spark);
 	SpawnEnemy(EEnemy::Flagbearer, 0, 7.6f);
@@ -904,7 +1126,7 @@ void APrismDirector::ClearRun()
 		Pylon[r] = true;
 		if (PylonPieces.IsValidIndex(r) && PylonPieces[r]) PylonPieces[r]->SetActorHiddenInGame(false);
 	}
-	SelectedCard = -1; bShovel = false; bGlove = false; bPaused = false; bBook = false; bHelp = false; ArmedItem = -1;
+	SelectedCard = -1; bShovel = false; bGlove = false; bPaused = false; bBook = false; bHelp = false; ArmedItem = -1; RunConfirm = EConfirm::None; bConfirmFromPause = false; PauseSel = 0;
 	if (GloveHeld.Piece) Dispose(GloveHeld.Piece);   // a defender in the glove's hand isn't in the grid loop above
 	GloveHeld = FDefender(); GloveFromRow = GloveFromCol = -1;
 	for (float& C : CardCooldown) C = 0.f;
@@ -1290,7 +1512,8 @@ FBox2D APrismDirector::GraphicsOptionRect(int32 Level) const
 
 void APrismDirector::ToggleGraphics()
 {
-	if (Phase != EPhase::Title) return;
+	// in a run the picker is only opened from the pause menu's Options row; its close keys still close it here
+	if (Phase != EPhase::Title) { if (bGraphics) { bGraphics = false; Sfx(ESfx::Click, 0.8f, 0.9f); } return; }
 	CloseTitleOverlays(&bGraphics);
 	bGraphics = !bGraphics;
 	Sfx(ESfx::Click, 0.8f, bGraphics ? 1.15f : 0.9f);
@@ -1350,7 +1573,7 @@ void APrismDirector::CycleMutator()
 	if (Phase != EPhase::Title) return;
 	CurMutator = (EMutator)(((int32)CurMutator + 1) % (int32)EMutator::Count);
 	Sfx(ESfx::Click, 0.8f, 1.1f);
-	if (!bTestRun) FFileHelper::SaveStringToFile(PrismData::Mutator(CurMutator).Name, *MutatorFile());
+	if (!bTestRun) PrismSave::Write(PrismData::Mutator(CurMutator).Name, MutatorFile());
 }
 
 FBox2D APrismDirector::FieldButtonRect() const { return TitlePillRect(0, 3); }
@@ -1590,6 +1813,18 @@ bool APrismDirector::CardAllowed(int32 Index) const
 	return PrismData::Puzzles()[PuzzleIndex].Loadout.Contains(Index);
 }
 
+bool APrismDirector::LockCandidate(int32 Index) const
+{
+	// a belt run has no loadout: only a card the Shardstream has actually dealt can be locked
+	if (bBelt)
+	{
+		if (LockedCards.Contains(Index)) return false;
+		for (const FBeltCard& B : Belt) if (B.Card == Index) return true;
+		return false;
+	}
+	return CardAllowed(Index);
+}
+
 void APrismDirector::StartPuzzle(int32 Index)
 {
 	const TArray<FPuzzleDef>& All = PrismData::Puzzles();
@@ -1602,7 +1837,7 @@ void APrismDirector::StartPuzzle(int32 Index)
 	// "--wide" override pins it), re-lay the board, and drop any camera pan a prior Frontier run left
 	FieldCols = WideOverride > 0 ? WideOverride : PrismConst::Cols;
 	CampaignLevel = -1;
-	CurBoard = EBoard::Day;   // puzzles are authored on the open daytime lawn
+	CurBoard = EBoard::Day;   // puzzles are authored on the open daytime meadow
 	BuildField();
 	CamPanX = 0.f; CamPanTarget = 0.f; CamLookTimer = 0.f;
 	Mode = EMode::Puzzle;
@@ -1644,24 +1879,25 @@ void APrismDirector::StartPuzzle(int32 Index)
 }
 
 // ---- campaign: a map of worlds (one board rule each), a card picker per level, cards unlocked as levels fall ----
-static FString CampaignFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Campaign.txt")); }
+static FString CampaignFile() { return PrismSave::Path(TEXT("Campaign.txt")); }
 
 void APrismDirector::LoadCampaign()
 {
 	CampaignCleared = 0;
 	if (bTestRun) return;
 	FString Txt;
-	if (!FFileHelper::LoadFileToString(Txt, *CampaignFile())) return;
+	// Meta.txt's "campaign=" line (LoadMeta) can raise this: it is written in the same save as a clear's Facets
+	if (!PrismSave::Load(CampaignFile(), Txt, [](const FString& T) { return T.TrimStartAndEnd().IsNumeric(); }, true)) return;
 	CampaignCleared = FMath::Clamp(FCString::Atoi(*Txt.TrimStartAndEnd()), 0, PrismData::Levels().Num());
 }
 
 void APrismDirector::SaveCampaign() const
 {
 	// the dev switches fake progress for one run; never let that leak into the real save
-	if (!bTestRun && !bCampaignDevFlags) FFileHelper::SaveStringToFile(FString::FromInt(CampaignCleared), *CampaignFile());
+	if (!bTestRun && !bCampaignDevFlags) PrismSave::Write(FString::FromInt(CampaignCleared), CampaignFile());
 }
 
-static FString MetaFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Meta.txt")); }
+static FString MetaFile() { return PrismSave::Path(TEXT("Meta.txt")); }
 
 void APrismDirector::EndPlay(const EEndPlayReason::Type Reason)
 {
@@ -1690,8 +1926,21 @@ void APrismDirector::LoadMeta()
 	if (!bTestRun)
 	{
 		FString Txt;
-		if (FFileHelper::LoadFileToString(Txt, *MetaFile()))
+		// a Meta.txt that neither parser can read is broken: its .bak is read instead, and if that fails too
+		// saving stops for the session (PrismSave::Load), so defaults are never written over it
+		if (PrismSave::Load(MetaFile(), Txt, [](const FString& T) { FMeta Mt; FModesSave Md; return PrismData::ParseMeta(T, Mt) || PrismData::ParseModes(T, Md); }, true))
 		{
+			// a save from a newer build (or an unreadable version) is read but never written back
+			const int32 Ver = PrismSave::ReadKey(Txt, TEXT("version"), 0);
+			if ((Ver < 0 || Ver > PrismSave::MetaVersion) && !PrismSave::bBlocked)
+			{
+				PrismSave::bBlocked = true;
+				PrismSave::Notice = FString::Printf(TEXT("Meta.txt is from a newer version of Prism Keep - progress is not saved this session"));
+				UE_LOG(LogTemp, Error, TEXT("Prism Keep: Meta.txt has version=%d (this build writes %d); saving is off for this session"), Ver, PrismSave::MetaVersion);
+			}
+			// the first-clear marker travels with the Facets it paid (SaveMeta), so a crash before Campaign.txt is written
+			// cannot pay the same first clear twice
+			CampaignCleared = FMath::Clamp(FMath::Max(CampaignCleared, PrismSave::ReadKey(Txt, TEXT("campaign"), 0)), 0, PrismData::Levels().Num());
 			FModesSave Modes;
 			if (PrismData::ParseModes(Txt, Modes)) { TrialsDone = Modes.TrialsDone; SurvBest = Modes.SurvBest; SurvPaid = Modes.SurvPaid; }
 			FMeta M;
@@ -1764,7 +2013,8 @@ void APrismDirector::SaveMeta() const
 	M.SkinSel = SkinSel;
 	FModesSave Modes;
 	Modes.TrialsDone = TrialsDone; Modes.SurvBest = SurvBest; Modes.SurvPaid = SurvPaid;
-	FFileHelper::SaveStringToFile(PrismData::SerializeMeta(M) + PrismData::SerializeModes(Modes), *MetaFile());
+	// "campaign=" mirrors Campaign.txt inside the same write as the Facets (older builds ignore the line)
+	PrismSave::Write(PrismData::SerializeMeta(M) + PrismData::SerializeModes(Modes) + FString::Printf(TEXT("campaign=%d\n"), CampaignCleared), MetaFile());
 }
 
 void APrismDirector::CloseTitleOverlays(bool* Keep)
@@ -2212,7 +2462,7 @@ void APrismDirector::StartTrial(int32 Index)
 			if (!TrialRowOpen(r)) continue;
 			int32 Raft = 0; FString Why;
 			if (CanStandOn(r, W, EUnit::Basalt, true, -1, Raft, Why)) PlaceUnit(r, W, EUnit::Basalt);
-			const EUnit Shooter = CurBoard == EBoard::Roof ? EUnit::Pebblepult : EUnit::Spitter;
+			const EUnit Shooter = CurBoard == EBoard::Roof ? EUnit::Pebblesling : EUnit::Spitter;
 			if (CanStandOn(r, 1, Shooter, true, -1, Raft, Why)) PlaceUnit(r, 1, Shooter);
 			if (HasRule(EBoardRule::Darken, r) && CanStandOn(r, 2, EUnit::Spark, true, -1, Raft, Why)) PlaceUnit(r, 2, EUnit::Spark);
 		}
@@ -2285,7 +2535,7 @@ void APrismDirector::TickSurvival(float Dt)
 }
 
 // ---- Phase 4 foes (spec B): the pools they join, and the pure helpers the self-test reads directly
-// the Standard roll, in its original order (std_pool_stable reads its stream); Phase 4 foes never join it
+// the Standard roll, in its fixed order (std_pool_stable reads its stream); Phase 4 foes never join it
 static const EEnemy GStdPool[] = { EEnemy::Murkling, EEnemy::Shellback, EEnemy::Skitter, EEnemy::Ironhusk, EEnemy::Brute,
 	EEnemy::Pagehusk, EEnemy::Doorguard, EEnemy::Charger, EEnemy::Imp,
 	EEnemy::Vaulter, EEnemy::Drifter, EEnemy::Burrower };
@@ -3159,7 +3409,7 @@ void APrismDirector::BeginBossPhase(FEnemy& E)
 		{
 			TArray<int32> Cards;
 			for (int32 i = 0; i < PrismData::CardUnits().Num(); ++i)
-				if (CardAllowed(i) && !Already(-1, i)) Cards.Add(i);
+				if (LockCandidate(i) && !Already(-1, i)) Cards.Add(i);
 			Cards.Sort([](int32 A, int32 B)
 			{
 				const int32 Ca = PrismData::Unit(PrismData::CardUnits()[A]).Cost, Cb = PrismData::Unit(PrismData::CardUnits()[B]).Cost;
@@ -3334,10 +3584,51 @@ void APrismDirector::ToggleLoadoutCard(int32 CardIdx)
 void APrismDirector::StartLevel(int32 Level)
 {
 	if (!LevelOpen(Level) || !PrismData::Levels().IsValidIndex(Level)) return;
-	if (CampaignLoadout.Num() == 0) { Sfx(ESfx::Error); return; }   // Start is greyed out with no cards picked
+	if (CampaignLoadout.Num() == 0 && !LevelIsBelt(Level)) { Sfx(ESfx::Error); return; }   // Start is greyed out with no cards picked (a belt level deals its own)
 	bCampaign = false;
 	CampaignPick = -1;
 	StartMode(EMode::Standard, Level);
+}
+
+bool APrismDirector::LevelIsBelt(int32 Level) const
+{
+	return PrismData::Levels().IsValidIndex(Level) && PrismData::Belts().IsValidIndex(PrismData::Levels()[Level].BeltId);
+}
+
+TArray<EEnemy> APrismDirector::LevelFoes(int32 Level, TArray<bool>* bNew) const
+{
+	TArray<EEnemy> Out;
+	if (bNew) bNew->Reset();
+	if (!PrismData::Levels().IsValidIndex(Level)) return Out;
+	const FLevelDef& L = PrismData::Levels()[Level];
+	auto Add = [&](EEnemy E, bool bIsNew)
+	{
+		if (E == EEnemy::Count) return;
+		const int32 At = Out.IndexOfByKey(E);
+		if (At != INDEX_NONE) { if (bNew && bIsNew) (*bNew)[At] = true; return; }   // a pool foe this level introduces is still new
+		Out.Add(E);
+		if (bNew) bNew->Add(bIsNew);
+	};
+	for (EEnemy E : GStdPool) if (PrismData::Enemy(E).FirstWave <= L.Waves) Add(E, false);
+	for (EEnemy E : L.NewFoes) Add(E, true);
+	if (L.Waves >= 10) Add(EEnemy::Flagbearer, false);   // SpawnWave: every 10th wave is a flag wave
+	Add(L.FinalWaveExtra, false);
+	if (PrismData::Bosses().IsValidIndex(L.BossId)) Add(PrismData::Bosses()[L.BossId].Body, false);
+	return Out;
+}
+
+FString APrismDirector::FacetPayLine() const
+{
+	// a campaign replay pays FacetsForClear x the chosen difficulty's FacetMult (CompleteLevel); a first clear is unscaled
+	const float Mult = PrismData::Difficulty(CurDifficulty).FacetMult;
+	int32 FLo = MAX_int32, FHi = 0, RLo = MAX_int32, RHi = 0;
+	for (int32 i = 0; i < PrismData::Levels().Num(); ++i)
+	{
+		const int32 F = PrismData::FacetsForClear(i, true), R = FMath::RoundToInt(PrismData::FacetsForClear(i, false) * Mult);
+		FLo = FMath::Min(FLo, F); FHi = FMath::Max(FHi, F); RLo = FMath::Min(RLo, R); RHi = FMath::Max(RHi, R);
+	}
+	if (FHi == 0) return TEXT("Win campaign levels to earn Facets");
+	return FString::Printf(TEXT("Win campaign levels to earn Facets: %d to %d for a first clear, %d to %d for a replay"), FLo, FHi, RLo, RHi);
 }
 
 void APrismDirector::CompleteLevel()
@@ -3362,8 +3653,10 @@ void APrismDirector::CompleteLevel()
 		if ((NewBits & ~OldBits) & (1u << (int32)Dm))
 			GeodeGrant((CampaignLevel + (int32)Dm) % PrismData::GeodeHues, FString::Printf(TEXT("M%d.%d"), CampaignLevel, (int32)Dm));
 	Facets += LastFacetAward;
-	SaveMeta();
+	// the first-clear marker is raised before the save, and Meta.txt carries both it and the Facets in one write;
+	// Campaign.txt follows (a crash between the two loses nothing: LoadMeta reads the marker back)
 	CampaignCleared = FMath::Max(CampaignCleared, FMath::Min(CampaignLevel + 1, L.Num()));
+	SaveMeta();
 	SaveCampaign();
 	const uint32 OldMask = PrismData::P4Mask();
 	PrismData::SetP4Mask(ComputeP4Mask());
@@ -3443,14 +3736,14 @@ FBox2D APrismDirector::PickBackRect() const
 	return FBox2D(C - FVector2D(96 * s, 18 * s), C + FVector2D(96 * s, 18 * s));
 }
 
-static FString DifficultyFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Difficulty.txt")); }
+static FString DifficultyFile() { return PrismSave::Path(TEXT("Difficulty.txt")); }
 
 void APrismDirector::LoadDifficulty()
 {
 	CurDifficulty = EDifficulty::Normal;
 	if (bTestRun) return;
 	FString Txt;
-	if (!FFileHelper::LoadFileToString(Txt, *DifficultyFile())) return;
+	if (!PrismSave::Load(DifficultyFile(), Txt, PrismSave::NonEmpty, false)) return;
 	EDifficulty Parsed;   // the new names, or the old ones from an earlier save
 	if (PrismData::ParseDifficulty(Txt, Parsed)) CurDifficulty = Parsed;
 }
@@ -3459,17 +3752,17 @@ void APrismDirector::SetDifficulty(EDifficulty D)
 {
 	CurDifficulty = (EDifficulty)FMath::Clamp((int32)D, 0, (int32)EDifficulty::Count - 1);
 	Sfx(ESfx::Click, 0.9f, 1.1f);
-	if (!bTestRun && !bCampaignDevFlags) FFileHelper::SaveStringToFile(PrismData::Difficulty(CurDifficulty).Name, *DifficultyFile());
+	if (!bTestRun && !bCampaignDevFlags) PrismSave::Write(PrismData::Difficulty(CurDifficulty).Name, DifficultyFile());
 }
 
-static FString MutatorFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Mutator.txt")); }
+static FString MutatorFile() { return PrismSave::Path(TEXT("Mutator.txt")); }
 
 void APrismDirector::LoadMutator()
 {
 	CurMutator = EMutator::None;
 	if (bTestRun) return;
 	FString Txt;
-	if (!FFileHelper::LoadFileToString(Txt, *MutatorFile())) return;
+	if (!PrismSave::Load(MutatorFile(), Txt, PrismSave::NonEmpty, false)) return;
 	const FString Name = Txt.TrimStartAndEnd();
 	for (int32 L = 0; L < (int32)EMutator::Count; ++L)
 		if (PrismData::Mutator((EMutator)L).Name.Equals(Name, ESearchCase::IgnoreCase)) { CurMutator = (EMutator)L; return; }
@@ -3537,7 +3830,7 @@ bool APrismDirector::CanCallNextWave() const
 	if (Phase != EPhase::Playing || bPaused || bBook || bHelp || GameSpeed() <= 0.f) return false;
 	if (Mode == EMode::BossRush) return BossBreak > 0.f;   // own design: a giant round can be called during the break
 	if (Mode == EMode::Survival && (bRespite || SurvWaveInWatch >= WavesPerWatch)) return false;   // a watch ends on a clear field, never early
-	// Board.get_CanStartNextWave 0x180487690: the current wave must be marked as worn down (Board+0x2b4 == wave),
+	// the current wave must be marked as worn down (CallableWave == wave),
 	// it must not be the first or the last wave, and the countdown must still be running
 	if (Wave <= 0 || CallableWave != Wave || WaveTimer <= 0.f) return false;
 	return Mode != EMode::Standard || Wave < TotalWaves;
@@ -3546,7 +3839,7 @@ bool APrismDirector::CanCallNextWave() const
 void APrismDirector::CallNextWave()
 {
 	if (!CanCallNextWave()) return;
-	// Board.StartNextWave 0x180484a70 / RequestNextWave 0x18047c0b0: clear the mark and drop the countdown,
+	// clear the mark and drop the countdown,
 	// so the wave is sent on the next step
 	CallableWave = -1;
 	if (Mode == EMode::BossRush) BossBreak = KINDA_SMALL_NUMBER;
@@ -3555,13 +3848,13 @@ void APrismDirector::CallNextWave()
 	Say(TEXT("Next wave called early"), 1.5f, FLinearColor(1.f, 0.7f, 0.45f));
 }
 
-static FString SpeedFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("GameSpeed.txt")); }
+static FString SpeedFile() { return PrismSave::Path(TEXT("GameSpeed.txt")); }
 
 void APrismDirector::LoadSpeed()
 {
-	// GameSpeedMgr.Start 0x180739320: read the saved speed and pick the gear closest to it
+	// read the saved speed and pick the gear closest to it
 	FString Txt;
-	if (!FFileHelper::LoadFileToString(Txt, *SpeedFile())) return;
+	if (!PrismSave::Load(SpeedFile(), Txt, PrismSave::NonEmpty, false)) return;
 	const float Saved = FCString::Atof(*Txt.TrimStartAndEnd());
 	if (Saved <= 0.f) return;
 	int32 Best = 0;
@@ -3574,12 +3867,12 @@ void APrismDirector::LoadSpeed()
 void APrismDirector::SaveSpeed() const
 {
 	if (bAutomated) return;
-	FFileHelper::SaveStringToFile(FString::SanitizeFloat(Gears[GearIdx]), *SpeedFile());
+	PrismSave::Write(FString::SanitizeFloat(Gears[GearIdx]), SpeedFile());
 }
 
 // ------------------------------------------------------------------ graphics quality
 
-static FString GraphicsFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Graphics.txt")); }
+static FString GraphicsFile() { return PrismSave::Path(TEXT("Graphics.txt")); }
 
 FString APrismDirector::GfxName(int32 Level)
 {
@@ -3609,7 +3902,7 @@ void APrismDirector::LoadGraphics()
 	GfxLevel = GfxSuggested;
 	if (bTestRun) return;
 	FString Txt;
-	if (!FFileHelper::LoadFileToString(Txt, *GraphicsFile())) return;
+	if (!PrismSave::Load(GraphicsFile(), Txt, PrismSave::NonEmpty, false)) return;
 	const int32 Saved = ParseGfx(Txt);
 	if (Saved >= 0) GfxLevel = Saved;
 }
@@ -3619,7 +3912,7 @@ void APrismDirector::SetGraphics(int32 Level)
 	GfxLevel = FMath::Clamp(Level, GfxLow, GfxUltra);
 	ApplyGraphics();
 	Sfx(ESfx::Click, 0.8f, 0.9f + 0.12f * GfxLevel);
-	if (!bTestRun) FFileHelper::SaveStringToFile(GfxName(GfxLevel), *GraphicsFile());
+	if (!bTestRun) PrismSave::Write(GfxName(GfxLevel), GraphicsFile());
 }
 
 void APrismDirector::ApplyGraphics()
@@ -3637,7 +3930,7 @@ void APrismDirector::ApplyGraphics()
 		V->Set(*Want, ECVF_SetByCode);
 		if (SameValue(V->GetString(), Want)) ++Changed; else ++Held;
 	}
-	// the same frame cap at every level: GameAPP.Awake 0x1807194b0 asks for 200 frames per second
+	// the same frame cap at every level: 200 frames per second
 	if (IConsoleVariable* Fps = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
 		Fps->Set(*FString::SanitizeFloat(MaxFrameRate), ECVF_SetByCode);
 	// Lumen detail of the board camera's look
@@ -3696,7 +3989,9 @@ void APrismDirector::TickCodexPortraits(float Dt)
 		const int32 Wi = (int32)WardrobeUnit();
 		if (CodexCamsByUnit.IsValidIndex(Wi) && CodexCamsByUnit[Wi]) { CodexCamsByUnit[Wi]->CaptureSceneDeferred(); --Budget; }
 	}
-	if (bBook && bBookMurk && MurkCams.Num() > 0)
+	// the Murk studios also serve a belt level's "Foes ahead" panel on the campaign map
+	const bool bFoesPanel = bCampaign && Phase == EPhase::Title && LevelIsBelt(CampaignPick);
+	if (((bBook && bBookMurk) || bFoesPanel) && MurkCams.Num() > 0)
 	{
 		const int32 PerMurk = FMath::Min(Budget, MurkCams.Num());
 		for (int32 n = 0; n < PerMurk; ++n)
@@ -3746,8 +4041,8 @@ int32 APrismDirector::RunPoints() const
 	return Total;
 }
 
-static FString ScoresFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("HighScores.csv")); }
-static FString DiscoveredFile() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Discovered.csv")); }
+static FString ScoresFile() { return PrismSave::Path(TEXT("HighScores.csv")); }
+static FString DiscoveredFile() { return PrismSave::Path(TEXT("Discovered.csv")); }
 
 FString APrismDirector::GameFolder()
 {
@@ -3785,7 +4080,10 @@ void APrismDirector::LoadScores()
 {
 	Scores.Reset();
 	TArray<FString> Lines;
-	if (!FFileHelper::LoadFileToStringArray(Lines, *ScoresFile())) return;
+	FString Txt;
+	// the table always starts with its header line; a file without it is broken (its .bak is read instead)
+	if (!PrismSave::Load(ScoresFile(), Txt, [](const FString& T) { return T.TrimStart().StartsWith(TEXT("points,")); }, true)) return;
+	Txt.ParseIntoArrayLines(Lines, false);
 	for (const FString& L : Lines)
 	{
 		FScore S;
@@ -3816,7 +4114,7 @@ void APrismDirector::SaveScores() const
 	FString Out = TEXT("points,mode,reached,defeated,seconds,won,date\n");
 	for (const FScore& S : Scores)
 		Out += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%s\n"), S.Points, int32(S.Mode), S.Reached, S.Kills, S.Seconds, S.bWon ? 1 : 0, *S.Date);
-	FFileHelper::SaveStringToFile(Out, *ScoresFile());
+	PrismSave::Write(Out, ScoresFile());
 }
 
 // --- Fusion Codex discovery ---------------------------------------------------
@@ -3831,15 +4129,17 @@ void APrismDirector::LoadDiscovered()
 	Discovered.Init(false, PrismData::Recipes().Num());
 	TriadDiscovered.Init(false, PrismData::Triads().Num());
 	TArray<FString> Lines;
-	if (!FFileHelper::LoadFileToStringArray(Lines, *DiscoveredFile())) return;
+	FString Txt;
+	if (!PrismSave::Load(DiscoveredFile(), Txt, PrismSave::NonEmpty, true)) return;   // always "#v2" at least, so empty is broken
+	Txt.ParseIntoArrayLines(Lines, false);
 	PrismData::ParseDiscovered(Lines, Discovered);
 	PrismData::ParseDiscoveredTriads(Lines, TriadDiscovered);
 }
 
 void APrismDirector::SaveDiscovered() const
 {
-	if (bTestRun || bAutomated) return;   // screenshot / self-test runs never touch the saved progress
-	FFileHelper::SaveStringToFile(PrismData::SerializeDiscovered(Discovered, TriadDiscovered), *DiscoveredFile());
+	if (bTestRun || bAutomated || bCampaignDevFlags) return;   // screenshot / self-test / dev-flag (--codex-all) runs never touch the saved progress
+	PrismSave::Write(PrismData::SerializeDiscovered(Discovered, TriadDiscovered), DiscoveredFile());
 }
 
 // a Codex index: [0, Recipes) the pair recipes, then the triads
@@ -4044,6 +4344,10 @@ FString APrismDirector::WaveText() const
 
 void APrismDirector::HandleHover(const FVector2D& Screen)
 {
+	// the pause menu follows the mouse only when it moves, so Up / Down still work with the cursor resting on a row
+	if (bPaused && !bAutomated && RunConfirm == EConfirm::None && !bBook && !bGraphics && !Screen.Equals(Mouse))
+		for (int32 i = 0; i < PauseItems; ++i)
+			if (PauseItemRect(i).IsInside(Screen)) PauseSel = i;
 	Mouse = Screen;
 	int32 R, C;
 	if (Phase == EPhase::Playing && ScreenToCell(Screen, R, C)) { HoverRow = R; HoverCol = C; }
@@ -4053,6 +4357,13 @@ void APrismDirector::HandleHover(const FVector2D& Screen)
 void APrismDirector::HandleClick(const FVector2D& Screen)
 {
 	Mouse = Screen;
+	if (RunConfirm != EConfirm::None)
+	{
+		// the run-ending prompt takes every click: Yes, No, or outside the panel (= No)
+		if (ConfirmButtonRect(0).IsInside(Screen)) ConfirmRun(true);
+		else if (ConfirmButtonRect(1).IsInside(Screen) || !ConfirmPanelRect().IsInside(Screen)) ConfirmRun(false);
+		return;
+	}
 	if (bHelp)
 	{
 		if (HelpArrowRect(-1).IsInside(Screen)) { HelpTurn(-1); return; }
@@ -4122,8 +4433,10 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 			return;
 		}
 		// the picker: toggle cards, Start, or Back to the map
-		for (int32 i = 0; i < PrismData::CardUnits().Num(); ++i)
-			if (PickCardRect(i).IsInside(Screen)) { ToggleLoadoutCard(i); return; }
+		// (a belt level has no card grid: its panel lists the foes ahead)
+		if (!LevelIsBelt(CampaignPick))
+			for (int32 i = 0; i < PrismData::CardUnits().Num(); ++i)
+				if (PickCardRect(i).IsInside(Screen)) { ToggleLoadoutCard(i); return; }
 		if (PickStartRect().IsInside(Screen)) { Sfx(ESfx::Click); StartLevel(CampaignPick); return; }
 		if (PickBackRect().IsInside(Screen) || !CampaignPanelRect().IsInside(Screen)) { CampaignPick = -1; Sfx(ESfx::Click, 0.6f, 0.9f); }
 		return;
@@ -4153,7 +4466,14 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		return;
 	}
 	if (bBook) { HandleBookClick(Screen); return; }
-	if (bPaused) { bPaused = false; Sfx(ESfx::Click, 0.6f); return; }
+	if (bPaused)
+	{
+		// the pause menu: a row runs its action; a click outside the panel carries on
+		for (int32 i = 0; i < PauseItems; ++i)
+			if (PauseItemRect(i).IsInside(Screen)) { PauseActivate(i); return; }
+		if (!PausePanelRect().IsInside(Screen)) { bPaused = false; Sfx(ESfx::Click, 0.6f); }
+		return;
+	}
 	if (Mode == EMode::Survival && bRespite && Phase == EPhase::Playing)
 	{
 		// the Respite panel holds the field: card toggles, Mend a Pylon, Hold the line
@@ -4181,14 +4501,21 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		if (ItemShown(k) && ItemRect(k).IsInside(Screen)) { HandleItemKey(k); return; }
 	// the tray: the card list, or on a belt run the belt's slots (an empty slot does nothing)
 	const int32 NumCards = TrayCount();
-	for (int32 i = 0; i < NumCards; ++i)
+	// while something is held for the trash (a belt card, or a glove-carried defender), the trash slot wins over a
+	// fresh belt card that is still sliding in across it: otherwise the discard would just select the new card
+	const bool bTrashFirst = (SelectedBelt >= 0 || (bGlove && GloveFromRow >= 0)) && CardRect(NumCards).IsInside(Screen);
+	if (bBelt && !bTrashFirst)
 	{
-		if (CardRect(i).IsInside(Screen))
-		{
-			if (bBelt) HandleBeltKey(i);
-			else HandleKeyCard(i);
-			return;
-		}
+		// a belt card is hit where it is drawn (still sliding in); later slots draw on top, so test them first
+		for (int32 i = NumCards - 1; i >= 0; --i)
+			if (Belt.IsValidIndex(i) && BeltCardRect(i).IsInside(Screen)) { HandleBeltKey(i); return; }
+		for (int32 i = 0; i < NumCards; ++i)
+			if (!Belt.IsValidIndex(i) && CardRect(i).IsInside(Screen)) { HandleBeltKey(i); return; }
+	}
+	else if (!bBelt)
+	{
+		for (int32 i = 0; i < NumCards; ++i)
+			if (CardRect(i).IsInside(Screen)) { HandleKeyCard(i); return; }
 	}
 	if (CardRect(NumCards).IsInside(Screen))
 	{
@@ -4261,6 +4588,16 @@ void APrismDirector::HandleBeltKey(int32 Slot)
 const FBeltDef* APrismDirector::CurBelt() const
 {
 	return bBelt && PrismData::Belts().IsValidIndex(BeltId) ? &PrismData::Belts()[BeltId] : nullptr;
+}
+
+FBox2D APrismDirector::BeltCardRect(int32 i) const
+{
+	const FBox2D B = CardRect(i);
+	if (!bBelt || !Belt.IsValidIndex(i)) return B;
+	// a fresh belt card glides in from the right at 120 px/s (scaled) until it reaches its slot
+	const float Entry = float(CardRect(TrayCount()).Min.X);
+	const float Slide = FMath::Max(0.f, (Entry - float(B.Min.X)) - 120.f * UiScale() * Belt[i].Age);
+	return FBox2D(B.Min + FVector2D(Slide, 0.f), B.Max + FVector2D(Slide, 0.f));
 }
 
 int32 APrismDirector::TrayCount() const
@@ -4399,7 +4736,7 @@ void APrismDirector::TrashHeld()
 void APrismDirector::TogglePause()
 {
 	if (bHelp) { bHelp = false; Sfx(ESfx::Click, 0.6f, 0.9f); return; }
-	if (Phase == EPhase::Playing) { bPaused = !bPaused; Sfx(ESfx::Click); }
+	if (Phase == EPhase::Playing) { bPaused = !bPaused; if (bPaused) PauseSel = 0; Sfx(ESfx::Click); }
 }
 
 void APrismDirector::ToggleBook()
@@ -4451,9 +4788,95 @@ void APrismDirector::HandleMenu()
 	if (CampaignLevel >= 0) { bCampaign = true; CampaignPick = -1; }   // back from a level lands on the map
 	CampaignLevel = -1;
 	Phase = EPhase::Title;
-	// the title always shows the daytime lawn, whatever board the last level used
+	// the title always shows the daytime meadow, whatever board the last level used
 	if (CurBoard != EBoard::Day) { CurBoard = EBoard::Day; BuildField(); }
 	SetupTitleDemo();
+}
+
+void APrismDirector::RequestRestart()
+{
+	if (Phase != EPhase::Playing) { HandleRestart(); return; }   // end screen / title: unchanged, acts at once
+	bConfirmFromPause = bPaused;
+	bPaused = true;   // hold the run while the prompt is up
+	RunConfirm = EConfirm::Restart;
+	Sfx(ESfx::Click, 0.8f, 1.1f);
+}
+
+void APrismDirector::RequestMenu()
+{
+	if (Phase != EPhase::Playing) { HandleMenu(); return; }
+	bConfirmFromPause = bPaused;
+	bPaused = true;
+	RunConfirm = EConfirm::Quit;
+	Sfx(ESfx::Click, 0.8f, 1.1f);
+}
+
+void APrismDirector::ConfirmRun(bool bYes)
+{
+	const EConfirm C = RunConfirm;
+	if (C == EConfirm::None) return;
+	RunConfirm = EConfirm::None;
+	if (!bYes)
+	{
+		if (!bConfirmFromPause) bPaused = false;   // R / M pressed in play: straight back to the run
+		bConfirmFromPause = false;
+		Sfx(ESfx::Click, 0.6f, 0.9f);
+		return;
+	}
+	bConfirmFromPause = false;
+	bPaused = false;
+	Sfx(ESfx::Click);
+	if (C == EConfirm::Restart) HandleRestart();
+	else HandleMenu();
+}
+
+void APrismDirector::PauseMove(int32 Dir)
+{
+	PauseSel = (PauseSel + Dir + PauseItems) % PauseItems;
+	Sfx(ESfx::Click, 0.4f, 1.2f);
+}
+
+void APrismDirector::PauseActivate(int32 Index)
+{
+	if (!bPaused || Phase != EPhase::Playing) return;
+	PauseSel = FMath::Clamp(Index, 0, PauseItems - 1);
+	switch (PauseSel)
+	{
+	case 0: bPaused = false; Sfx(ESfx::Click, 0.6f); break;   // Resume
+	case 1: RequestRestart(); break;
+	case 2: ToggleBook(); break;                              // the Codex opens over the paused run; closing it returns here
+	case 3: bGraphics = true; Sfx(ESfx::Click, 0.8f, 1.15f); break;   // Options: the graphics picker, over the paused run
+	default: RequestMenu(); break;                            // Quit to title
+	}
+}
+
+FBox2D APrismDirector::PausePanelRect() const
+{
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f, ViewSize.Y * 0.5f);
+	return FBox2D(C - FVector2D(210 * s, 214 * s), C + FVector2D(210 * s, 214 * s));
+}
+
+FBox2D APrismDirector::PauseItemRect(int32 Index) const
+{
+	const float s = UiScale();
+	const FBox2D P = PausePanelRect();
+	const FVector2D C(ViewSize.X * 0.5f, float(P.Min.Y) + 128 * s + Index * 58.f * s);
+	return FBox2D(C - FVector2D(160 * s, 23 * s), C + FVector2D(160 * s, 23 * s));
+}
+
+FBox2D APrismDirector::ConfirmPanelRect() const
+{
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f, ViewSize.Y * 0.5f);
+	return FBox2D(C - FVector2D(230 * s, 110 * s), C + FVector2D(230 * s, 110 * s));
+}
+
+FBox2D APrismDirector::ConfirmButtonRect(int32 Index) const
+{
+	const float s = UiScale();
+	const FVector2D C(ViewSize.X * 0.5f + (Index == 0 ? -100.f : 100.f) * s, float(ConfirmPanelRect().Max.Y) - 58 * s);
+	return FBox2D(C - FVector2D(88 * s, 23 * s), C + FVector2D(88 * s, 23 * s));
 }
 
 // ------------------------------------------------------------------ placing and fusing
@@ -4585,7 +5008,7 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		GloveHeld = FDefender();
 		GloveFromRow = GloveFromCol = -1;
 		bGlove = false;
-		Sfx(ESfx::Plant);
+		Sfx(ESfx::Place);
 		return true;
 	}
 	if (ArmedItem >= 0)
@@ -4676,7 +5099,7 @@ bool APrismDirector::DropUnit(int32 Row, int32 Col, bool bFree)
 	case EDrop::Place:
 	{
 		PlaceUnit(Row, Col, CardType);
-		Sfx(ESfx::Plant);
+		Sfx(ESfx::Place);
 		if (!bFree)
 		{
 			Pop(CellCenter(Row, Col, 90.f), FString::Printf(TEXT("-%d"), int32(D.Cost) + Raft), FLinearColor(0.75f, 0.85f, 1.f), 0.8f);
@@ -4883,7 +5306,7 @@ void APrismDirector::Tick(float DeltaSeconds)
 
 	TickAutomation(DeltaSeconds);   // test timers stay on real time
 
-	// GameAPP.Awake 0x1807194b0 (Time.maximumDeltaTime = 0.1): a slow frame moves everything on by at most
+	// MaxFrameTime: a slow frame moves everything on by at most
 	// 0.1 s, so on a weak graphics card the game slows down instead of jumping
 	const float FrameDt = FMath::Min(DeltaSeconds, MaxFrameTime);
 	TickPortraits(FrameDt);
@@ -5140,7 +5563,7 @@ void APrismDirector::TickWaves(float Dt)
 	if (Mode == EMode::Standard && Wave >= TotalWaves) return;
 	WaveTimer -= Dt;
 	SinceWave += Dt;
-	// Board.NewZombieUpdate 0x18047a4a0 / BoardSpawner.SummonZombies 0x18048de00: once the wave's remaining
+	// wave rush: once the wave's remaining
 	// health drops to its threshold and the wave has been out for WaveRushHold seconds, the countdown is cut
 	// to at most WaveRushCountdown. The threshold is 0 before a flag wave, so that wave needs a full clear first.
 	if (Wave > 0 && SinceWave >= WaveRushHold && RemainingWaveHealth() <= WaveThreshold)
@@ -5148,7 +5571,7 @@ void APrismDirector::TickWaves(float Dt)
 		WaveTimer = FMath::Min(WaveTimer, WaveRushCountdown);
 		// the same moment marks the wave as worn down, so Space may call the next one (Board+0x2b4 = wave)
 		CallableWave = Wave;
-		// past half the level the original calls it at once (get_AutoNextWaveForced 0x180487640: wave / max > 0.5)
+		// past half the level the next wave is called at once (wave / max > AutoNextWaveShare)
 		if (Mode == EMode::Standard && float(Wave) / float(TotalWaves) > AutoNextWaveShare && CanCallNextWave())
 		{
 			CallableWave = -1;
@@ -5183,7 +5606,7 @@ void APrismDirector::SpawnWave(int32 W)
 	Budget *= float(FieldCols) / float(PrismConst::Cols);   // a wider Frontier field scales the wave up to fill the extra columns (1.0 on Classic)
 	if (bFlag) Budget = FMath::CeilToFloat(Budget * FlagMultiplier);
 
-	// pick weights and costs come from the original's enemy data (ZombieDataManager.LoadData 0x18072e4a0)
+	// pick weights and costs come from the foe table (PrismData::Enemy)
 	TArray<EEnemy> Pool(GStdPool, UE_ARRAY_COUNT(GStdPool));   // movement archetypes join the roll once their FirstWave is reached
 	// a campaign level that names new foes adds them to its roll (appended, so the standard order is untouched)
 	if (PrismData::Levels().IsValidIndex(CampaignLevel))
@@ -5222,7 +5645,7 @@ void APrismDirector::SpawnWave(int32 W)
 		}
 		const FEnemyDef& CD = PrismData::Enemy(Chosen);
 		Budget -= CD.Points;
-		// BoardSpawner.SummonZombies 0x18048de00: HP + first armour + 0.2 x second armour (shield)
+		// wave health: HP + armour + ShieldWaveWeight x shield
 		WaveHealth += (CD.HP + CD.Armor + ShieldWaveWeight * CD.Shield) * ActiveDiff().HPMult;
 		FPendingSpawn S;
 		S.Type = Chosen;
@@ -5262,7 +5685,7 @@ void APrismDirector::SpawnWave(int32 W)
 	{
 		if (FEnemy* B = SpawnBoss(PrismData::Levels()[CampaignLevel].BossId, Rng.RandRange(1, 3))) WaveHealth += B->HP;
 	}
-	// BoardSpawner.SummonZombies 0x18048de00: threshold = wave health x Random(0.40, 0.65), or 0 before a flag wave
+	// threshold = wave health x Random(WaveThresholdMin, WaveThresholdMax), or 0 before a flag wave
 	WaveThreshold = ((W + 1) % 10 == 0) ? 0.f : WaveHealth * Rng.FRandRange(WaveThresholdMin, WaveThresholdMax);
 	if (bLevelBoss) {}   // SpawnBoss already named the boss in the banner
 	else if (Mode == EMode::Standard && W == TotalWaves) Say(TEXT("Final wave - the Colossus rises!"), 3.f, FLinearColor(1.f, 0.4f, 0.6f));
@@ -5841,7 +6264,7 @@ void APrismDirector::TickBolts(float Dt)
 
 			if (B.SplashR > 0.f)
 			{
-				// splash shells whose shot class is not identified yet (Frostpult, Ember Mortar): estimated splash
+				// splash shells whose shot class is not identified yet (Frostsling, Ember Mortar): estimated splash
 				bool bHit = false;
 				for (const FEnemy& E : Enemies)
 					if (!E.bDead && !E.bUnder && EnemyCoversRow(E, B.Row) && FMath::Abs(E.X - B.TargetX) <= B.SplashR) bHit = true;
@@ -5852,7 +6275,7 @@ void APrismDirector::TickBolts(float Dt)
 				continue;
 			}
 
-			// Bullet_cabbage.HitZombie 0x180b01650: the shell hurts only the enemy it lands on
+			// a lobbed shell hurts only the enemy it lands on
 			FEnemy* Target = nullptr;
 			float Best = 0.f;
 			for (FEnemy& E : Enemies)
@@ -5878,7 +6301,7 @@ void APrismDirector::TickBolts(float Dt)
 
 			if (B.bBurst)
 			{
-				// Bullet_cabbage_fire.HitZombie 0x180b02080: one small shell per tile on lanes row-1..row+1 and
+				// bursting shell: one shard per tile on lanes row-1..row+1 and
 				// columns col-1..col+1 inside the board (centre tile included), each with damage / 3
 				const int32 HitCol = FMath::Clamp(FMath::FloorToInt(HitX), 0, FieldCols - 1);
 				for (int32 r = B.Row - LobBurstSpan; r <= B.Row + LobBurstSpan; ++r)
@@ -5907,7 +6330,7 @@ void APrismDirector::TickBolts(float Dt)
 
 			if (B.Bounces > 0)
 			{
-				// Bullet_peaCabbage.HitZombie 0x180422760: vx x 0.4, vy / -3 -> a hop 1/3 as long and 0.4/3 as far
+				// bounce: forward speed x 0.4, fall turned to a rise / 3 -> a hop 1/3 as long and 0.4/3 as far
 				const float LobLen = B.TargetX - B.StartX;
 				B.Bounces--;
 				B.Skip = Target->Piece;
@@ -5945,14 +6368,14 @@ void APrismDirector::TickBolts(float Dt)
 			DamageEnemy(*Target, B.Damage, B.Slow, bFlank);
 			if (B.bFreezeMeter && !Target->bDead)
 			{
-				// Zombie.AddfreezeLevel: fill the meter; when full (and not already frozen) freeze for 4 s,
+				// freeze meter: fill it; when full (and not already frozen) freeze for 4 s,
 				// empty it and raise the next threshold by 100 while it is under 1000
 				Target->FreezeMeter += FreezeMeterHit;
 				if (Target->FreezeMeter >= Target->FreezeNeed && Target->FreezeLeft <= 0.f)
 				{
 					if (Target->FreezeNeed < FreezeMeterCap) Target->FreezeNeed += FreezeMeterStep;
 					Target->FreezeMeter = 0.f;
-					// Zombie.SetFreeze 0x1807108d0: the big special types are chilled for 10 s instead (inferred: bosses)
+					// bosses shrug off the freeze and are chilled for 10 s instead
 					if (PrismData::Enemy(Target->Type).bBoss) Target->SlowLeft = FMath::Max(Target->SlowLeft, SlowSeconds);
 					else Target->FreezeLeft = FMath::Max(Target->FreezeLeft, FreezeMeterSeconds);
 					SpawnSparks(FVector(HitX * Tile, LaneY(B.Row), 60.f), FrostColor * 3.f, 12, 220.f, 0.07f);
@@ -6051,7 +6474,7 @@ void APrismDirector::FirePylon(int32 Row)
 	if (!Pylon[Row]) return;
 	Pylon[Row] = false;
 	if (PylonPieces.IsValidIndex(Row) && PylonPieces[Row]) PylonPieces[Row]->SetActorHiddenInGame(true);
-	// like the original's mower (Mower.StartMove 0x1804a70b0) the pylon sets off down its lane
+	// a spent ward pylon sets off down its lane
 	// and clears what it runs into, instead of hitting the whole lane at once
 	FSweep S;
 	S.Row = Row;
@@ -6359,7 +6782,7 @@ void APrismDirector::TickEnemies(float Dt)
 					const FHit H = InReach[0];
 					FDefender& Df = Grid[H.R][H.C];
 					const FUnitDef& UD = PrismData::Unit(Df.Type);
-					// whole bites, each worth the full attack damage (Zombie.AttackEffect 0x180703480)
+					// whole bites, each worth the full attack damage
 					E.BiteTimer -= Dt * Mul;
 					if (E.BiteTimer <= 0.f)
 					{
@@ -6487,7 +6910,7 @@ void APrismDirector::TickEnemies(float Dt)
 			if (D.bThrowsImp && !E.bThrew && E.HP < E.MaxHP * 0.5f && E.X > 2.f)
 			{
 				E.bThrew = true;
-				// a slowed Brute passes its chill on: the thrown imp starts slowed for 15 s (Gargantuar.AnimThrow)
+				// a slowed Brute passes its chill on: the thrown imp starts slowed for 15 s
 				Summons.Add({ EEnemy::Imp, E.Row, FMath::Max(E.X - 3.f, 1.f), E.SlowLeft > 0.f ? PrismConst::ThrownImpSlowSeconds : 0.f });
 				if (E.Piece) E.Piece->Kick(1.f);
 				// the imp riding on its back is the one thrown
@@ -6540,7 +6963,7 @@ void APrismDirector::SpawnMote(const FVector& At, int32 Value, bool bFromSky)
 	M.RestZ = At.Z;
 	if (!bFromSky)
 	{
-		// hop out and land MoteHopDrop below the start (the original's 2D "below" is height here)
+		// hop out and land MoteHopDrop below the start (height on this 3D board)
 		M.bHopping = true;
 		M.Pos.Z = At.Z + MoteHopDrop * Tile;
 		M.Vel = FVector(Rng.FRandRange(-MoteHopSide, MoteHopSide) * Tile, 0.f, MoteHopUp * Tile);
@@ -6648,7 +7071,7 @@ UPointLightComponent* APrismDirector::AddLight(APrismPiece* P, const FLinearColo
 
 void APrismDirector::SpawnLight(const FVector& At, const FLinearColor& Color, float Intensity, float Radius, float Life)
 {
-	// a short burst of real light that lights the lawn and the units around it
+	// a short burst of real light that lights the meadow and the units around it
 	int32 NumLights = 0;
 	for (const FFx& Other : Fx) if (Other.Light) ++NumLights;
 	const int32 MaxLights = GfxLevel == GfxUltra ? 10 : (GfxLevel == GfxMedium ? 6 : 3);   // fewer on lower graphics
@@ -6763,7 +7186,7 @@ void APrismDirector::TickHelpShots(float Dt)
 		FVector2D S;
 		if (ProjectToScreen(CellCenter(R, C, 0.f), S)) { HandleHover(S); HandleClick(S); }
 	};
-	auto Plant = [this](int32 R, int32 C, EUnit U) { PlaceUnit(R, C, U); };
+	auto Put = [this](int32 R, int32 C, EUnit U) { PlaceUnit(R, C, U); };
 
 	if (!bHelpShotStaged)
 	{
@@ -6775,12 +7198,12 @@ void APrismDirector::TickHelpShots(float Dt)
 		if (HelpShotIndex == 0)
 		{
 			// "Hold the Keep": defenders on the left, the Murk walking in on most lanes
-			Plant(0, 0, EUnit::Glowbud); Plant(0, 1, EUnit::Spitter);
-			Plant(1, 0, EUnit::Glowbud); Plant(1, 2, EUnit::Basalt);
-			Plant(2, 0, EUnit::Glowbud); Plant(2, 1, EUnit::Spitter); Plant(2, 2, EUnit::Spitter);
-			Plant(3, 1, EUnit::Rime);    Plant(3, 3, EUnit::Basalt);
-			Plant(4, 0, EUnit::Glowbud); Plant(4, 1, EUnit::Hoarfang);
-			Plant(5, 1, EUnit::Spitter);
+			Put(0, 0, EUnit::Glowbud); Put(0, 1, EUnit::Spitter);
+			Put(1, 0, EUnit::Glowbud); Put(1, 2, EUnit::Basalt);
+			Put(2, 0, EUnit::Glowbud); Put(2, 1, EUnit::Spitter); Put(2, 2, EUnit::Spitter);
+			Put(3, 1, EUnit::Rime);    Put(3, 3, EUnit::Basalt);
+			Put(4, 0, EUnit::Glowbud); Put(4, 1, EUnit::Hoarfang);
+			Put(5, 1, EUnit::Spitter);
 			SpawnEnemy(EEnemy::Murkling, 1, 6.2f);
 			SpawnEnemy(EEnemy::Murkling, 2, 5.4f);
 			SpawnEnemy(EEnemy::Murkling, 3, 7.0f);
@@ -6790,8 +7213,8 @@ void APrismDirector::TickHelpShots(float Dt)
 		}
 		else if (HelpShotIndex == 1)
 		{
-			// "Glow and cards": plant from the cards like a player, so they show their recharge curtains
-			Plant(2, 0, EUnit::Glowbud); Plant(3, 0, EUnit::Glowbud);
+			// "Glow and cards": place from the cards like a player, so they show their recharge curtains
+			Put(2, 0, EUnit::Glowbud); Put(3, 0, EUnit::Glowbud);
 			HandleClick(CardRect(0).GetCenter()); ClickCell(0, 0);
 			HandleClick(CardRect(1).GetCenter()); ClickCell(0, 1);
 			HandleClick(CardRect(3).GetCenter()); ClickCell(1, 3);
@@ -6803,16 +7226,16 @@ void APrismDirector::TickHelpShots(float Dt)
 		else if (HelpShotIndex == 2)
 		{
 			// "Fusion": a Glowbud about to be fused with a Shard Spitter, and a Spitter waiting for a Rime Prism
-			Plant(1, 1, EUnit::Glowbud); Plant(2, 1, EUnit::Spitter); Plant(3, 1, EUnit::Glowbud);
-			Plant(2, 0, EUnit::Glowbud);
+			Put(1, 1, EUnit::Glowbud); Put(2, 1, EUnit::Spitter); Put(3, 1, EUnit::Glowbud);
+			Put(2, 0, EUnit::Glowbud);
 			Glow = 700.f;
 		}
 		else
 		{
 			// "Ward pylons": a Murkling slipped past lane 3's defences; the pylon fires and runs the lane
-			Plant(0, 0, EUnit::Glowbud); Plant(0, 1, EUnit::Spitter);
-			Plant(1, 0, EUnit::Glowbud); Plant(2, 0, EUnit::Glowbud); Plant(2, 1, EUnit::Spitter);
-			Plant(4, 0, EUnit::Glowbud); Plant(4, 1, EUnit::Spitter); Plant(5, 0, EUnit::Glowbud);
+			Put(0, 0, EUnit::Glowbud); Put(0, 1, EUnit::Spitter);
+			Put(1, 0, EUnit::Glowbud); Put(2, 0, EUnit::Glowbud); Put(2, 1, EUnit::Spitter);
+			Put(4, 0, EUnit::Glowbud); Put(4, 1, EUnit::Spitter); Put(5, 0, EUnit::Glowbud);
 			SpawnEnemy(EEnemy::Murkling, 3, PylonX + 0.15f);
 			SpawnEnemy(EEnemy::Murkling, 3, 1.4f);
 			SpawnEnemy(EEnemy::Murkling, 3, 3.6f);
@@ -7016,7 +7439,7 @@ void APrismDirector::TickSelfTest(float Dt)
 		}
 		CollectGain = Glow - TestGlowBefore;
 		bCollectOk = CollectGain >= SkyMoteValue;
-		// lobbed shells: a Lavapult shell on lane 4 (burst over lanes 3-5) and a Boulderpult shell on lane 0 (bounce),
+		// lobbed shells: a Lavasling shell on lane 4 (burst over lanes 3-5) and a Bouldersling shell on lane 0 (bounce),
 		// at held-still Murklings so the landing points are exact
 		const float Hop = 5.0f + LobBounceForward / LobBounceLift * (5.0f - 0.5f);
 		const int32 LobRow[4] = { 4, 5, 0, 0 };
@@ -7028,8 +7451,8 @@ void APrismDirector::TickSelfTest(float Dt)
 			TestLobEnemy[i] = E.Piece;
 			TestLobHealth[i] = E.HP + E.Armor + E.Shield;
 		}
-		FireBolt(4, 0, PrismData::Unit(EUnit::Lavapult), 6.5f);
-		FireBolt(0, 0, PrismData::Unit(EUnit::Boulderpult), 5.0f);
+		FireBolt(4, 0, PrismData::Unit(EUnit::Lavasling), 6.5f);
+		FireBolt(0, 0, PrismData::Unit(EUnit::Bouldersling), 5.0f);
 		// apex proof: drop a Prismnova (GatlingPrism+Basalt apex shooter) in the one free lane and let the
 		// director's own auto-fire engage a live Murkling only this lane can reach -> an apex is seen firing live
 		PlaceUnit(3, 1, EUnit::Prismnova);
@@ -7067,12 +7490,12 @@ void APrismDirector::TickSelfTest(float Dt)
 			VbSecondary = Sx.Piece; VbSecondaryHealth0 = Sx.HP + Sx.Armor + Sx.Shield;
 		}
 		FireBolt(4, 0, PrismData::Unit(EUnit::Voltbarrier));
-		// Cinderboulder proof: Boulderpult + Cinderpod must fuse live into a Cinderboulder (the 7th-wave fiery-lob
+		// Cinderboulder proof: Bouldersling + Cinderpod must fuse live into a Cinderboulder (the 7th-wave fiery-lob
 		// apex). Prove the recipe resolves to a placeable Cinderboulder, then remove it so only our one
 		// deterministic lob drives the splash assertion. The shell lands at X=5.0 in lane 1 and bursts with a
 		// 0.4-tile radius: a frozen Murkling dead-center takes the 40 splash damage, while a second frozen
 		// Murkling at X=5.5 sits 0.5 tiles out (beyond 0.4) and must lose 0 — proof the burst is bounded.
-		PlaceUnit(5, 2, EUnit::Boulderpult);
+		PlaceUnit(5, 2, EUnit::Bouldersling);
 		CbFuseResult = PrismData::FuseResult(Grid[5][2].Type, EUnit::Cinderpod);
 		PlaceUnit(5, 2, CbFuseResult);
 		bCbFusedOk = (CbFuseResult == EUnit::Cinderboulder) && Grid[5][2].Type == EUnit::Cinderboulder && Grid[5][2].Piece != nullptr;
@@ -7110,13 +7533,13 @@ void APrismDirector::TickSelfTest(float Dt)
 		ShGlowAmount = PrismData::Unit(EUnit::Sunhaven).GlowAmount;
 		for (const FMote& M : Motes) { if (M.Value == ShGlowAmount && !M.bDead) { ShGlowMotes0++; } }
 		Grid[5][4].GlowTimer = 0.05f;
-		// Rank-up proof: plant a fresh Shard Spitter through the real card gesture (it starts Lv1), then drop the Shard
+		// Rank-up proof: place a fresh Shard Spitter through the real card gesture (it starts Lv1), then drop the Shard
 		// Spitter card on it three more times. The first two merges raise it Lv1 -> 2 -> 3; the third must be refused at
 		// the MaxDefenderLevel cap. Capture the final level and HP (expect base HP x LevelMult(cap)), then remove the
 		// standing unit so it fires no stray bolts, and fire ONE lone Lv-cap Shard Spitter bolt up lane 0 from column 6
 		// at an isolated frozen Murkling at X=8.0 -- the only lane-0 enemy above that origin (the lob bounce target sits
 		// at X~5.6) and far beyond every chain/splash on the board -- so the HP it loses is exactly the rank-scaled bolt.
-		CardCooldown[1] = 0.f; Glow = 2000.f;            // affordable for the fresh plant
+		CardCooldown[1] = 0.f; Glow = 2000.f;            // affordable for the fresh placement
 		HandleClick(CardRect(1).GetCenter());
 		ClickCell(0, 1);
 		bRankPlacedOk = Grid[0][1].Type == EUnit::Spitter && Grid[0][1].Level == 1;
@@ -7140,14 +7563,14 @@ void APrismDirector::TickSelfTest(float Dt)
 		RankBoltExpect = PrismData::Unit(EUnit::Spitter).BoltDamage * LevelMult(PrismConst::MaxDefenderLevel);
 		FireBolt(0, 6, PrismData::Unit(EUnit::Spitter), -1.f, 1.f, 0.f, LevelMult(PrismConst::MaxDefenderLevel));
 
-		// ---- Glove ("Move" tool): plant a Glowbud on an untouched lane-4 tile (lane 4 carries no defender -- only
+		// ---- Glove ("Move" tool): place a Glowbud on an untouched lane-4 tile (lane 4 carries no defender -- only
 		// frozen enemies, which a non-shooting Glowbud ignores), then use the real tool gestures to lift it and set
 		// it down two tiles over. The SAME live piece must travel: source empties, target holds the Glowbud, the
 		// carried piece pointer is preserved (moved, not rebuilt), the actor sits at the new cell centre, and the
 		// carry/tool flags clear. Remove it afterward so the board is untouched for stage-5 sampling.
 		CardCooldown[0] = 0.f; Glow = 2000.f;
 		HandleClick(CardRect(0).GetCenter());            // select the Glowbud card
-		ClickCell(4, 1);                                 // plant it on the source tile
+		ClickCell(4, 1);                                 // place it on the source tile
 		APrismPiece* GlovePieceBefore = Grid[4][1].Piece;
 		bGlovePlacedOk = Grid[4][1].Type == EUnit::Glowbud && GlovePieceBefore != nullptr;
 		HandleGloveKey();                                // arm the Move tool
@@ -7197,7 +7620,7 @@ void APrismDirector::TickSelfTest(float Dt)
 			DropCard(4, 4, 2);                               // card 4 = Rime
 			AltResult = Grid[4][2].Type;
 			bAltIdxFused = IsDiscovered(PrismData::RecipeIndex(EUnit::CryoTrap, EUnit::Rime));
-			bAltOrigFused = IsDiscovered(PrismData::RecipeIndex(EUnit::CryoTrap, EUnit::Spark));
+			bAltFirstFused = IsDiscovered(PrismData::RecipeIndex(EUnit::CryoTrap, EUnit::Spark));
 			AltWaysKnown = WaysKnown(EUnit::Glaciermine);
 			AltWaysTotal = PrismData::WaysTotal(EUnit::Glaciermine);
 			RemoveUnit(4, 2);
@@ -7342,6 +7765,17 @@ void APrismDirector::TickSelfTest(float Dt)
 		int32 GlowNow = 0;
 		for (const FMote& M : Motes) { if (M.Value == ShGlowAmount && !M.bDead) { GlowNow++; } }
 		ShGlowMotesMax = FMath::Max(ShGlowMotesMax, GlowNow);
+		// centre stack: raise a banner, a boss shout and an interrupt flash together; keep the fullest
+		// set of rects the HUD records, so WriteSelfTest can check none of them overlap
+		if (TestTime >= 10.f && !bCenterProbe)
+		{
+			bCenterProbe = true;
+			Say(TEXT("Centre stack probe"), 2.f, FLinearColor(1.f, 0.85f, 0.4f));
+			BossShout = TEXT("The probe speaks");
+			BossShoutLeft = 2.f;
+			InterruptLeft = 1.6f;
+		}
+		if (bCenterProbe && HudCenterRects.Num() > TestCenterRects.Num()) TestCenterRects = HudCenterRects;
 	}
 	if (TestStage == 5 && TestTime >= 12.0f)
 	{
@@ -7349,6 +7783,163 @@ void APrismDirector::TickSelfTest(float Dt)
 		TestStage = 6;
 		FPlatformMisc::RequestExit(false, TEXT("PrismKeep.SelfTest"));
 	}
+}
+
+bool APrismDirector::SelfTestSafeSaves(FString& Detail)
+{
+	IFileManager& FM = IFileManager::Get();
+	const FString RealDir = PrismSave::Dir();
+	const FString Root = FPaths::Combine(FPlatformProcess::UserTempDir(), FString::Printf(TEXT("PrismKeepSaveTest-%s"), *FGuid::NewGuid().ToString()));
+	const FString NewDir = FPaths::Combine(Root, TEXT("new")), OldDir = FPaths::Combine(Root, TEXT("old"));
+	if (FPaths::IsSamePath(NewDir, RealDir) || FPaths::IsSamePath(NewDir, FPaths::ProjectSavedDir())) { Detail = TEXT("temp folder is a real save folder - not run"); return false; }
+
+	// everything this test touches, put back at the end
+	const bool WasTest = bTestRun, WasDev = bCampaignDevFlags;
+	const int32 WasFacets = Facets, WasCleared = CampaignCleared, WasLevel = CampaignLevel, WasAward = LastFacetAward;
+	int32 WasRanks[3]; for (int32 k = 0; k < 3; ++k) WasRanks[k] = ItemRanks[k];
+	const TSet<FString> WasTrials = TrialsDone; const int32 WasSB = SurvBest, WasSP = SurvPaid;
+	const TMap<int32, uint8> WasMarks = LevelMarks; const uint32 WasP4 = P4Bought, WasMurk = MurkSeen, WasMask = PrismData::P4Mask();
+	const FGeode WasGeode = Geode; const TArray<FString> WasOwned = SkinsOwned; const TMap<EUnit, FString> WasSel = SkinSel;
+	const FString WasBanner = Banner; const float WasBannerLeft = BannerLeft; const FLinearColor WasBannerColor = BannerColor;
+	const EDifficulty WasEff = EffKeyDiff;
+	const bool WasBlocked = PrismSave::bBlocked; const FString WasNotice = PrismSave::Notice; const TSet<FString> WasBad = PrismSave::BadMain;
+	const TSet<FString> WasQuar = PrismSave::Quarantine; const TArray<FScore> WasScores = Scores; const int32 WasBestEnd = BestEndless;
+
+	PrismSave::DirOverride = NewDir; PrismSave::OldDirOverride = OldDir;
+	PrismSave::bBlocked = false; PrismSave::Notice.Reset(); PrismSave::BadMain.Reset(); PrismSave::Quarantine.Reset();
+	bTestRun = false; bCampaignDevFlags = false;   // only with the override set: every file below is in the temp folder
+	const FString Meta = MetaFile(), Camp = CampaignFile();
+	auto Garble = [](const FString& P) { FFileHelper::SaveStringToFile(TEXT("@@ not a save @@"), *P); };
+	auto Text = [](const FString& P) { FString T; FFileHelper::LoadFileToString(T, *P); return T; };
+	auto Reset = []() { PrismSave::bBlocked = false; PrismSave::Notice.Reset(); PrismSave::BadMain.Reset(); PrismSave::Quarantine.Reset(); };
+	TArray<FString> Fails;
+	auto Check = [&Fails](bool b, const TCHAR* What) { if (!b) Fails.Add(What); };
+
+	// 1. SafeWrite: the second save keeps the first as .bak and leaves no .tmp behind
+	Facets = 11; CampaignCleared = 2; LevelMarks.Reset(); SaveMeta();
+	Facets = 17; SaveMeta();
+	Check(Text(Meta).Contains(TEXT("facets=17")) && Text(Meta + TEXT(".bak")).Contains(TEXT("facets=11")) && !FM.FileExists(*(Meta + TEXT(".tmp"))), TEXT("tmp/bak write"));
+	Check(Text(Meta).StartsWith(TEXT("version=1")) && Text(Meta).Contains(TEXT("campaign=2")), TEXT("version+campaign keys"));
+	// 2. a broken Meta.txt loads its .bak; the next save keeps that good .bak
+	Garble(Meta);
+	LoadMeta();
+	Check(Facets == 11 && !PrismSave::bBlocked, TEXT("bak fallback"));
+	Facets = 12; SaveMeta();
+	Check(Text(Meta).Contains(TEXT("facets=12")) && Text(Meta + TEXT(".bak")).Contains(TEXT("facets=11")), TEXT("good bak kept"));
+	PrismSave::Write(TEXT("3"), Camp); PrismSave::Write(TEXT("4"), Camp); Garble(Camp);
+	LoadCampaign();
+	Check(CampaignCleared == 3 && !PrismSave::bBlocked, TEXT("campaign bak fallback"));
+	// 3. both copies broken: saving stops for the session and the broken file is left as it was
+	Garble(Meta); Garble(Meta + TEXT(".bak"));
+	LoadMeta();
+	const bool bBlockedNow = PrismSave::bBlocked && !PrismSave::Notice.IsEmpty();
+	Facets = 999; SaveMeta(); SaveCampaign();
+	Check(bBlockedNow && Text(Meta).Contains(TEXT("not a save")) && Text(Camp).Contains(TEXT("not a save")), TEXT("both broken blocks saving"));
+	Reset();
+	// 4. a save from a newer build is read but never written back
+	FFileHelper::SaveStringToFile(TEXT("version=9\nfacets=5\n"), *Meta);
+	LoadMeta();
+	const bool bReadNewer = Facets == 5 && PrismSave::bBlocked;
+	Facets = 6; SaveMeta();
+	Check(bReadNewer && Text(Meta).Contains(TEXT("facets=5")), TEXT("newer version read-only"));
+	Reset();
+	// 5. a first clear pays once, even when the game dies before Campaign.txt is written
+	FM.Delete(*Meta); FM.Delete(*(Meta + TEXT(".bak"))); FM.Delete(*Camp); FM.Delete(*(Camp + TEXT(".bak")));
+	Facets = 0; CampaignCleared = 0; LevelMarks.Reset(); CampaignLevel = 0;
+	SaveCampaign(); SaveMeta();
+	CompleteLevel();
+	const int32 First = LastFacetAward, AfterFirst = Facets;
+	FFileHelper::SaveStringToFile(TEXT("0"), *Camp);   // the "crash": Campaign.txt still says nothing was cleared
+	LoadCampaign(); LoadMeta();
+	const bool bKept = CampaignCleared == 1 && Facets == AfterFirst;
+	CampaignLevel = 0;
+	CompleteLevel();
+	const int32 Replay = FMath::RoundToInt(PrismData::FacetsForClear(0, false) * ActiveDiff().FacetMult);
+	Check(First >= PrismData::FacetsForClear(0, true) && AfterFirst == First && bKept && LastFacetAward == Replay && Facets == AfterFirst + Replay, TEXT("first clear paid once"));
+	// 6. the one-time copy from the old folder: copies, never moves, and never overwrites a folder in use
+	FM.DeleteDirectory(*NewDir, false, true);
+	FFileHelper::SaveStringToFile(TEXT("version=1\nfacets=42\n"), *FPaths::Combine(OldDir, TEXT("Meta.txt")));
+	PrismSave::MigrateOld();
+	const bool bCopied = Text(Meta).Contains(TEXT("facets=42")) && FM.FileExists(*FPaths::Combine(OldDir, TEXT("Meta.txt")));
+	FFileHelper::SaveStringToFile(TEXT("version=1\nfacets=43\n"), *FPaths::Combine(OldDir, TEXT("Meta.txt")));
+	PrismSave::MigrateOld();
+	Check(bCopied && Text(Meta).Contains(TEXT("facets=42")), TEXT("old-folder copy"));
+	// 7. a dev-flag run (--codex-all sets one) never writes Discovered.csv; a normal run does.
+	// SaveDiscovered also skips automated runs, so bAutomated is lifted for just these two calls (temp folder only)
+	{
+		const FString Disc = DiscoveredFile();
+		const bool WasAuto = bAutomated;
+		FM.Delete(*Disc); FM.Delete(*(Disc + TEXT(".bak")));
+		bAutomated = false;
+		bCampaignDevFlags = true; SaveDiscovered();
+		const bool bSkipped = !FM.FileExists(*Disc);
+		bCampaignDevFlags = false; SaveDiscovered();
+		bAutomated = WasAuto;
+		Check(bSkipped && FM.FileExists(*Disc), TEXT("dev flag skips Discovered.csv"));
+	}
+	Reset();
+	// 8. a save whose replace never finished loads from its .tmp; a deleted save is not brought back from its .bak,
+	// and a broken .bak alone does not stop saving
+	FM.Delete(*Meta); FM.Delete(*(Meta + TEXT(".bak")));
+	FFileHelper::SaveStringToFile(TEXT("version=1\nfacets=77\n"), *(Meta + TEXT(".tmp")));
+	LoadMeta();
+	Check(Facets == 77 && !PrismSave::bBlocked, TEXT("tmp recovery"));
+	FM.Delete(*(Meta + TEXT(".tmp")));
+	FFileHelper::SaveStringToFile(TEXT("version=1\nfacets=11\n"), *(Meta + TEXT(".bak")));
+	LoadMeta();
+	const bool bFresh = Facets == 0;
+	Garble(Meta + TEXT(".bak"));
+	LoadMeta();
+	Check(bFresh && Facets == 0 && !PrismSave::bBlocked, TEXT("deleted save stays fresh"));
+	// 9. a replace that fails leaves no .tmp behind (the target here is a folder, so it cannot be replaced)
+	{
+		const FString Probe = PrismSave::Path(TEXT("Probe.txt"));
+		FM.MakeDirectory(*Probe, true);
+		const bool bWrote = PrismSave::Write(TEXT("x"), Probe);
+		Check(!bWrote && !FM.FileExists(*(Probe + TEXT(".tmp"))), TEXT("failed replace drops tmp"));
+	}
+	// 10. a broken HighScores.csv (and .bak) starts fresh without blocking progress, and is kept as .corrupt
+	{
+		const FString Sc = PrismSave::Path(TEXT("HighScores.csv"));
+		Garble(Sc); Garble(Sc + TEXT(".bak"));
+		LoadScores();
+		const bool bSoft = Scores.Num() == 0 && !PrismSave::bBlocked && !PrismSave::Notice.IsEmpty();
+		SaveScores();
+		Facets = 31; SaveMeta();
+		Check(bSoft && Text(Sc).StartsWith(TEXT("points,")) && Text(Sc + TEXT(".corrupt")).Contains(TEXT("not a save")) && Text(Meta).Contains(TEXT("facets=31")), TEXT("broken scores set aside"));
+	}
+	Reset();
+	// 11. a second old folder fills only missing files, never overwrites Meta.txt, and names its better progress once
+	{
+		const FString Old2 = FPaths::Combine(Root, TEXT("old2")), Sc = PrismSave::Path(TEXT("HighScores.csv"));
+		FM.Delete(*Sc);
+		FFileHelper::SaveStringToFile(TEXT("version=1\nfacets=90\ncampaign=5\n"), *FPaths::Combine(Old2, TEXT("Meta.txt")));
+		FFileHelper::SaveStringToFile(TEXT("points,mode,reached,defeated,seconds,won,date\n"), *FPaths::Combine(Old2, TEXT("HighScores.csv")));
+		PrismSave::OldDirOverride = Old2;
+		PrismSave::MigrateOld();
+		const bool bFilled = FM.FileExists(*Sc) && Text(Meta).Contains(TEXT("facets=31")) && PrismSave::Notice.Contains(TEXT("old2"));
+		FM.Delete(*Sc); PrismSave::Notice.Reset();
+		PrismSave::MigrateOld();
+		Check(bFilled && !FM.FileExists(*Sc) && PrismSave::Notice.IsEmpty(), TEXT("second old folder once"));
+		PrismSave::OldDirOverride = OldDir;
+	}
+
+	// put everything back
+	FM.DeleteDirectory(*Root, false, true);
+	PrismSave::DirOverride.Reset(); PrismSave::OldDirOverride.Reset();
+	PrismSave::bBlocked = WasBlocked; PrismSave::Notice = WasNotice; PrismSave::BadMain = WasBad; PrismSave::Quarantine = WasQuar;
+	Scores = WasScores; BestEndless = WasBestEnd;
+	bTestRun = WasTest; bCampaignDevFlags = WasDev;
+	Facets = WasFacets; CampaignCleared = WasCleared; CampaignLevel = WasLevel; LastFacetAward = WasAward;
+	for (int32 k = 0; k < 3; ++k) ItemRanks[k] = WasRanks[k];
+	TrialsDone = WasTrials; SurvBest = WasSB; SurvPaid = WasSP;
+	LevelMarks = WasMarks; P4Bought = WasP4; MurkSeen = WasMurk; PrismData::SetP4Mask(WasMask);
+	Geode = WasGeode; SkinsOwned = WasOwned; SkinSel = WasSel;
+	Banner = WasBanner; BannerLeft = WasBannerLeft; BannerColor = WasBannerColor; EffKeyDiff = WasEff;
+
+	Detail = FString::Printf(TEXT("temp folder only (real folder %s untouched); first clear paid %d then replay %d; checks failed:%s"),
+		*RealDir, First, Replay, Fails.Num() ? *(TEXT(" ") + FString::Join(Fails, TEXT(", "))) : TEXT(" none"));
+	return Fails.Num() == 0 && !FM.DirectoryExists(*Root);
 }
 
 void APrismDirector::WriteSelfTest()
@@ -7371,7 +7962,7 @@ void APrismDirector::WriteSelfTest()
 	{
 		FStep S; S.Name = TEXT("act");
 		S.bPassed = bPlacedOk && bFusedOk && bSecondPlacedOk && Shots > 0 && BoltHits > 0;
-		S.Detail = FString::Printf(TEXT("planted Shard Spitter (%s), fused it with Rime Prism into Hoarfang (%s), planted Glowbud (%s); fired %d bolts, %d hit, %d kills"),
+		S.Detail = FString::Printf(TEXT("placed Shard Spitter (%s), fused it with Rime Prism into Hoarfang (%s), placed Glowbud (%s); fired %d bolts, %d hit, %d kills"),
 			bPlacedOk ? TEXT("ok") : TEXT("failed"), bFusedOk ? TEXT("ok") : TEXT("failed"), bSecondPlacedOk ? TEXT("ok") : TEXT("failed"), Shots, BoltHits, Kills);
 		TestSteps.Add(S);
 	}
@@ -7382,6 +7973,47 @@ void APrismDirector::WriteSelfTest()
 		TestSteps.Add(S);
 	}
 	{
+		// R / M mid-run only open a Yes / No prompt; N (or Esc) closes it and play goes on. The pause menu lists
+		// Resume, Restart, Codex, Options, Quit, moves with Up / Down, and its Restart / Quit rows go through the prompt.
+		const bool bWasPlaying = Phase == EPhase::Playing;
+		const int32 WaveBefore = Wave;
+		const EUnit HeldUnit = Grid[2][1].Type;
+		RequestRestart();                                     // what the R key calls
+		const bool bROpen = Phase == EPhase::Playing && RunConfirm == EConfirm::Restart && bPaused && Wave == WaveBefore && Grid[2][1].Type == HeldUnit;
+		ConfirmRun(false);                                    // N
+		const bool bRClosed = RunConfirm == EConfirm::None && !bPaused && Phase == EPhase::Playing && Grid[2][1].Type == HeldUnit;
+		RequestMenu();                                        // what the M key calls
+		const bool bMOpen = Phase == EPhase::Playing && RunConfirm == EConfirm::Quit;
+		HandleClick(ConfirmButtonRect(1).GetCenter());        // click "Keep playing"
+		const bool bMClosed = RunConfirm == EConfirm::None && !bPaused && Phase == EPhase::Playing;
+		TogglePause();                                        // Esc / P
+		const bool bMenuOpen = bPaused && PauseSel == 0 && PauseItems == 5;
+		PauseMove(+1); PauseMove(+1); PauseMove(-1);
+		const bool bNav = PauseSel == 1;
+		PauseActivate(PauseSel);                              // Enter on Restart
+		const bool bRowAsks = RunConfirm == EConfirm::Restart && bConfirmFromPause && Phase == EPhase::Playing;
+		ConfirmRun(false);
+		const bool bBackToMenu = bPaused && RunConfirm == EConfirm::None;
+		HandleClick(PauseItemRect(4).GetCenter());            // click "Quit to title"
+		const bool bQuitAsks = RunConfirm == EConfirm::Quit && Phase == EPhase::Playing;
+		ConfirmRun(false);
+		PauseActivate(2);                                     // Codex row
+		const bool bCodex = bBook && bPaused;
+		ToggleBook();
+		PauseActivate(3);                                     // Options row: the graphics picker
+		const bool bOptions = bGraphics && bPaused;
+		ToggleGraphics();
+		PauseActivate(0);                                     // Resume
+		const bool bResumed = !bPaused && !bGraphics && !bBook && Phase == EPhase::Playing && Grid[2][1].Type == HeldUnit;
+		FStep S; S.Name = TEXT("run_confirm");
+		S.bPassed = bWasPlaying && bROpen && bRClosed && bMOpen && bMClosed && bMenuOpen && bNav && bRowAsks && bBackToMenu && bQuitAsks && bCodex && bOptions && bResumed;
+		S.Detail = FString::Printf(TEXT("R mid-run: prompt open, run alive (%s); N closed it (%s); M prompt (%s), Keep playing click closed it (%s); pause menu with %d rows (%s), Up/Down (%s), Restart row asks (%s), No returns to menu (%s), Quit row asks (%s), Codex (%s), Options (%s), Resume (%s)"),
+			bROpen ? TEXT("ok") : TEXT("FAILED"), bRClosed ? TEXT("ok") : TEXT("FAILED"), bMOpen ? TEXT("ok") : TEXT("FAILED"), bMClosed ? TEXT("ok") : TEXT("FAILED"),
+			PauseItems, bMenuOpen ? TEXT("ok") : TEXT("FAILED"), bNav ? TEXT("ok") : TEXT("FAILED"), bRowAsks ? TEXT("ok") : TEXT("FAILED"), bBackToMenu ? TEXT("ok") : TEXT("FAILED"),
+			bQuitAsks ? TEXT("ok") : TEXT("FAILED"), bCodex ? TEXT("ok") : TEXT("FAILED"), bOptions ? TEXT("ok") : TEXT("FAILED"), bResumed ? TEXT("ok") : TEXT("FAILED"));
+		TestSteps.Add(S);
+	}
+	{
 		float Lost[4] = { -1.f, -1.f, -1.f, -1.f };
 		for (int32 i = 0; i < 4; ++i)
 			for (const FEnemy& E : Enemies)
@@ -7389,7 +8021,7 @@ void APrismDirector::WriteSelfTest()
 		FStep S; S.Name = TEXT("lob");
 		// expected: lava target 60 + 20 (its own tile's small shell), neighbour lane 20, bounce 40 then 40 on the next enemy
 		S.bPassed = FMath::IsNearlyEqual(Lost[0], 80.f) && FMath::IsNearlyEqual(Lost[1], 20.f) && FMath::IsNearlyEqual(Lost[2], 40.f) && FMath::IsNearlyEqual(Lost[3], 40.f);
-		S.Detail = FString::Printf(TEXT("Lavapult shell: hit enemy lost %.0f (expect 80), next-lane enemy lost %.0f (expect 20); Boulderpult shell: first enemy lost %.0f (expect 40), enemy after the bounce lost %.0f (expect 40)"),
+		S.Detail = FString::Printf(TEXT("Lavasling shell: hit enemy lost %.0f (expect 80), next-lane enemy lost %.0f (expect 20); Bouldersling shell: first enemy lost %.0f (expect 40), enemy after the bounce lost %.0f (expect 40)"),
 			Lost[0], Lost[1], Lost[2], Lost[3]);
 		TestSteps.Add(S);
 	}
@@ -7417,7 +8049,7 @@ void APrismDirector::WriteSelfTest()
 		if (!bChainAlive && bChainSecondarySeen && !bChainDead) { bChainDead = true; ChainFinal = 0.f; }
 		const float ChainLost = (ChainFinal >= 0.f) ? ChainSecondaryHealth0 - ChainFinal : -1.f;
 		FStep S; S.Name = TEXT("chain");
-		// Voltstorm bolt = 50 dmg, falloff 0.6 -> the one lane-over arc deals 30; the enemy (270 HP) survives, so the loss is exact
+		// Voltstorm bolt = 50 dmg, falloff 0.6 -> the one lane-over arc deals 30; the enemy (250 HP) survives, so the loss is exact
 		S.bPassed = bChainSecondarySeen && FMath::IsNearlyEqual(ChainLost, 30.f, 0.5f);
 		S.Detail = FString::Printf(TEXT("Voltstorm bolt struck a lane-1 Murkling head-on; the chain arc jumped one lane to a lane-0 Murkling that only the arc could reach, and it lost %.0f HP (expect 30 = 50 x 0.6 falloff)"), ChainLost);
 		TestSteps.Add(S);
@@ -7431,7 +8063,7 @@ void APrismDirector::WriteSelfTest()
 		if (!bVbAlive && bVbSecondarySeen && !bVbDead) { bVbDead = true; VbFinal = 0.f; }
 		const float VbLost = (VbFinal >= 0.f) ? VbSecondaryHealth0 - VbFinal : -1.f;
 		FStep S; S.Name = TEXT("voltbarrier");
-		// VoltSpitter + Basalt -> Voltbarrier; its bolt = 45 dmg, falloff 0.6 -> the one lane-over arc deals 27; the enemy (270 HP) survives, so the loss is exact
+		// VoltSpitter + Basalt -> Voltbarrier; its bolt = 45 dmg, falloff 0.6 -> the one lane-over arc deals 27; the enemy (250 HP) survives, so the loss is exact
 		S.bPassed = bVbFusedOk && bVbSecondarySeen && FMath::IsNearlyEqual(VbLost, 27.f, 0.5f);
 		S.Detail = FString::Printf(TEXT("VoltSpitter + Basalt fused into Voltbarrier (%s); a Voltbarrier bolt struck a lane-4 Murkling head-on and its armored chain arc jumped one lane to a lane-5 Murkling that only the arc could reach, which lost %.0f HP (expect 27 = 45 x 0.6 falloff)"),
 			bVbFusedOk ? TEXT("ok") : TEXT("failed"), VbLost);
@@ -7452,7 +8084,7 @@ void APrismDirector::WriteSelfTest()
 		FStep S; S.Name = TEXT("cinderboulder");
 		S.bPassed = bCbFusedOk && bCbCenterSeen && bCbEdgeSeen
 			&& FMath::IsNearlyEqual(CbCenterLost, 40.f, 0.5f) && FMath::IsNearlyEqual(CbEdgeLost, 0.f, 0.5f);
-		S.Detail = FString::Printf(TEXT("Boulderpult + Cinderpod fused into Cinderboulder (%s); its shell landed at X=5.0 and the 0.4-tile burst cost the dead-center Murkling %.0f HP (expect 40) while the control Murkling 0.5 tiles out lost %.0f HP (expect 0, outside the splash radius)"),
+		S.Detail = FString::Printf(TEXT("Bouldersling + Cinderpod fused into Cinderboulder (%s); its shell landed at X=5.0 and the 0.4-tile burst cost the dead-center Murkling %.0f HP (expect 40) while the control Murkling 0.5 tiles out lost %.0f HP (expect 0, outside the splash radius)"),
 			bCbFusedOk ? TEXT("ok") : TEXT("failed"), CbCenterLost, CbEdgeLost);
 		TestSteps.Add(S);
 	}
@@ -7494,7 +8126,7 @@ void APrismDirector::WriteSelfTest()
 		S.bPassed = bRankPlacedOk && RankLevelFinal == PrismConst::MaxDefenderLevel && bRankCapHeld
 			&& FMath::IsNearlyEqual(RankHPNow, ExpectHP, 0.5f)
 			&& bRankTargetSeen && FMath::IsNearlyEqual(RankLost, RankBoltExpect, 0.5f);
-		S.Detail = FString::Printf(TEXT("planted a Lv1 Shard Spitter via the card gesture (%s), dropped its own card to merge it to Lv %d (cap %d, over-cap drop %s); its HP rescaled to %.0f (expect base %.0f x %.2f = %.0f); one Lv-cap bolt cost the isolated lane-0 target %.0f HP (expect %.0f = %.0f x %.2f)"),
+		S.Detail = FString::Printf(TEXT("placed a Lv1 Shard Spitter via the card gesture (%s), dropped its own card to merge it to Lv %d (cap %d, over-cap drop %s); its HP rescaled to %.0f (expect base %.0f x %.2f = %.0f); one Lv-cap bolt cost the isolated lane-0 target %.0f HP (expect %.0f = %.0f x %.2f)"),
 			bRankPlacedOk ? TEXT("ok") : TEXT("failed"), RankLevelFinal, PrismConst::MaxDefenderLevel, bRankCapHeld ? TEXT("refused") : TEXT("LEAKED"),
 			RankHPNow, RankHP0, LevelMult(PrismConst::MaxDefenderLevel), ExpectHP,
 			RankLost, RankBoltExpect, PrismData::Unit(EUnit::Spitter).BoltDamage, LevelMult(PrismConst::MaxDefenderLevel));
@@ -7503,7 +8135,7 @@ void APrismDirector::WriteSelfTest()
 	{
 		FStep S; S.Name = TEXT("glovemove");
 		S.bPassed = bGlovePlacedOk && bGloveLifted && bGloveMovedOk && GloveMovedPos.Equals(GloveExpectPos, 1.f);
-		S.Detail = FString::Printf(TEXT("planted a Glowbud at (4,1) via the card gesture (%s); armed the Move tool and lifted it (%s: source emptied, same live piece carried); dropped it on empty (4,3) (%s: target holds the Glowbud, same piece pointer, source empty, carry/tool cleared); the piece actor sits at the new cell centre (%s)"),
+		S.Detail = FString::Printf(TEXT("placed a Glowbud at (4,1) via the card gesture (%s); armed the Move tool and lifted it (%s: source emptied, same live piece carried); dropped it on empty (4,3) (%s: target holds the Glowbud, same piece pointer, source empty, carry/tool cleared); the piece actor sits at the new cell centre (%s)"),
 			bGlovePlacedOk ? TEXT("ok") : TEXT("failed"),
 			bGloveLifted ? TEXT("ok") : TEXT("failed"),
 			bGloveMovedOk ? TEXT("ok") : TEXT("failed"),
@@ -7573,10 +8205,10 @@ void APrismDirector::WriteSelfTest()
 	}
 	{
 		FStep S; S.Name = TEXT("alternate");
-		S.bPassed = AltResult == EUnit::Glaciermine && bAltIdxFused && !bAltOrigFused && AltWaysKnown == 1 && AltWaysTotal == 2;
+		S.bPassed = AltResult == EUnit::Glaciermine && bAltIdxFused && !bAltFirstFused && AltWaysKnown == 1 && AltWaysTotal == 2;
 		S.Detail = FString::Printf(TEXT("Rime card on a CryoTrap gave %s (expect Glaciermine); CryoTrap+Rime fused %s, CryoTrap+Spark fused %s (expect yes/no); ways %d/%d (expect 1/2)"),
 			AltResult == EUnit::None ? TEXT("nothing") : *PrismData::Unit(AltResult).Name,
-			bAltIdxFused ? TEXT("yes") : TEXT("no"), bAltOrigFused ? TEXT("yes") : TEXT("no"), AltWaysKnown, AltWaysTotal);
+			bAltIdxFused ? TEXT("yes") : TEXT("no"), bAltFirstFused ? TEXT("yes") : TEXT("no"), AltWaysKnown, AltWaysTotal);
 		TestSteps.Add(S);
 	}
 	{
@@ -7868,6 +8500,11 @@ void APrismDirector::WriteSelfTest()
 			bTestRun ? TEXT("yes") : TEXT("NO"), bFiles ? TEXT("ok") : TEXT("WRITTEN"), ScoresBefore, Scores.Num(), WouldPoints, bNoRank ? TEXT("nowhere (ok)") : TEXT("IN TABLE"));
 		TestSteps.Add(S);
 	}
+	{
+		FStep S; S.Name = TEXT("safe_saves");
+		S.bPassed = SelfTestSafeSaves(S.Detail);
+		TestSteps.Add(S);
+	}
 
 	{
 		// Board rules and the boss engine, driven directly on a wiped Standard board (the self-test run
@@ -7956,7 +8593,7 @@ void APrismDirector::WriteSelfTest()
 			const bool bBack = Bolts.Num() > BoltsBefore && FMath::IsNearlyEqual(Bolts.Last().Dir, -1.f) && FMath::IsNearlyEqual(Bolts.Last().X, 3.2f, 0.01f);
 			const float BackDir = Bolts.Num() > BoltsBefore ? Bolts.Last().Dir : 0.f;
 			const float BackX = Bolts.Num() > BoltsBefore ? Bolts.Last().X : -99.f;
-			PlaceUnit(4, 2, EUnit::Pebblepult);
+			PlaceUnit(4, 2, EUnit::Pebblesling);
 			Grid[4][2].FireTimer = 0.f;
 			Grid[2][3].FireTimer = 99.f;
 			SpawnEnemy(EEnemy::Murkling, 4, 6.f);
@@ -7966,7 +8603,7 @@ void APrismDirector::WriteSelfTest()
 			const bool bLobFwd = Bolts.Num() > LobsBefore && Bolts.Last().bLobbed && FMath::IsNearlyEqual(Bolts.Last().Dir, 1.f);
 			FStep S; S.Name = TEXT("rules_reverse");
 			S.bPassed = bBack && bLobFwd;
-			S.Detail = FString::Printf(TEXT("reversed Shard Spitter at col 3 fired Dir %.0f from X %.2f (expect -1 from 3.20); a Pebblepult in a reversed lane still lobs forward (%s)"),
+			S.Detail = FString::Printf(TEXT("reversed Shard Spitter at col 3 fired Dir %.0f from X %.2f (expect -1 from 3.20); a Pebblesling in a reversed lane still lobs forward (%s)"),
 				BackDir, BackX, bLobFwd ? TEXT("ok") : TEXT("NO"));
 			TestSteps.Add(S);
 		}
@@ -8097,17 +8734,150 @@ void APrismDirector::WriteSelfTest()
 				bDone ? TEXT("ok") : TEXT("refused"), LastFuseRecipe, *PrismData::Unit(Grid[1][2].Type).Name, Belt.Num(), GlowBefore, Glow);
 			TestSteps.Add(S);
 		}
+		{
+			// a boss Lock on a belt run picks only cards that are actually on the belt (and not already locked)
+			WipeBoard();
+			StartBelt(0, 15);
+			FBeltCard B1; B1.Card = 1; Belt.Add(B1);
+			FBeltCard B3; B3.Card = 3; Belt.Add(B3);
+			FString Bad;
+			for (int32 i = 0; i < PrismData::CardUnits().Num(); ++i)
+				if (LockCandidate(i) != (i == 1 || i == 3)) Bad += FString::Printf(TEXT(" %d"), i);
+			LockedCards.Add(3);
+			const bool bSkipLocked = !LockCandidate(3) && LockCandidate(1);
+			LockedCards.Remove(3);
+			FStep S; S.Name = TEXT("belt_lock_onbelt");
+			S.bPassed = Bad.IsEmpty() && bSkipLocked;
+			S.Detail = FString::Printf(TEXT("belt holds cards 1 and 3: lock candidates wrong for [%s]; an already-locked card is skipped %s"),
+				*Bad, bSkipLocked ? TEXT("(ok)") : TEXT("(NO)"));
+			TestSteps.Add(S);
+		}
+		{
+			// a click lands on a belt card where it is drawn while it still slides in, not on its final slot
+			WipeBoard();
+			StartBelt(0, 15);
+			FBeltCard B0; B0.Card = 1; B0.Age = 100.f; Belt.Add(B0);
+			FBeltCard B1; B1.Card = 2; Belt.Add(B1);
+			const float Pitch = float(CardRect(1).Min.X - CardRect(0).Min.X);
+			const float Dist = float(CardRect(TrayCount()).Min.X - CardRect(1).Min.X);
+			const float Target = FMath::Min(2.5f * Pitch, Dist * 0.5f);
+			Belt[1].Age = FMath::Max(0.f, (Dist - Target) / (120.f * UiScale()));
+			const FBox2D Drawn = BeltCardRect(1);
+			const float Slid = float(Drawn.Min.X - CardRect(1).Min.X);
+			SelectedBelt = -1;
+			HandleClick(Drawn.GetCenter());
+			const bool bHitMoving = SelectedBelt == 1;
+			SelectedBelt = -1;
+			FStep S; S.Name = TEXT("belt_click_slide");
+			S.bPassed = Slid > Pitch && bHitMoving;
+			S.Detail = FString::Printf(TEXT("slot 1 drawn %.0f px right of its slot (pitch %.0f); a click on the drawn card selected slot %d"),
+				Slid, Pitch, bHitMoving ? 1 : SelectedBelt);
+			TestSteps.Add(S);
+		}
+		{
+			// a card dealt a moment ago starts its slide on the trash slot; with a belt card held, a click on the
+			// trash still discards the held card instead of selecting the fresh one
+			WipeBoard();
+			StartBelt(0, 15);
+			FBeltCard B0; B0.Card = 1; B0.Age = 100.f; Belt.Add(B0);
+			FBeltCard B1; B1.Card = 2; B1.Age = 0.f; Belt.Add(B1);
+			const FBox2D Trash = CardRect(TrayCount());
+			const bool bOverlap = BeltCardRect(1).Intersect(Trash);
+			SelectedBelt = 0;
+			HandleClick(Trash.GetCenter());
+			const bool bDiscarded = SelectedBelt == -1 && Belt.Num() == 1 && Belt.IsValidIndex(0) && Belt[0].Card == 2;
+			SelectedBelt = -1;
+			FStep S; S.Name = TEXT("belt_trash_over_fresh");
+			S.bPassed = bOverlap && bDiscarded;
+			S.Detail = FString::Printf(TEXT("fresh card overlaps trash %s; trash click with slot 0 held: %d card(s) left, first card %d, selected %d"),
+				bOverlap ? TEXT("(yes)") : TEXT("(NO)"), Belt.Num(), Belt.IsValidIndex(0) ? Belt[0].Card : -1, SelectedBelt);
+			TestSteps.Add(S);
+		}
+		{
+			// a belt level's picker has no card grid: a click there does not toggle a card, and Start needs no loadout
+			const EPhase SavedPhase = Phase;
+			const TArray<int32> SavedLoadout = CampaignLoadout;
+			const int32 SavedCleared = CampaignCleared;
+			const EBoard SavedBoard = CurBoard;
+			const float SavedGlow = Glow;
+			const int32 SavedWaves = TotalWaves;
+			const float SavedWaveTimer = WaveTimer;
+			const bool bFlags = LevelIsBelt(15) && !LevelIsBelt(0);
+			TArray<bool> NewFlags;
+			const TArray<EEnemy> Foes = LevelFoes(15, &NewFlags);
+			int32 NumNew = 0; for (bool b : NewFlags) NumNew += b ? 1 : 0;
+			ClearRun();
+			Phase = EPhase::Title;
+			bCampaign = true;
+			CampaignCleared = FMath::Max(CampaignCleared, 15);
+			CampaignPick = 15;
+			CampaignLoadout.Reset();
+			HandleClick(PickCardRect(0).GetCenter());
+			const bool bNoToggle = CampaignLoadout.Num() == 0 && CampaignPick == 15 && bCampaign;
+			StartLevel(15);
+			const bool bStarted = Phase == EPhase::Playing && bBelt && CampaignLevel == 15;
+			ClearRun();
+			Phase = SavedPhase; bCampaign = false; CampaignPick = -1; CampaignLevel = -1;
+			CampaignLoadout = SavedLoadout; CampaignCleared = SavedCleared; CurBoard = SavedBoard;
+			Glow = SavedGlow; TotalWaves = SavedWaves; WaveTimer = SavedWaveTimer; Mode = EMode::Standard;
+			FStep S; S.Name = TEXT("belt_picker");
+			S.bPassed = bFlags && Foes.Num() > 0 && NewFlags.Num() == Foes.Num() && bNoToggle && bStarted;
+			S.Detail = FString::Printf(TEXT("level 16 belt / level 1 not %s; foes ahead %d (%d new); click on the card grid toggled nothing %s; Start with an empty loadout %s"),
+				bFlags ? TEXT("(ok)") : TEXT("(NO)"), Foes.Num(), NumNew, bNoToggle ? TEXT("(ok)") : TEXT("(NO)"), bStarted ? TEXT("started the belt run") : TEXT("REFUSED"));
+			TestSteps.Add(S);
+		}
 		ClearRun();
 		Rng = SavedRng;
 		BossRng = SavedBossRng;
 		BeltRng = SavedBeltRng;
 	}
+	{
+		// the Codex's cost line: a card costs its own price; a fusion costs its ingredients plus any fusion fee,
+		// and the line's parts always add up to the total it prints
+		FString Bad;
+		for (EUnit U : PrismData::CardUnits())
+			if (PrismData::EffectiveCost(U) != PrismData::Unit(U).Cost) Bad += FString::Printf(TEXT(" card:%s"), *PrismData::Unit(U).Name);
+		const int32 NumEntries = PrismData::Recipes().Num() + PrismData::Triads().Num();
+		int32 Checked = 0;
+		for (int32 k = 0; k < NumEntries; ++k)
+		{
+			int32 A, B, Cat, Fee;
+			const int32 Total = PrismData::CodexEffectiveCost(k, A, B, Cat, Fee);
+			if (Total != A + B + Cat + Fee || A <= 0 || B <= 0) Bad += FString::Printf(TEXT(" entry:%d"), k);
+			++Checked;
+		}
+		const int32 Twin = PrismData::EffectiveCost(EUnit::TwinSpitter);
+		const int32 Want = 2 * PrismData::Unit(EUnit::Spitter).Cost;
+		FStep S; S.Name = TEXT("codex_effective_cost");
+		S.bPassed = Bad.IsEmpty() && Checked > 0 && Twin == Want;
+		S.Detail = FString::Printf(TEXT("%d codex entries add up (bad:%s); Twin Spitter costs %d (two Spitters = %d)"),
+			Checked, Bad.IsEmpty() ? TEXT(" none") : *Bad, Twin, Want);
+		TestSteps.Add(S);
+	}
+	{
+		// the centre stack: a banner, a boss shout and an interrupt flash raised in the same frame
+		// are laid out by ReserveCenter and never draw on top of each other
+		int32 Hits = 0;
+		for (int32 a = 0; a < TestCenterRects.Num(); ++a)
+			for (int32 b = a + 1; b < TestCenterRects.Num(); ++b)
+			{
+				const FBox2D& P = TestCenterRects[a];
+				const FBox2D& Q = TestCenterRects[b];
+				if (P.Min.X < Q.Max.X && Q.Min.X < P.Max.X && P.Min.Y < Q.Max.Y && Q.Min.Y < P.Max.Y) ++Hits;
+			}
+		FString Rects;
+		for (const FBox2D& R : TestCenterRects) Rects += FString::Printf(TEXT(" [y %.0f-%.0f]"), R.Min.Y, R.Max.Y);
+		FStep S; S.Name = TEXT("center_no_overlap");
+		S.bPassed = bCenterProbe && TestCenterRects.Num() >= 2 && Hits == 0;
+		S.Detail = FString::Printf(TEXT("%d centre element(s) drawn together:%s; overlapping pairs %d"), TestCenterRects.Num(), *Rects, Hits);
+		TestSteps.Add(S);
+	}
 
 	{
 		// Trials data: ten challenges and four curios, each with its own id and a name and blurb in the game's own words
 		const TArray<FTrialDef>& All = PrismData::Trials();
-		static const TCHAR* Banned[] = { TEXT("zombie"), TEXT("zombies"), TEXT("plant"), TEXT("plants"), TEXT("sun"), TEXT("pea"), TEXT("peashooter"),
-			TEXT("wallnut"), TEXT("dave"), TEXT("brain"), TEXT("brains"), TEXT("lawn"), TEXT("shroom"), TEXT("crazy"), TEXT("garden") };
+		static const TCHAR* Banned[] = { TEXT("zombie"), TEXT("zombies"), TEXT("plant"), TEXT("plants"), TEXT("sun"), TEXT("pea"), TEXT("peashooter"), // provenance:allow
+			TEXT("wallnut"), TEXT("dave"), TEXT("brain"), TEXT("brains"), TEXT("lawn"), TEXT("shroom"), TEXT("crazy"), TEXT("garden") }; // provenance:allow
 		int32 NChal = 0, NCurio = 0;
 		TSet<FString> Ids;
 		FString Bad;
@@ -8443,6 +9213,49 @@ void APrismDirector::WriteSelfTest()
 		TestSteps.Add(S);
 	}
 	{
+		// Meta.txt marks for a level past the table are dropped (no crash, nothing kept); in-range marks keep all 4 bits
+		const int32 NL = PrismData::Levels().Num();
+		const FString Txt = FString::Printf(TEXT("facets=1\nmark.%d=7\nmark.99999=3\nmark.4294967296=15\nmark.1=99\nmark.%d=15\n"), NL, NL - 1);
+		FMeta M;
+		const bool bParsed = PrismData::ParseMeta(Txt, M);
+		bool bInRange = true;
+		for (const TPair<int32, uint8>& Kv : M.Marks) if (!PrismData::Levels().IsValidIndex(Kv.Key)) bInRange = false;
+		const bool bKept = M.Marks.Num() == 2 && M.Marks.FindRef(1) == 0b1111 && M.Marks.FindRef(NL - 1) == 0b1111;
+		FStep S; S.Name = TEXT("meta_mark_bounds");
+		S.bPassed = bParsed && bInRange && bKept;
+		S.Detail = FString::Printf(TEXT("mark.%d (= level count), mark.99999 and mark.4294967296 dropped %s; mark.1=99 clamped to 15 and mark.%d=15 kept with Shatterpoint/Blackglass bits %s (%d marks read)"),
+			NL, bInRange ? TEXT("ok") : TEXT("NO"), NL - 1, bKept ? TEXT("ok") : TEXT("NO"), M.Marks.Num());
+		TestSteps.Add(S);
+	}
+	{
+		// the Facet Shop footer (PrismHUD DrawShop prints FacetPayLine) states the ranges CompleteLevel actually pays,
+		// recomputed here per difficulty straight from the level table, FacetsForClear and FacetMult
+		const EDifficulty WasDiff = CurDifficulty;
+		bool bAll = true; FString Normal, Bad;
+		for (int32 d = 0; d < (int32)EDifficulty::Count; ++d)
+		{
+			CurDifficulty = (EDifficulty)d;
+			const float Mult = PrismData::Difficulty(CurDifficulty).FacetMult;
+			TArray<int32> F, R;
+			for (int32 L = 0; L < PrismData::Levels().Num(); ++L)
+			{
+				F.Add(PrismData::FacetsForClear(L, true));
+				R.Add(FMath::RoundToInt(PrismData::FacetsForClear(L, false) * Mult));
+			}
+			const FString Want = F.Num() == 0 ? FString() : FString::Printf(TEXT("Win campaign levels to earn Facets: %d to %d for a first clear, %d to %d for a replay"),
+				FMath::Min(F), FMath::Max(F), FMath::Min(R), FMath::Max(R));
+			const FString Got = FacetPayLine();
+			if (Want.IsEmpty() || Got != Want) { bAll = false; Bad = Got; }
+			if (CurDifficulty == EDifficulty::Normal) Normal = Got;
+		}
+		CurDifficulty = WasDiff;
+		FStep S; S.Name = TEXT("shop_facet_copy");
+		S.bPassed = bAll;
+		S.Detail = bAll ? FString::Printf(TEXT("footer matches the computed payouts on all %d difficulties; Steadfast reads \"%s\""), (int32)EDifficulty::Count, *Normal)
+			: FString::Printf(TEXT("footer \"%s\" differs from the computed payouts"), *Bad);
+		TestSteps.Add(S);
+	}
+	{
 		const EUnit T1[] = { EUnit::Frostwick, EUnit::Embermist, EUnit::Rimejaw, EUnit::Skipshard, EUnit::Slagcairn, EUnit::Quarrystone };
 		int32 Ok1 = 0;
 		for (EUnit U : T1) if (PrismData::Tier(U) == 1) ++Ok1;
@@ -8518,12 +9331,12 @@ void APrismDirector::WriteSelfTest()
 			{ EUnit::Glowbud, EUnit::Rime, EUnit::Frostwick, false, 1 },
 			{ EUnit::Flare, EUnit::Mistcap, EUnit::Embermist, false, 2 },
 			{ EUnit::Rime, EUnit::Gulpvine, EUnit::Rimejaw, false, 3 },
-			{ EUnit::Spark, EUnit::Pebblepult, EUnit::Skipshard, false, 4 },
+			{ EUnit::Spark, EUnit::Pebblesling, EUnit::Skipshard, false, 4 },
 			{ EUnit::Cinderpod, EUnit::Slamstone, EUnit::Slagcairn, true, 6 },
 			{ EUnit::Slamstone, EUnit::Cinderpod, EUnit::Quarrystone, true, 6 },
 			{ EUnit::Frostwick, EUnit::Rime, EUnit::Hoarlight, false, 5 },
 			{ EUnit::Embermist, EUnit::Flare, EUnit::Cinderveil, false, 5 },
-			{ EUnit::Skipshard, EUnit::Pebblepult, EUnit::Boulderstorm, false, 4 },
+			{ EUnit::Skipshard, EUnit::Pebblesling, EUnit::Boulderstorm, false, 4 },
 			{ EUnit::Rimejaw, EUnit::Mistcap, EUnit::Whiteout, false, 3 },
 			{ EUnit::Slagcairn, EUnit::Basalt, EUnit::Infernowall, false, 6 },
 			{ EUnit::Quarrystone, EUnit::Slamstone, EUnit::SlamKeep, false, 6 },
@@ -8769,8 +9582,8 @@ void APrismDirector::WriteSelfTest()
 	// p4_names_clean: every Phase 4 name and blurb is in the game's own words. The trial denylist plus "hard" and
 	// "insane", whole words only, over the new units, foes, skins, difficulties, Geode stages and hues.
 	{
-		static const TCHAR* Banned[] = { TEXT("zombie"), TEXT("zombies"), TEXT("plant"), TEXT("plants"), TEXT("sun"), TEXT("pea"), TEXT("peashooter"),
-			TEXT("wallnut"), TEXT("dave"), TEXT("brain"), TEXT("brains"), TEXT("lawn"), TEXT("shroom"), TEXT("crazy"), TEXT("garden"),
+		static const TCHAR* Banned[] = { TEXT("zombie"), TEXT("zombies"), TEXT("plant"), TEXT("plants"), TEXT("sun"), TEXT("pea"), TEXT("peashooter"), // provenance:allow
+			TEXT("wallnut"), TEXT("dave"), TEXT("brain"), TEXT("brains"), TEXT("lawn"), TEXT("shroom"), TEXT("crazy"), TEXT("garden"), // provenance:allow
 			TEXT("hard"), TEXT("insane") };
 		FString Bad;
 		int32 Checked = 0;
@@ -8812,6 +9625,147 @@ void APrismDirector::WriteSelfTest()
 		S.bPassed = NU == 8 && NE == 10 && PrismData::Skins().Num() == 16 && Bad.IsEmpty();
 		S.Detail = FString::Printf(TEXT("%d strings (%d units, %d foes, %d skins, %d difficulties, 4 stages, %d hues); problems:%s"),
 			Checked, NU, NE, PrismData::Skins().Num(), (int32)EDifficulty::Count, PrismData::GeodeHues, Bad.IsEmpty() ? TEXT(" none") : *Bad);
+		TestSteps.Add(S);
+	}
+
+	// provenance_clean: no loaded name or text, and no project doc, carries a term borrowed from another game or a
+	// leftover reverse-engineering address. Substring match, so compounds and plurals are caught too. Lines that
+	// must spell a term (denylists, the save-name migration) carry the marker provenance:allow and are skipped.
+	{
+		static const TCHAR* Tokens[] = { TEXT("zombie"), TEXT("peashooter"), TEXT("pult"), TEXT("wallnut"), TEXT("lawn"), TEXT("plant"), // provenance:allow
+			TEXT("pvz"), TEXT("chomper"), TEXT("gargantuar"), TEXT("sunflower"), TEXT("cabbage"), TEXT("0x18"), TEXT("decomp"), TEXT("mechanics.json") }; // provenance:allow
+		const FString Marker = TEXT("provenance:allow");
+		FString Bad;
+		int32 NStr = 0, NFiles = 0, NLines = 0;
+		auto Scan = [&](const FString& Str, const FString& What)
+		{
+			++NStr;
+			if (Str.Contains(Marker)) return;
+			const FString L = Str.ToLower();
+			for (const TCHAR* T : Tokens)
+				if (L.Contains(T)) Bad += FString::Printf(TEXT(" %s:%s"), *What, T);
+		};
+		for (int32 u = 1; u < (int32)EUnit::Count; ++u)
+		{
+			const FUnitDef& Ud = PrismData::Unit((EUnit)u);
+			Scan(Ud.Name, FString::Printf(TEXT("unit%d"), u));
+			Scan(Ud.Blurb, Ud.Name + TEXT(".blurb"));
+		}
+		for (int32 e = 0; e < (int32)EEnemy::Count; ++e)
+		{
+			const FEnemyDef& Ed = PrismData::Enemy((EEnemy)e);
+			Scan(Ed.Name, FString::Printf(TEXT("foe%d"), e));
+			Scan(Ed.Blurb, Ed.Name + TEXT(".blurb"));
+		}
+		for (int32 L = 0; L < PrismData::Levels().Num(); ++L)
+		{
+			Scan(PrismData::Levels()[L].Name, FString::Printf(TEXT("level%d"), L));
+			Scan(PrismData::Levels()[L].Blurb, FString::Printf(TEXT("level%d.blurb"), L));
+		}
+		for (int32 b = 0; b < (int32)EBoard::Count; ++b)
+		{
+			Scan(PrismData::Board((EBoard)b).Name, FString::Printf(TEXT("board%d"), b));
+			Scan(PrismData::Board((EBoard)b).Rule, FString::Printf(TEXT("board%d.rule"), b));
+		}
+		for (const FBossDef& Bo : PrismData::Bosses())
+		{
+			Scan(Bo.Name, TEXT("boss"));
+			for (const FBossPhase& Ph : Bo.Phases) Scan(Ph.Shout, Bo.Name + TEXT(".shout"));
+		}
+		for (const FTrialDef& Tr : PrismData::Trials()) { Scan(Tr.Name, Tr.Id); Scan(Tr.Blurb, Tr.Id + TEXT(".blurb")); }
+		for (const FPuzzleDef& Pz : PrismData::Puzzles()) { Scan(Pz.Name, TEXT("puzzle")); Scan(Pz.Goal, Pz.Name + TEXT(".goal")); Scan(Pz.Blurb, Pz.Name + TEXT(".blurb")); }
+		for (const FSkinDef& Sk : PrismData::Skins()) { Scan(Sk.Name, Sk.Id); Scan(Sk.Id, Sk.Id + TEXT(".id")); }
+		for (int32 d = 0; d < (int32)EDifficulty::Count; ++d)
+		{
+			const FDifficultyDef& Dd = PrismData::Difficulty((EDifficulty)d);
+			Scan(Dd.Name, FString::Printf(TEXT("diff%d"), d));
+			Scan(Dd.Blurb, Dd.Name + TEXT(".blurb"));
+		}
+		for (int32 m = 0; m < (int32)EMutator::Count; ++m) Scan(PrismData::Mutator((EMutator)m).Name, FString::Printf(TEXT("mutator%d"), m));
+		for (int32 r = 0; r < PrismData::Recipes().Num(); ++r) Scan(PrismData::RecipeKey(r), FString::Printf(TEXT("recipe%d"), r));
+		for (int32 t = 0; t < PrismData::Triads().Num(); ++t) Scan(PrismData::TriadKey(t), FString::Printf(TEXT("triad%d"), t));
+		for (int32 k = 0; k < PrismData::NumItems; ++k) { Scan(PrismData::ItemName(k), TEXT("item")); Scan(PrismData::ItemEffect(k), TEXT("item.effect")); }
+		// the project's own docs, when they sit next to the game (a source checkout; a packaged build has none)
+		TArray<FString> Docs;
+		const FString Root = FPaths::ProjectDir();
+		IFileManager::Get().FindFiles(Docs, *(Root / TEXT("*.md")), true, false);
+		TArray<FString> More;
+		IFileManager::Get().FindFiles(More, *(Root / TEXT("Docs") / TEXT("*.md")), true, false);
+		for (FString& M : More) M = TEXT("Docs/") + M;
+		Docs.Append(More);
+		if (FPaths::FileExists(Root / TEXT("mechanics.json"))) Bad += TEXT(" file:mechanics.json"); // provenance:allow
+		for (const FString& D : Docs)
+		{
+			FString Text;
+			if (!FFileHelper::LoadFileToString(Text, *(Root / D))) continue;
+			++NFiles;
+			TArray<FString> Lines;
+			Text.ParseIntoArrayLines(Lines, false);
+			for (int32 i = 0; i < Lines.Num(); ++i)
+			{
+				++NLines;
+				if (Lines[i].Contains(Marker)) continue;
+				const FString L = Lines[i].ToLower();
+				for (const TCHAR* T : Tokens)
+					if (L.Contains(T)) Bad += FString::Printf(TEXT(" %s:%d:%s"), *D, i + 1, T);
+			}
+		}
+		// a Discovered.csv written before the -sling rename still credits the same recipe
+		int32 Ri = -1;
+		for (int32 r = 0; r < PrismData::Recipes().Num() && Ri < 0; ++r) if (PrismData::RecipeKey(r).Contains(TEXT("sling"))) Ri = r;
+		bool bMigrated = false;
+		if (Ri >= 0)
+		{
+			const FString OldKey = PrismData::RecipeKey(Ri).Replace(TEXT("sling"), TEXT("pult"), ESearchCase::CaseSensitive); // provenance:allow
+			TArray<bool> Fused;
+			PrismData::ParseDiscovered({ TEXT("#v2"), OldKey }, Fused);
+			bMigrated = Fused.IsValidIndex(Ri) && Fused[Ri];
+		}
+		if (Bad.Len() > 600) Bad = Bad.Left(600) + TEXT(" ...");
+		FStep S; S.Name = TEXT("provenance_clean");
+		S.bPassed = Bad.IsEmpty() && bMigrated && NStr > 100;
+		S.Detail = FString::Printf(TEXT("%d data strings, %d docs (%d lines) scanned; old-save key migrates: %s; problems:%s"),
+			NStr, NFiles, NLines, bMigrated ? TEXT("yes") : TEXT("no"), Bad.IsEmpty() ? TEXT(" none") : *Bad);
+		TestSteps.Add(S);
+	}
+
+	// readme_counts: the "In this build" line of README.md states the same counts as the data tables
+	{
+		const int32 NLevels = PrismData::Levels().Num();
+		const int32 NCards = PrismData::CardUnits().Num();
+		const int32 NRecipes = PrismData::Recipes().Num();
+		const int32 NTriads = PrismData::Triads().Num();
+		const int32 NFoes = (int32)EEnemy::Count;
+		const int32 NSkins = PrismData::Skins().Num();
+		const int32 NBosses = PrismData::Bosses().Num();
+		const TArray<int32> Want = { NLevels, NCards, NRecipes, NTriads, NFoes, NBosses, NSkins };
+		FString Text, Line, Why;
+		TArray<int32> Got;
+		const FString Path = FPaths::ProjectDir() / TEXT("README.md");
+		const bool bHave = FFileHelper::LoadFileToString(Text, *Path);
+		if (bHave)
+		{
+			TArray<FString> Lines;
+			Text.ParseIntoArrayLines(Lines);
+			for (const FString& L : Lines) if (L.StartsWith(TEXT("**In this build:**"))) { Line = L; break; }
+			int32 Cur = -1;
+			for (int32 k = 0; k <= Line.Len(); ++k)
+			{
+				const TCHAR C = k < Line.Len() ? Line[k] : TEXT(' ');
+				if (FChar::IsDigit(C)) Cur = (Cur < 0 ? 0 : Cur * 10) + (C - TEXT('0'));
+				else if (Cur >= 0) { Got.Add(Cur); Cur = -1; }
+			}
+			if (Line.IsEmpty()) Why = TEXT("no \"In this build\" line");
+			else if (Got != Want) Why = TEXT("counts differ");
+		}
+		FString WantS, GotS;
+		for (int32 v : Want) WantS += FString::Printf(TEXT(" %d"), v);
+		for (int32 v : Got) GotS += FString::Printf(TEXT(" %d"), v);
+		FStep S; S.Name = TEXT("readme_counts");
+		S.bPassed = !bHave || Why.IsEmpty();
+		S.Detail = bHave
+			? FString::Printf(TEXT("levels, cards, recipes, triads, foes, bosses, skins: data%s, README%s%s%s"), *WantS, *GotS, Why.IsEmpty() ? TEXT("") : TEXT("; "), *Why)
+			: FString::Printf(TEXT("no README.md next to the game (packaged build); data%s"), *WantS);
 		TestSteps.Add(S);
 	}
 
@@ -9082,7 +10036,7 @@ void APrismDirector::SetupModeTestBoard()
 		for (int32 r = 0; r < Rows; ++r)
 		{
 			Try(r, FieldCols - 2, { EUnit::Basalt });
-			Try(r, 4, { EUnit::Pebblepult });
+			Try(r, 4, { EUnit::Pebblesling });
 		}
 		const int32 BaseRows[] = { 1, 2, 3 };
 		for (int32 r : BaseRows) { Try(r, 0, { EUnit::Spitter }); if (Grid[r][0].Type == EUnit::Spitter) MTKilnBase.Add(FIntPoint(r, 0)); }
@@ -9097,7 +10051,7 @@ void APrismDirector::SetupModeTestBoard()
 		for (int32 c = 0; c < W; ++c)
 		{
 			if (bDark && c == W - 1) Try(r, c, { EUnit::Spark });
-			else Try(r, c, { EUnit::TwinSpitter, EUnit::EmberMortar, EUnit::Pebblepult });
+			else Try(r, c, { EUnit::TwinSpitter, EUnit::EmberMortar, EUnit::Pebblesling });
 		}
 	}
 }
