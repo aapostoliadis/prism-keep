@@ -163,7 +163,7 @@ The existing FX (ring, sparks, beam, screen flash) already sell the moment; this
 | `PrismHUD.cpp` | result ghost in hover draw, shimmer on eligible cells, gate `DrawBook`, gate `DrawCardTip`, Codex counter + new-row pulse | ~110 lines |
 | **New runtime file** | `Saved/Discovered.csv` (written at runtime, not in source) | — |
 
-No new source files. No new UE assets. No changes to recipe data, balance, or any `orig` number.
+No new source files. No new UE assets. No changes to recipe data, balance, or any tuned number.
 
 ---
 

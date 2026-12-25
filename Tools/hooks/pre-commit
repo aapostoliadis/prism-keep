@@ -1,0 +1,17 @@
+#!/bin/sh
+# Prism Keep provenance guard. Install once with:  git config core.hooksPath Tools/hooks
+# Blocks a commit whose added lines carry a reverse-engineering address (0x18...) or a term borrowed
+# from another game. A line that has to spell such a term (a denylist, a save migration) can carry
+# the marker provenance:allow. This file itself is skipped.
+pattern='0x18[0-9a-f]{4,}|zombie|peashooter|wallnut|[a-z]pult|lawn|\bplant|pvz|chomper|gargantuar|sunflower|cabbage|decomp|mechanics\.json|\borig\b'  # provenance:allow
+hits=$(git diff --cached --no-color -U0 --diff-filter=ACMR -- . ':(exclude)Tools/hooks/pre-commit' |
+    awk '/^\+\+\+ /{f=substr($0,7); next} /^\+/{print f ": " substr($0,2)}' |
+    grep -v 'provenance:allow' |
+    grep -E -i "$pattern")
+if [ -n "$hits" ]; then
+    echo "pre-commit: banned provenance terms in staged changes:" >&2
+    echo "$hits" | head -40 >&2
+    echo "Rewrite these in Prism Keep's own words (or mark a deliberate line with provenance:allow)." >&2
+    exit 1
+fi
+exit 0

@@ -13,6 +13,19 @@ $ErrorActionPreference = 'Stop'
 $AppName = 'Prism Keep'
 $RegKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PrismKeep'
 
+# The version lives in one place: ProjectVersion in Config/DefaultGame.ini. Setup.exe carries a copy
+# of it as Version.txt next to this script; run from app\Installer, the ini is read directly.
+function Get-PrismVersion([string]$Dir) {
+    $txt = Join-Path $Dir 'Version.txt'
+    if (Test-Path $txt) { $v = (Get-Content $txt -TotalCount 1).Trim(); if ($v) { return $v } }
+    $ini = Join-Path $Dir '..\Config\DefaultGame.ini'
+    if (Test-Path $ini) {
+        $m = Select-String -Path $ini -Pattern '^\s*ProjectVersion\s*=\s*(\S+)' | Select-Object -First 1
+        if ($m) { return $m.Matches[0].Groups[1].Value }
+    }
+    return ''
+}
+
 function Done([int]$Code, [string]$Msg) {
     if ($Msg) { if ($Code -eq 0) { Write-Host $Msg -ForegroundColor Green } else { Write-Host $Msg -ForegroundColor Red } }
     if (-not $Quiet) { [void](Read-Host 'Press Enter to close') }
@@ -45,17 +58,12 @@ Write-Host ''
 $Running = Get-Process -Name Game -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Target, [StringComparison]::OrdinalIgnoreCase) }
 if ($Running) { Done 1 "$AppName is running from the install folder. Close it and run the installer again." }
 
-# 3. copy the game. Your saved speed and high scores in the install folder are kept;
-#    on a first install the ones from the build folder are brought along.
+# 3. copy the game. Progress and settings live in %LOCALAPPDATA%\PrismKeep, not here, so nothing is
+#    copied for saves; an older install's Game\Saved is left in place (the game imports it once on launch).
 Write-Host '  Copying the game (about 1 GB, this can take a minute)...'
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
 & robocopy $Source $Target /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 /XD Saved FileOpenOrder /XF 'Manifest_*.txt' 'Install*.bat' 'Install.ps1' | Out-Null
 if ($LASTEXITCODE -ge 8) { Done 1 "Copying failed (robocopy code $LASTEXITCODE)." }
-$SrcSaved = Join-Path $Source 'Game\Saved'
-$DstSaved = Join-Path $Target 'Game\Saved'
-if ((Test-Path $SrcSaved) -and -not (Test-Path $DstSaved)) {
-    & robocopy $SrcSaved $DstSaved *.txt *.csv /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
-}
 if (-not (Test-Path (Join-Path $Target 'Game.exe'))) { Done 1 'Copying failed: Game.exe is missing in the install folder.' }
 
 # 4. the uninstaller goes into the install folder
@@ -90,9 +98,11 @@ if (-not $NoShortcuts) {
 if (-not $NoRegister) {
     $SizeKB = [int](((Get-ChildItem $Target -Recurse -File | Measure-Object Length -Sum).Sum) / 1KB)
     New-Item -Path $RegKey -Force | Out-Null
+    $Version = Get-PrismVersion $Here
+    if (-not $Version) { $Version = (Get-Item $Exe).LastWriteTime.ToString('yyyy.MM.dd') }
     $Props = @{
         DisplayName = $AppName
-        DisplayVersion = (Get-Item $Exe).LastWriteTime.ToString('yyyy.MM.dd')
+        DisplayVersion = $Version
         Publisher = 'Prism Keep (private build)'
         InstallLocation = $Target
         DisplayIcon = "$Exe,0"

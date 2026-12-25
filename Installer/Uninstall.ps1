@@ -1,12 +1,15 @@
 # Prism Keep uninstaller: removes the installed game folder, its shortcuts and its Installed apps entry.
-# The build folder you installed from is not touched.
+# The build folder you installed from is not touched. Saved progress (%LOCALAPPDATA%\PrismKeep) is kept
+# unless you answer yes when asked, or pass -RemoveSaves.
 param(
     [string]$Target = '',     # install folder (default: the folder this script is in, if it holds Game.exe)
-    [switch]$Quiet            # no questions or pauses
+    [switch]$Quiet,           # no questions or pauses (saves are kept unless -RemoveSaves is given too)
+    [switch]$RemoveSaves      # also delete the saved progress
 )
 $ErrorActionPreference = 'Stop'
 $AppName = 'Prism Keep'
 $RegKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PrismKeep'
+$SaveDir = Join-Path $env:LOCALAPPDATA 'PrismKeep'
 
 function Done([int]$Code, [string]$Msg) {
     if ($Msg) { if ($Code -eq 0) { Write-Host $Msg -ForegroundColor Green } else { Write-Host $Msg -ForegroundColor Red } }
@@ -30,8 +33,12 @@ if (Get-Process -Name Game -ErrorAction SilentlyContinue | Where-Object { $_.Pat
     Done 1 "$AppName is running. Close it and try again."
 }
 if (-not $Quiet) {
-    $a = Read-Host "Remove $AppName from $Target, including its high scores? (y/n)"
+    $a = Read-Host "Remove $AppName from $Target? (y/n)"
     if ($a -notmatch '^[yY]') { Done 0 'Nothing was removed.' }
+    if (-not $RemoveSaves) {
+        $a = Read-Host "Also delete your saved progress and high scores in $SaveDir? (y/N)"
+        $RemoveSaves = $a -match '^[yY]'
+    }
 }
 
 foreach ($p in @(
@@ -44,6 +51,18 @@ foreach ($p in @(
 }
 if ((Test-Path $RegKey) -and ((Get-ItemProperty $RegKey).InstallLocation -ieq $Target)) { Remove-Item $RegKey -Recurse -Force }
 
+# saves from builds that kept them inside the install folder: copied out first (as the game does on its
+# first launch) when the save folder has none yet, so removing the install folder never takes progress with it
+$OldSaves = @(Get-ChildItem (Join-Path $Target 'Game\Saved') -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.txt', '.csv' })
+if (-not $RemoveSaves -and $OldSaves.Count -and -not (Get-ChildItem $SaveDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.txt', '.csv' })) {
+    New-Item -ItemType Directory -Force $SaveDir | Out-Null
+    $OldSaves | Copy-Item -Destination $SaveDir
+}
+
 Set-Location $env:TEMP
 Remove-Item $Target -Recurse -Force
-Done 0 "$AppName was removed."
+if ($RemoveSaves) {
+    if (Test-Path $SaveDir) { Remove-Item $SaveDir -Recurse -Force }
+    Done 0 "$AppName and its saved progress were removed."
+}
+Done 0 "$AppName was removed. Your saved progress is kept in $SaveDir."

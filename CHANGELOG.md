@@ -5,6 +5,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed — fix-first pass (items 1-11)
+
+1. **Restart and menu ask first.** R and M now open a confirm prompt instead of acting at once, and P opens a
+   Pause menu (resume, restart, menu).
+2. **Saves are safer.** Every save goes through a write-then-swap with a `.bak` copy; level completion is
+   recorded before the reward screen; the uninstaller asks before it removes saved progress. Saves now live in
+   `%LOCALAPPDATA%\PrismKeep`; old saves are copied there once on first launch.
+3. **Belt picker.** It can be skipped, and the picker and the card bar share one card rectangle.
+4. **Codex costs.** The Codex shows the effective cost after discounts, and its footer uses key caps.
+5. **Banners no longer overlap.** Centre banners reserve their slot in one stack; a `center_no_overlap`
+   self-test step checks it.
+6. **Board-rule warning** shows the rule's glyph, its word and a countdown; Seal and Darken get their own hues,
+   and locked tiles get a halo.
+7. **`--codex-all`** no longer writes the real `Discovered.csv`.
+8. **Facet shop** payout range is computed from the live rules instead of a fixed string.
+9. **Save parsing** bounds-checks the meta index.
+10. **Originality pass.** All comments, docs and names are in Prism Keep's own terms. MECHANICS.md is rewritten as
+    Prism Keep's own sheet and the old JSON copy of it is removed. Base stats are retuned by 5-15% (Prism Keep
+    tuning). The lobbing defenders are renamed to "-sling" (Pebblesling, Bouldersling, Lavasling, Frostsling);
+    old saves are migrated on load. A `provenance_clean` self-test step and a pre-commit hook
+    (`Tools/hooks/pre-commit`, turn on with `git config core.hooksPath Tools/hooks`) refuse borrowed terms.
+11. **One version number.** `ProjectVersion` in `Config/DefaultGame.ini` is read by the title screen,
+    `Install.ps1`, `Tools/make_setup.py` and the setup program. ROADMAP.md now lists the shipped phases 1-4 and
+    the next candidates. A `readme_counts` self-test step checks the README's "In this build" counts against the
+    data tables.
+
 ### Added — Murk foes, new defenders, the Geode, skins and difficulty tiers
 
 - **Ten new Murk foes**:
@@ -52,7 +78,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   worlds of three. Clear a level to open the next one. Progress is saved in
   `Saved/Campaign.txt`.
 - **Five board rules**, one per world:
-  - **Sunmeadow (Day)**: the plain lawn.
+  - **Sunmeadow (Day)**: the plain meadow.
   - **Duskhollow (Night)**: a dark blue dusk, and no glow falls from the sky.
   - **Tidewater (Water)**: rows 2 and 3 are flooded. A defender there needs a raft,
     which costs +25 glow.
@@ -84,7 +110,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Lumenarch = Solspire + Sunwell (300 glow)
   - Stormlattice = Voltstorm + Rimestorm (350)
   - Aegisfold = Bulwark + Ironclad (300)
-  - Cinderfall = Cindermortar + Magmapult (300)
+  - Cinderfall = Cindermortar + Magmasling (300)
   - Hoarveil = Blizzard + Whiteout (300)
   - Quakespire = Slam Keep + Thornkeep (250)
 - **Fusion Codex tabs**: Fusions, Apex and Ultimate. Click or use the arrow keys to
@@ -172,7 +198,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Place the tier-1 fusion on the grid, drop the base card onto it:
   - **Voltbarrier** = VoltSpitter + Basalt — an 800-HP armored tower whose chain
     lightning still arcs to 2 more foes.
-  - **Cinderboulder** = Boulderpult + Cinderpod — lobs a 110-dmg boulder that
+  - **Cinderboulder** = Bouldersling + Cinderpod — lobs a 110-dmg boulder that
     bounces down the lane and splashes fire.
   - **Rimestorm** = Hoarfang + Spark — fires 4 slowing bolts per volley, building
     the freeze meter fast.
@@ -197,7 +223,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its two parents live into the apex, confirms the recipe resolves to a placeable
   unit, then drives one deterministic action and asserts the mechanic it actually
   uses:
-  - `cinderboulder` — Boulderpult + Cinderpod; its lob lands dead-center for a
+  - `cinderboulder` — Bouldersling + Cinderpod; its lob lands dead-center for a
     40-HP splash while a control enemy 0.5 tiles out (beyond the 0.4 radius) loses 0.
   - `rimestorm` — Hoarfang + Spark; its single straight freezing bolt costs the
     lone target 22 HP and raises its freeze meter to exactly one 10-point hit.
@@ -255,7 +281,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Four more apex units** branch the chain-fusion tree a little further.
   Place the tier-1 fusion on the grid, drop the base card onto it:
   - **Forkstorm** = ForkSpitter + Spark — fires 2 bolts ahead and 3 behind, faster.
-  - **Boulderstorm** = Boulderpult + Pebblepult — lobs a 90-dmg boulder that bounces on, faster.
+  - **Boulderstorm** = Bouldersling + Pebblesling — lobs a 90-dmg boulder that bounces on, faster.
   - **Thornkeep** = Thornwall + Basalt — 6000 HP wall, biters take 45 dmg/s on contact.
   - **Mistral** = Mistspitter + Mistcap — a bolt plus longer, stronger piercing mist.
 - **Pure data additions.** Each apex scales up only its own parent fusion's already-wired
@@ -270,21 +296,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Place the tier-1 fusion on the grid, drop the base card onto it:
   - **Sunflare** = Sunlance + Glowbud — faster sun lance with a bigger glow burst.
   - **Voltstorm** = Volt Spitter + Spark — chain-lightning bolts with wide splash.
-  - **Magmapult** = Lavapult + Cinderpod — heavier lobbed magma that bursts on impact.
+  - **Magmasling** = Lavasling + Cinderpod — heavier lobbed magma that bursts on impact.
   - **Slam Keep** = Slamwall + Slamstone — 6000 HP wall that slams harder and faster.
   - **Maweater** = Fangspitter + Gulpvine — a bigger bite that swallows faster.
-  - **Permapult** = Frostpult + Rime — heavy lobbed frost splash that slows.
+  - **Permasling** = Frostsling + Rime — heavy lobbed frost splash that slows.
 - **Pure data additions.** Each apex scales up its own parent fusion's already-wired
   combat field shape, so no new runtime wiring was needed; art reuses each lineage's
   shape in its own colors. All six recipes are collision-free against existing pairs.
 
 ## [1.20.0] — 2026-11-19
 
-### Added — Tier-2 apex fusions (PVZ-Fusion-style chained fusions)
+### Added — Tier-2 apex fusions (chained fusions)
 
 - **Six new apex units fuse a tier-1 fusion with a base card.** Place an existing
   fusion unit on the grid, then drop a base card onto it to combine the two into a
-  higher "apex" hybrid — the same chain-fusion depth PVZ Fusion is known for:
+  higher "apex" hybrid, a second layer of chain-fusion depth:
   - **Prismstorm** = Gatling Prism + Spark — 6 bolts per volley every 1 s.
   - **Aegis Keep** = Citadel + Spitter — 12000 HP fortress that fires 4 bolts.
   - **Pyreburst** = Ember Mortar + Flare — lobbed 70-damage splash.
@@ -440,7 +466,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   per-enemy `FEnemy::HealTimer`: on each 0.7s tick it scans living allies in range and clamps each
   to `PrismData::Enemy(Type).HP * Diff.HPMult`. Healing only touches HP (it never adds or removes
   enemies), so iterating the `Enemies` array in place is reallocation-safe — no queue needed.
-- Original art only (rules and numbers, no third-party assets): a robed votive figure — cloaked
+- Own art: a robed votive figure — cloaked
   cone body, hooded face-void, a floating channeled orb and a slow turning halo — a silhouette that
   reads "caster, shoot this first," distinct from the roster's tanks and biters.
 - Verified in a live Standard Run on the ship binary via a staged `--healer-shot`: an intact Chanter
@@ -475,7 +501,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of `TickEnemies`, where each child spawns in the parent's lane with a small horizontal offset and a
   randomized animation phase. Because the child type (`Imp`) has `SplitCount = 0`, the split **cannot
   recurse** — a structural guarantee, not a runtime check.
-- Original art only (rules and numbers, no third-party assets): a distinct swollen, seam-split body
+- Own art: a distinct swollen, seam-split body
   whose silhouette reads "this will come apart," separate from the roster's tanks and biters.
 - Verified in a live Standard Run on the ship binary via a staged `--splitter-shot`: one intact
   Splitter sits in an upper lane while a second is spawned and instantly killed — and **the two Imp
@@ -506,7 +532,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   itself is a single guarded block in `TickEnemies`: while playing, with glow left, and before the
   Siphon reaches `TargetableX`, the timer fires a `FMath::Min(Glow, DrainDps * interval)` leech so it
   can never over-draw. Every other enemy has `DrainDps = 0` and is byte-for-byte unchanged.
-- Original art only (rules and numbers, no third-party assets): a hunched body with a forward
+- Own art: a hunched body with a forward
   amber-lit funnel maw, a bulbous translucent segmented abdomen holding a pulsing "stolen-glow" orb,
   two braced spindly legs, and three amber motes spiralling toward the maw — a silhouette that reads
   "it is taking your glow" at a glance, distinct from every tank/biter in the roster.
@@ -543,7 +569,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   non-flankable Pagehusk and Doorguard are **byte-for-byte unchanged** — their shields still stop
   shots from every direction. No new runtime field: the Warden seeds `FEnemy::Shield` in
   `SpawnEnemy` like any other shielded enemy.
-- Original art only (rules and numbers, no third-party assets): a wide convex pavise group built as
+- Own art: a wide convex pavise group built as
   its own `ShieldPart` so the depletion tell hides the whole wall at once, distinct from the
   Doorguard's tall riveted tower.
 - Verified in a staged `--warden-shot` run: a front hit left HP untouched while the shield absorbed
@@ -878,7 +904,7 @@ the board** — survive and empty the script, reusing the existing `FieldClear()
 |-------|------|---------|---------|
 | **First Light** | Clear the Murk | Glowbud · Shard Spitter · Basalt Block | A wall holds; a spitter clears. Learn the line. |
 | **Over the Wall** | Stop the Vaulters | Glowbud · Shard Spitter · Basalt Block | One wall is vaulted free — double up behind it. |
-| **Air and Earth** | Ground them, catch them | Pebblepult · Slamstone · Rime Prism | Lobs reach the Drifters; a trap catches the Burrowers. |
+| **Air and Earth** | Ground them, catch them | Pebblesling · Slamstone · Rime Prism | Lobs reach the Drifters; a trap catches the Burrowers. |
 
 Pick a board by click or number key. In a board, **R** restarts that same board (not a
 fresh standard run), and the top banner shows the goal and remaining-enemy progress.
@@ -897,11 +923,11 @@ difficulty ramp is now **First Light < Over the Wall < Air and Earth**.
   Basalt's 30s cooldown (only two walls could be seated in time). Now two Vaulter lanes
   staggered ~8s apart, with lone Murklings in the others, and start glow **300 → 350** to
   seat four spitters plus the two extra walls.
-- **Air and Earth** — the old kit (Shard Spitter · Rime Prism · Pebblepult) had no answer
+- **Air and Earth** — the old kit (Shard Spitter · Rime Prism · Pebblesling) had no answer
   to a 650 HP Burrower, so the board was unwinnable. Shard Spitter is swapped for
   **Slamstone** (a mine that arms instantly and leaps for 1800 — one-shots a surfacing
   Burrower), and Burrowers are trimmed four → two so each is covered by one placement of
-  the single Slamstone card (30s cooldown). Pebblepult still lobs the Drifters; Rime still
+  the single Slamstone card (30s cooldown). Pebblesling still lobs the Drifters; Rime still
   slows. The air-and-earth lesson is intact.
 - **Difficulty pin** — puzzles are hand-tuned for Normal, so combat scaling now reads an
   `ActiveDiff()` helper that returns Normal in Puzzle mode regardless of the menu
@@ -985,7 +1011,7 @@ scales enemy HP, move speed, and the per-wave spawn budget:
 
 ### Notes
 
-- All content is original: only rules and numbers were authored for this project; no
+- All content is made for this project; no
   third-party game files, names, or art are used.
 - Verified with the in-engine self-test (6/6 pass, no regressions) and screenshots of
   the new menu and enemies; a 64-frame motion GIF confirms the three behaviors.

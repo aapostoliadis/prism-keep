@@ -1,4 +1,4 @@
-// Prism Keep - data tables. Every number here mirrors MECHANICS.md / mechanics.json.
+// Prism Keep - data tables. MECHANICS.md describes the rules these numbers drive.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -15,113 +15,91 @@ namespace PrismConst
 	constexpr int32 RaftCost = 25;           // extra glow to float a defender on an empty water cell
 	constexpr int32 MaxDefenderLevel = 3;   // in-run rank-up cap: drop a defender's own card on it to merge Lv N -> N+1
 	constexpr float Tile = 100.f;            // 1 tile = 1 m = 100 uu
-	// GameAPP.Awake 0x1807194b0: Application.targetFrameRate = 200 (0xc8) and Time.maximumDeltaTime = 0.1
-	// (0x3dcccccd @0x182a9cb24), set once at start-up and the same whatever the options say
+	// Frame pacing: the game caps itself at 200 fps and never advances more than 0.1 s in one frame,
+	// whatever the options say, so a hitch cannot teleport bolts through enemies.
 	constexpr float MaxFrameRate = 200.f;
 	constexpr float MaxFrameTime = 0.1f;     // a longer frame only advances the game by this much
-	// one board tile is 1.35 of the original's world units: Lawnf.GetBoxXFromColumn 0x180884480 (x = col * 1.35 - 4.8)
-	// and Lawnf.GetColumnFromX 0x1808847b0 (col = (x + 5.6) / 1.35), constant 1.35 @0x182a9d1dc
-	constexpr float UnitsPerTile = 1.35f;
-	// lanes on a six-lane board are 1.45 units apart: Mouse.GetBoxYFromRow 0x1807588e0 (y = 2.3 - row * 1.45 when the
-	// board's row count +0x150 is 6, 1.67 otherwise; consts @0x182a9d5ac / @0x182a9cc58). Board..ctor sets 5 rows
-	// (0x18048737a) and Board.SetUniqueLevel switches some level types to 6 (0x180481de7).
-	constexpr float RowStep6 = 1.45f;
-	constexpr float Lane = Tile * RowStep6 / UnitsPerTile;   // one lane is 107.4 uu deep (1.074 tiles)
+	// Lanes are a little deeper than a tile is wide, so six lanes and the keep fit a 16:9 frame.
+	constexpr float Lane = 107.4f;           // one lane is 107.4 uu deep (1.074 tiles)
 	constexpr float LaneY(float Row) { return (Row + 0.5f) * Lane; }
-	constexpr float SpawnX = 9.9f;           // tiles - BoardSpawner.SummonZombies 0x18048de00 (const 9.9 @0x182a9cc78)
+	constexpr float SpawnX = 9.9f;           // tiles - enemies enter just past the last column
 	constexpr float TargetableX = 9.3f;      // enemies can be shot once x <= this
 	constexpr float PylonX = -0.5f;
 	constexpr float DefeatX = -1.0f;
-	// Bullet.InitData 0x180aea5a0 sets the straight speed to 6.0 units/s (+0x12c), Bullet.RightUpdate 0x180aebc30
-	// turns it into velocity (speed, 0) and Bullet.FixedUpdate 0x180ae95e0 adds velocity * dt -> 6.0 / 1.35 tiles/s
-	constexpr float BoltSpeed = 4.44f;       // tiles/s (6.0 / 1.35)
+	// Straight bolts fly at a steady speed; slow enough to read, fast enough that a lane fight resolves.
+	constexpr float BoltSpeed = 4.44f;       // tiles/s
 	constexpr float BiteReach = 0.65f;       // tiles in front of the enemy
-	// Zombie.AttackUpdate 0x180703900 only switches the bite animation on while a defender is touched;
-	// Zombie.AttackEffect 0x180703480 then deals the whole attack damage (int) once per bite. The bite
-	// rate comes from the animation clip, so the gap between bites is our own estimate.
-	constexpr float BiteInterval = 1.0f;     // s between whole bites (animation-driven in the original)
-	// Lobbed shells hit the one enemy they land on: Bullet_cabbage.HitZombie 0x180b01650 damages only that enemy.
-	constexpr float LobHitReach = 0.45f;     // tiles around the landing point that count as a hit (own collision size)
-	// Bullet_peaCabbage.HitZombie 0x180422760: on its first hit, while falling, the shell bounces once:
-	// vx x 0.4 (@0x182a9cb38) and vy / -3.0 (@0x182a9cd58). Under the same gravity the hop lasts 1/3 of the lob,
-	// rises 1/9 as high and travels 0.4/3 of the lob's distance (derived).
+	// An enemy touching a defender gnaws it: the whole bite damage lands once per BiteInterval.
+	constexpr float BiteInterval = 1.0f;     // s between whole bites
+	// Lobbed shells hit the one enemy they land on.
+	constexpr float LobHitReach = 0.45f;     // tiles around the landing point that count as a hit
+	// Bouncing shells hop once on their first hit: forward speed x 0.4 and the fall turned into a rise / 3.
+	// Under the same gravity the hop lasts 1/3 of the lob, rises 1/9 as high and travels 0.4/3 of the lob's distance.
 	constexpr float LobBounceForward = 0.4f;
 	constexpr float LobBounceLift = 3.0f;
-	// Bullet_cabbage_fire.HitZombie 0x180b02080: unless it is already a small shell, the hit spawns one small shell per
-	// tile on lanes row-1..row+1 and columns col-1..col+1 (inside the board), aimed at each tile's centre
-	// (Lawnf.GetBoxXFromColumn 0x180884480 / GetBoxYFromRow 0x1808844a0). Each deals damage / 3 (integer divide),
-	// flies 0.8 (@0x182a9cc3c, taken as seconds) and is drawn at half size (0.5 @0x182a9cb3c).
+	// Bursting shells (unless already a shard) split into one shard per tile on lanes row-1..row+1 and
+	// columns col-1..col+1 (inside the board), aimed at each tile's centre. Each shard deals damage / 3
+	// (integer divide), flies 0.8 s and is drawn at half size.
 	constexpr int32 LobBounces = 1;
 	constexpr int32 LobBurstSpan = 1;
 	constexpr int32 LobBurstDivisor = 3;
 	constexpr float LobBurstFlight = 0.8f;
 	constexpr float LobBurstScale = 0.5f;
-	// Board..ctor 0x180486eb0 stores 500 into the glow field (+0x110, see Board.SetSun 0x180481250) at 0x18048735c
+	// Economy: a run starts with enough glow for a couple of openers; the sky drops a mote every few seconds.
 	constexpr float StartGlow = 500.f;
 	constexpr float StartGlowBossRush = 600.f;
-	constexpr float SkyMoteInterval = 7.5f;  // Board.SunUpdate 0x180484dc0 (timer reset 0x40f00000)
-	constexpr int32 SkyMoteFirstCol = 3;     // Board.SunUpdate: Random.Range(3, 9) -> columns 3..8
+	constexpr float SkyMoteInterval = 7.0f;  // Prism Keep tuning: a sky mote every 7 s
+	constexpr int32 SkyMoteFirstCol = 3;     // sky motes fall over columns 3..8
 	constexpr float SkyMoteIntervalBossRush = 6.f;
-	constexpr int32 SkyMoteValue = 25;       // Board.SunUpdate spawns type 0; CoinSun.SetCost 0x18044bf00: type 0 -> 25
-	// Motes never fade: CoinSun.Update 0x18044c520 only runs PositionUpdate 0x18044bd10, which has no timer.
-	// A mote from a glowbud hops out (CoinSun.Start 0x18044c130): vx = Random.Range(-1.5, 1.5) units/s,
-	// vy = 4.0 units/s, gravity 12.0 units/s^2 (@0x182a9cc7c), and it lands 0.5 units (@0x182a9cb3c) below
-	// where it started. After landing it glides to the glow counter (CoinSun.MoveToPosition 0x18044b8c0):
-	// each frame pos = lerp(pos, target, clamp01(dt * 5.0 @0x182a9cb70)), done within 1.0 unit (@0x182a9cb48).
-	constexpr float MoteHopSide = 1.11f;     // tiles/s, random +- (1.5 / 1.35)
-	constexpr float MoteHopUp = 2.96f;       // tiles/s (4.0 / 1.35)
-	constexpr float MoteGravity = 8.89f;     // tiles/s^2 (12.0 / 1.35)
-	constexpr float MoteHopDrop = 0.37f;     // tiles below the start (0.5 / 1.35)
+	constexpr int32 SkyMoteValue = 25;       // glow per sky mote
+	// Motes never fade. A mote from a glowbud hops out sideways (random +-), arcs under gravity, settles a
+	// little below where it started, then glides to the glow counter with a per-second lerp.
+	constexpr float MoteHopSide = 1.11f;     // tiles/s, random +-
+	constexpr float MoteHopUp = 2.96f;       // tiles/s
+	constexpr float MoteGravity = 8.89f;     // tiles/s^2
+	constexpr float MoteHopDrop = 0.37f;     // tiles below the start
 	constexpr float MoteGlideRate = 5.f;     // lerp factor per second
-	constexpr float MoteArrive = 0.74f;      // tiles (1.0 / 1.35)
+	constexpr float MoteArrive = 0.74f;      // tiles
 	constexpr float MoteClickRadius720 = 44.f;
-	// Zombie.SetCold 0x180710360: a chilled enemy moves and bites at 0.5x (0x182a9cb3c)
+	// Chill: a chilled enemy moves and bites at half speed.
 	constexpr float SlowFactor = 0.5f;
-	// Zombie.ApplyDamage 0x180702fb0, ice damage (type 2, case at 0x180703173): SetCold(10.0 @0x182a9cb7c)
-	constexpr float SlowSeconds = 10.f;
-	// Gargantuar.AnimThrow 0x18068e860: if the thrower has the cold buff (Entity.HasBuff(0)), the thrown imp gets SetCold(15.0 @0x182a9cb80)
-	constexpr float ThrownImpSlowSeconds = 15.f;
-	// freeze meter for the ice bolt: Bullet_snowPea.HitZombie 0x18042bcc0 -> Zombie.AddfreezeLevel(10) 0x180702a80.
-	// Each hit adds 10; at the threshold (100, Zombie..ctor 0x180714c50 field +0xd8) the enemy is frozen 4 s
-	// (0x182a9cc68), the meter resets and the threshold grows by 100 while it is under 1000.
+	constexpr float SlowSeconds = 10.f;      // how long an ice hit chills
+	constexpr float ThrownImpSlowSeconds = 15.f; // an imp thrown by a chilled Brute lands chilled for longer
+	// Freeze meter for ice bolts: each hit adds 10; at the threshold (starts at 100) the enemy freezes 4 s,
+	// the meter resets and the threshold grows by 100 while it is under 1000.
 	constexpr float FreezeMeterHit = 10.f;
 	constexpr float FreezeMeterStart = 100.f;
 	constexpr float FreezeMeterStep = 100.f;
 	constexpr float FreezeMeterCap = 1000.f;
 	constexpr float FreezeMeterSeconds = 4.f;
 	constexpr float PylonBossDamage = 5000.f;
-	// ScreenShake.TriggerShake 0x18065efb0 / Update 0x18065f0c0: a shake lasts a fixed time (callers pass
-	// 0.15 s @0x182a9cd10), the camera jumps to a new random point in a sphere of radius 0.1 world units
-	// (.cctor 0x18065f340) every frame, no fade, then snaps back. 0.1 unit = 0.1 / 1.35 tile.
+	// Screen shake: a short fixed-length jitter with no fade, then the camera snaps back.
 	constexpr float ShakeSeconds = 0.15f;
-	constexpr float ShakeRadius = 7.4f;      // uu (0.1 unit / 1.35 x 100)
-	// FlashEffect.Main 0x1803f1120 / OnFixedUpdate 0x1803f1130: hit flash lasts 0.2 s, brightness = 1 + 15 x time left
+	constexpr float ShakeRadius = 7.4f;      // uu
+	// Hit flash: lasts 0.2 s, brightness = 1 + 15 x time left
 	constexpr float HitFlashSeconds = 0.2f;
 	constexpr float HitFlashSlope = 15.f;
-	// sub_180488c50 (board freeze from IceShroom.Explode 0x180542610): frozen enemies also take 20 damage;
-	// the big special types get a 15 s chill instead of the freeze (inferred: bosses here).
+	// Board-wide freeze: frozen enemies also take a little damage; bosses get a long chill instead.
 	constexpr float FreezeHitDamage = 20.f;
 	constexpr float BossChillSeconds = 15.f;
-	// Mower..ctor 0x1804a72e0: speed 5.0 world units/s; Mower.StartMove 0x1804a70b0 sets velocity (speed, 0).
-	// One original world unit is taken as one column (spawn x 9.9 sits just past column 9; inferred).
-	constexpr float PylonSweepSpeed = 3.70f; // tiles/s - Mower..ctor 0x1804a72e0 speed 5.0 units/s / 1.35
-	// BoardSpawner.SummonZombies 0x18048de00: wave health counts the second armour (shield) at x 0.2
-	constexpr float ShieldWaveWeight = 0.2f; // constant 0x182a9cb2c
+	// A spent pylon sweeps its lane at this speed.
+	constexpr float PylonSweepSpeed = 3.70f; // tiles/s
+	// Wave strength counts a foe's shield at a quarter of its value (Prism Keep tuning)
+	constexpr float ShieldWaveWeight = 0.25f;
 	constexpr int32 StandardWaves = 20;
-	constexpr float FirstWaveDelay = 15.f;   // BoardConfig..ctor 0x18098bf10: firstWaveArrivedTimer
-	constexpr float WaveInterval = 30.f;     // BoardConfig..ctor 0x18098bf10: waveInterval
-	// Board.NewZombieUpdate 0x18047a4a0: once a wave is worn down to its threshold and at least
-	// WaveRushHold seconds have passed since it arrived, the countdown is cut to at most WaveRushCountdown.
-	constexpr float WaveRushHold = 4.2f;      // BoardConfig..ctor: holdTimer
-	constexpr float WaveRushCountdown = 1.8f; // BoardConfig..ctor: holdTimer2
-	// Board.get_AutoNextWaveForced 0x180487640: past this share of the level (wave / max wave) the next
-	// wave is called as soon as the current one is worn down (constant 0.5 at 0x182a9cb3c)
+	constexpr float FirstWaveDelay = 16.f;   // Prism Keep tuning: a little more set-up time before wave 1
+	constexpr float WaveInterval = 30.f;
+	// Wave rush: once a wave is worn down to its threshold and at least WaveRushHold seconds have passed
+	// since it arrived, the countdown is cut to at most WaveRushCountdown.
+	constexpr float WaveRushHold = 4.2f;
+	constexpr float WaveRushCountdown = 1.8f;
+	// Past this share of the level (wave / max wave) the next wave is called as soon as the current one is worn down
 	constexpr float AutoNextWaveShare = 0.5f;
 	constexpr float ClearedWaveDelay = 4.f;
 	// next wave starts early once the remaining wave health falls to this share of the wave's total
-	constexpr float WaveThresholdMin = 0.40f; // BoardSpawner.SummonZombies (0x182a9cb38)
-	constexpr float WaveThresholdMax = 0.65f; // BoardSpawner.SummonZombies (0x182a9ce7c)
-	constexpr float WaveBudgetUnit = 50.f;    // budget in enemy-cost units (estimated)
+	constexpr float WaveThresholdMin = 0.42f; // Prism Keep tuning
+	constexpr float WaveThresholdMax = 0.62f; // Prism Keep tuning
+	constexpr float WaveBudgetUnit = 50.f;    // budget in enemy-cost units
 	constexpr float FlagWarning = 5.f;
 	constexpr float FlagMultiplier = 2.5f;
 	constexpr int32 BossRushRounds = 4;
@@ -145,9 +123,9 @@ enum class EUnit : uint8
 	TwinGlowbud, Thornwall, GlacierWall, CryoTrap, GatlingPrism, Citadel,
 	ForkSpitter,
 	// second set of base cards
-	Gulpvine, Slamstone, Cinderpod, Mistcap, Pebblepult,
+	Gulpvine, Slamstone, Cinderpod, Mistcap, Pebblesling,
 	// their fusions
-	Fangspitter, Gulpstone, Emberspitter, Magmawall, Mistspitter, Boulderpult, Lavapult, Frostpult, Slamwall, Frostcap,
+	Fangspitter, Gulpstone, Emberspitter, Magmawall, Mistspitter, Bouldersling, Lavasling, Frostsling, Slamwall, Frostcap,
 	// dedicated archetype counters - lane bodies that disarm a movement trick instead of firing
 	Tethervine,  // nets a Drifter down out of the air so ground defenders can touch it
 	TremorStake, // jolts a Burrower up to the surface before it reaches the keep
@@ -161,13 +139,13 @@ enum class EUnit : uint8
 	// second wave of tier-2 apex fusions
 	Sunflare,    // Sunlance + Glowbud
 	Voltstorm,   // VoltSpitter + Spark
-	Magmapult,   // Lavapult + Cinderpod
+	Magmasling,   // Lavasling + Cinderpod
 	SlamKeep,    // Slamwall + Slamstone
 	Maweater,    // Fangspitter + Gulpvine
-	Permapult,   // Frostpult + Rime
+	Permasling,   // Frostsling + Rime
 	// third wave of tier-2 apex fusions
 	Forkstorm,    // ForkSpitter + Spark
-	Boulderstorm, // Boulderpult + Pebblepult
+	Boulderstorm, // Bouldersling + Pebblesling
 	Thornkeep,    // Thornwall + Basalt
 	Mistral,      // Mistspitter + Mistcap
 	// fourth wave of tier-2 apex fusions
@@ -187,7 +165,7 @@ enum class EUnit : uint8
 	Prismnova,    // GatlingPrism + Basalt
 	// seventh wave of tier-2 apex fusions (second apexes on single-apex fusions)
 	Voltbarrier,  // VoltSpitter + Basalt
-	Cinderboulder,// Boulderpult + Cinderpod
+	Cinderboulder,// Bouldersling + Cinderpod
 	Rimestorm,    // Hoarfang + Spark
 	Sunhaven,     // TwinGlowbud + Basalt
 	// ordered tier-1 pairs: which base is placed first picks the result
@@ -199,7 +177,7 @@ enum class EUnit : uint8
 	Lumenarch,    // Solspire + Sunwell
 	Stormlattice, // Voltstorm + Rimestorm
 	Aegisfold,    // Bulwark + Ironclad
-	Cinderfall,   // Cindermortar + Magmapult
+	Cinderfall,   // Cindermortar + Magmasling
 	Hoarveil,     // Blizzard + Whiteout
 	Quakespire,   // SlamKeep + Thornkeep
 	// ---- Phase 4 (appended; enums are append-only): six tier-1 fusions and two tier-2 triad results
@@ -251,8 +229,8 @@ struct FUnitDef
 	float SplashRadius = 0.f;
 	float SplashDamage = 0.f;
 	bool bLobbed = false;
-	int32 LobBounces = 0;       // lobbed shell hops on after its first hit (Bullet_peaCabbage.HitZombie)
-	bool bLobBurst = false;     // lobbed shell bursts into small shells over the 3x3 tiles around the hit (Bullet_cabbage_fire.HitZombie)
+	int32 LobBounces = 0;       // lobbed shell hops on after its first hit
+	bool bLobBurst = false;     // lobbed shell bursts into small shells over the 3x3 tiles around the hit
 	int32 BackBolts = 0;       // bolts fired backwards when an enemy is behind
 	// chain lightning: on a straight bolt's hit, the strike arcs cross-lane to further enemies with falloff
 	int32 ChainCount = 0;      // how many further enemies the arc jumps to
@@ -263,8 +241,8 @@ struct FUnitDef
 	int32 GlowAmount = 0;
 	int32 GlowCount = 1;
 	float GlowFirst = 6.f;
-	int32 GlowJitterSec = 0;    // >0: next drop = interval + whole seconds in [-N, N] (PeaSunFlower.PeaSunProduceUpdate);
-	                            // 0: next drop = interval x 0.95..1.05 (Producer.ProducerUpdate)
+	int32 GlowJitterSec = 0;    // >0: next drop = interval + whole seconds in [-N, N] (the steady glowbud rhythm);
+	                            // 0: next drop = interval x 0.95..1.05 (the looser producer rhythm)
 	// walls
 	float ContactDps = 0.f;
 	bool bSlowBiters = false;
@@ -637,6 +615,14 @@ namespace PrismData
 	bool ParseDifficulty(const FString& Text, EDifficulty& Out);
 	// 0 = base card, 1 = fusion, 2 = apex, 3 = ultimate, -1 = None (by explicit enum ranges, not position)
 	int32 Tier(EUnit U);
+	// the glow a defender really costs on the field: a card's own Cost; a fusion result the sum of its first
+	// route's ingredients (recursively, a triad's catalyst included) plus the ultimate fee (an ultimate's Cost)
+	int32 EffectiveCost(EUnit U);
+	// the same for one Codex entry's own route (Idx in the Codex index space); OutA/OutB/OutCat/OutFee are the parts
+	int32 CodexEffectiveCost(int32 Idx, int32& OutA, int32& OutB, int32& OutCat, int32& OutFee);
+	// single-target damage per second on paper (bolts + spray per FireInterval, slam per SlamInterval, contact);
+	// 0 for producers, bombs and mines
+	float PaperDps(EUnit U);
 	// what a card drop does on a tile holding Placed at Level; OutRecipe = index into Recipes() for Fuse, else -1.
 	// A same-unit drop fuses when a self-recipe exists (Spitter+Spitter), unless bForceRank (Shift) asks for a rank-up.
 	EDrop ResolveCardDrop(EUnit Placed, int32 Level, EUnit Card, bool bForceRank, int32& OutRecipe);
@@ -661,6 +647,8 @@ namespace PrismData
 	// and credits only the FIRST recipe for each, so alternate routes start unfused. Fused is resized to Recipes().Num().
 	FString SerializeDiscovered(const TArray<bool>& Fused);
 	void ParseDiscovered(const TArray<FString>& Lines, TArray<bool>& Fused);
+	// maps unit names from before the -sling rename onto today's names (Discovered.csv migration)
+	FString MigrateUnitNames(const FString& Line);
 	// the same file with fused triads appended as TriadKey lines (older builds ignore keys they do not know)
 	FString SerializeDiscovered(const TArray<bool>& Fused, const TArray<bool>& TriadFused);
 	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused);

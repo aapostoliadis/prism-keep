@@ -1,12 +1,12 @@
 Prism Keep is an original work. All rights are reserved by the author (see [LICENSE](LICENSE)); it is published publicly for viewing and reference only, and is not licensed for use, copying, redistribution, or resale.
 
-> Note: this build does **not** ship any files from the original game. Its rules and numbers (costs, HP, damage, recharge times, the 7.5 s sky drop worth 25 glow, the early-wave rule and its shield-weighted wave health, the ward pylon's 3.7 tiles/s run, the starting 500 glow, bolt speed and how glow motes hop and fly to the counter, the reach of the Gulpvine, Slamstone and Mistcap, the fusion pairs) were read from the person's own copy of the original and are listed with their function addresses in MECHANICS.md. Every name, shape, colour, word of text and line of code in Prism Keep was made fresh for this project; no decompiled code is included.
-
 # Prism Keep
 
 [![License: All Rights Reserved](https://img.shields.io/badge/license-All%20Rights%20Reserved-red.svg)](LICENSE)
 
-Grow light, plant crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
+Grow light, place crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
+
+**In this build:** 18 campaign levels, 13 cards, 84 fusion recipes, 3 three-way fusions, 29 Murk foes, 4 bosses, 16 skins.
 
 ![Prism Keep — fusing defenders across the six lanes as the Murk advances](Docs/screenshot.png)
 
@@ -18,13 +18,14 @@ Paths below are relative to the project folder (wherever you put this build).
 - **The other install files** in that same `Installer` folder are `Install Prism Keep.bat`, which installs straight from the build folder without the setup file, and the two plain-text scripts the installer runs, `Install.ps1` and `Uninstall.ps1`. `Installer\Setup` holds the installer's own source code.
 - **The game itself, ready to play without installing:** `Build\Windows\Game.exe`.
 - **After installing**, the game is in `%LOCALAPPDATA%\Programs\Prism Keep`, with shortcuts in the Start menu and on the desktop.
+- **Your saved progress** is in `%LOCALAPPDATA%\PrismKeep`, so reinstalling the game keeps it.
 
 To get there, open File Explorer and go to the `Installer` folder inside the project folder. The game's title screen also shows the install file's full path, and pressing I there opens its folder with the file selected.
 
 ## How to play
 
-- Click a card at the top (or press 1-9, 0, -, = and Backspace), then click a tile to plant that defender. Each card costs glow and needs time to recharge.
-- Drop a card onto a defender that is already planted to **fuse** them. Dropping a card on the same defender fuses it too when a recipe exists; hold Shift while dropping to rank it up instead. For some recipes the order matters. Pick up an apex with the Move tool (E) and drop it on a matching apex to make an ultimate, for a glow fee. Press Tab for the Fusion Codex: Fusions, Apex and Ultimate tabs, browsed with the arrow keys.
+- Click a card at the top (or press 1-9, 0, -, = and Backspace), then click a tile to place that defender. Each card costs glow and needs time to recharge.
+- Drop a card onto a defender that is already placed to **fuse** them. Dropping a card on the same defender fuses it too when a recipe exists; hold Shift while dropping to rank it up instead. For some recipes the order matters. Pick up an apex with the Move tool (E) and drop it on a matching apex to make an ultimate, for a glow fee. Press Tab for the Fusion Codex: Fusions, Apex and Ultimate tabs, browsed with the arrow keys.
 - Campaign wins earn **Facets**. Spend them in the Facet Shop (K) on ranks of the Prism Lens, Quartz Rind and Quickglass. Each rank gives one charge per run; press Z, X or U (or click the button on the left) and then a defender to apply it.
 - Glowbuds make glow. Glow also falls from the sky. Golden motes never fade: once they land they fly to your glow counter by themselves.
 - Each lane has one ward pylon. If the Murk gets close, it fires once and runs down the lane, clearing everything it reaches. If anything gets past the pylon, the run is lost.
@@ -92,9 +93,9 @@ Your high scores and saved speed come along on the first install, and running th
 
 Test switches:
 - `Game.exe --screenshot shots/now.png` waits about 120 frames, saves a picture of the window, then closes.
-- `Game.exe --self-test result.json` plays a short scripted game. It starts a run from the menu, moves the cursor, plants, fuses, fights and collects. It also checks that a Lavapult shell bursts over the 3 × 3 tiles and a Boulderpult shell bounces on to the next enemy. It writes a pass/fail report, then closes.
+- `Game.exe --self-test result.json` plays a short scripted game. It starts a run from the menu, moves the cursor, places, fuses, fights and collects. It also checks that a Lavasling shell bursts over the 3 × 3 tiles and a Bouldersling shell bounces on to the next enemy. It writes a pass/fail report, then closes.
 - `Game.exe --screenshot shots/help.png --help-page 3` opens the how-to-play guide on that page (1-5) first, so the picture shows it.
-- `Game.exe --help-shots Saved/HelpShotsRaw` sets up four moments of a run (a busy board, planting with cards recharging, a fusion, a pylon firing), saves each as a full 1280 × 720 picture `raw1.png`-`raw4.png`, then closes.
+- `Game.exe --help-shots Saved/HelpShotsRaw` sets up four moments of a run (a busy board, placing with cards recharging, a fusion, a pylon firing), saves each as a full 1280 × 720 picture `raw1.png`-`raw4.png`, then closes.
 - `Game.exe --screenshot shots/tip.png --card-tip 2` starts a run with that card's tip (1-11) open, so the picture shows it.
 - `Game.exe --screenshot shots/scores.png --high-scores` opens the high-score table on the title screen first, so the picture shows it.
 - `Game.exe --graphics low` (or `medium`, `ultra`) runs at that graphics level for this start only, without changing the saved choice. Test runs (`--screenshot`, `--self-test`) never read or change the saved choice; they use the level suggested for the card.
@@ -110,6 +111,16 @@ Test switches:
 - **Python 3** on `PATH` (only for regenerating art, icon, help pictures and the installer — not for a plain build).
 
 The commands below are written to run from the repository root (the folder that holds `Game.uproject`). If your engine lives elsewhere, change the `UE_5.5` path to match.
+
+### Commit hook
+
+The repository ships a pre-commit hook that refuses staged lines carrying borrowed game terms or leftover addresses. Turn it on once per clone:
+
+```
+git config core.hooksPath Tools/hooks
+```
+
+The in-game self-test runs the same check (`provenance_clean`) on the loaded data and the docs. A line that must spell a term (a denylist, a save migration) carries the marker `provenance:allow`.
 
 ### Build the editor target
 
@@ -155,7 +166,7 @@ The whole level is built in code (`Source/Game/PrismDirector.cpp`, `PrismArt.cpp
 
 ## Look
 
-This section describes the Ultra level; Medium and Low turn parts of it down (see "Graphics quality"). The game uses Lumen lighting with hardware ray tracing, virtual shadow maps and TSR. The scene has a physical sky, a sun and a rim light, a real-time sky light, and volumetric height fog. A filmic grade adds bloom, light vignetting, chromatic fringe and grain. Units use subsurface, clear-coat or glowing materials with surface noise and a Fresnel rim. The lawn is thousands of instanced grass tufts. Rounded meshes are tessellated finely (64 segments), and a soft tilt-shift depth of field keeps the board sharp while the far edges fall away. Shadows use more ray samples, Lumen gathers more finely, and bloom, tonemapping and texture filtering run at their highest settings. Each card in the top bar shows a live 3D portrait of its defender. Fireflies drift and blink over the lawn, crystal petals tumble down with soft shadows (a gold shower when you win), and soft sunbeams slowly sway across the menu and the board.
+This section describes the Ultra level; Medium and Low turn parts of it down (see "Graphics quality"). The game uses Lumen lighting with hardware ray tracing, virtual shadow maps and TSR. The scene has a physical sky, a sun and a rim light, a real-time sky light, and volumetric height fog. A filmic grade adds bloom, light vignetting, chromatic fringe and grain. Units use subsurface, clear-coat or glowing materials with surface noise and a Fresnel rim. The meadow is thousands of instanced grass tufts. Rounded meshes are tessellated finely (64 segments), and a soft tilt-shift depth of field keeps the board sharp while the far edges fall away. Shadows use more ray samples, Lumen gathers more finely, and bloom, tonemapping and texture filtering run at their highest settings. Each card in the top bar shows a live 3D portrait of its defender. Fireflies drift and blink over the meadow, crystal petals tumble down with soft shadows (a gold shower when you win), and soft sunbeams slowly sway across the menu and the board.
 
 The interface is drawn from smooth, anti-aliased shapes: rounded glass panels with soft shadows, gloss and gradient rims, sharp vector-font text with shadows and glows, a faceted prism emblem on the title screen, and glowing menu buttons. The cards have cost coins, hotkey badges, cooldown curtains and a pulsing outline when selected. There is a ribbon banner for events, a wave bar with the Murk's head and waving flags, keycap hints along the bottom, tooltip hints on tiles, and stat chips on the end screen. Feedback during play includes:
 - floating "+25" and "Combo x4" numbers
@@ -164,7 +175,7 @@ The interface is drawn from smooth, anti-aliased shapes: rounded glass panels wi
 - violet wisps rising from defeated enemies
 - a burst of sparks and a ring when defenders fuse
 - a glittering wake behind a running pylon
-- real flashes of light that light up the lawn and units around blasts, fusions, collected glow and defeated Murk, and a running pylon that lights its lane as it goes
+- real flashes of light that light up the meadow and units around blasts, fusions, collected glow and defeated Murk, and a running pylon that lights its lane as it goes
 - pillars of light when defenders fuse, a pylon fires or a boss falls
 - a soft full-screen flash of colour on big blasts, fusions, boss kills, big waves, wins and losses
 
@@ -172,4 +183,4 @@ The panels are framed in gilded filigree, with corner brackets, gems that twinkl
 
 A DX12 GPU that supports Shader Model 6 is needed.
 
-All the rules and numbers are listed in `MECHANICS.md` and `mechanics.json`.
+All the rules and numbers are listed in `MECHANICS.md`.

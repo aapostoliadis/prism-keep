@@ -8,7 +8,7 @@
 // Every sound in the game. All of them are synthesised in code at start-up (PrismAudio.cpp).
 enum class ESfx : uint8
 {
-	Plant, Fuse, Shoot, Hit, Lob, Mist, Boom, Freeze, Bite, Smash, Pop, Pylon,
+	Place, Fuse, Shoot, Hit, Lob, Mist, Boom, Freeze, Bite, Smash, Pop, Pylon,
 	Collect, SkyMote, Horn, Warn, Win, Lose, Click, Error, Shovel, Ready, Count
 };
 

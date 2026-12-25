@@ -128,7 +128,7 @@ namespace PrismArtLocal
 
 	// ------------------------------------------------------------------ shared bits
 
-	// planted base: soil mound, pebbles and grass tufts
+	// rooted base: soil mound, pebbles and grass tufts
 	void Soil(FArt& F, float R = 1.f)
 	{
 		F.Part(EShape::Dome, FVector(0, 0, -3), FVector(0.7f * R, 0.66f * R, 0.15f * R), FLinearColor(0.17f, 0.1f, 0.05f), R0, -1, EMat::Matte, false);
@@ -185,7 +185,7 @@ namespace PrismArtLocal
 			F.Part(EShape::Leaf, FVector(0, 0, Z), FVector(Len, Len * 0.55f, Len * 0.5f), k % 2 ? LeafD : LeafG, FRotator(Lift + (k % 3) * 6.f, Yaw0 + k * 360.f / N, 0), G);
 	}
 
-	// swaying plant stem; returns the sway pivot (head goes at Base + (0,0,H))
+	// swaying stem; returns the sway pivot (head goes at Base + (0,0,H))
 	int32 Stalk(FArt& F, const FVector& Base, float H, float Thick, const FLinearColor& Col, float Phase, float Lean = 0.f)
 	{
 		const int32 Sway = F.Group(Base, FRotator(0, 0, Lean));
@@ -294,7 +294,7 @@ namespace PrismArtLocal
 		}
 	}
 
-	void GlowbudPlant(FArt& F, const FLinearColor& C, bool bTwin)
+	void GlowbudBody(FArt& F, const FLinearColor& C, bool bTwin)
 	{
 		Soil(F, bTwin ? 1.1f : 1.f);
 		LeafRing(F, -1, 2.f, 6, 0.36f, 10.f, 20.f);
@@ -355,10 +355,10 @@ namespace PrismArtLocal
 		return FVector(FMath::Cos(Az) * FMath::Cos(El) * 34.f, FMath::Sin(Az) * FMath::Cos(El) * 37.f * W, H * 0.5f + FMath::Sin(El) * 40.f * H / 90.f);
 	}
 
-	// ------------------------------------------------------------------ catapults
+	// ------------------------------------------------------------------ slings
 
-	// round catapult body with a throwing arm; returns the bowl pivot (put the ammo there)
-	int32 Pult(FArt& F, const FLinearColor& C, const FLinearColor& Bowl)
+	// round sling body with a throwing arm; returns the bowl pivot (put the ammo there)
+	int32 Sling(FArt& F, const FLinearColor& C, const FLinearColor& Bowl)
 	{
 		Soil(F, 1.05f);
 		LeafRing(F, -1, 3.f, 6, 0.36f, 8.f, 10.f);
@@ -427,13 +427,13 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 
 	switch (Type)
 	{
-	case EUnit::Glowbud: GlowbudPlant(F, C, false); break;
-	case EUnit::TwinGlowbud: GlowbudPlant(F, C, true); break;
-	case EUnit::Sunwell: GlowbudPlant(F, C, true); break;
+	case EUnit::Glowbud: GlowbudBody(F, C, false); break;
+	case EUnit::TwinGlowbud: GlowbudBody(F, C, true); break;
+	case EUnit::Sunwell: GlowbudBody(F, C, true); break;
 	case EUnit::Glowcairn:
 	case EUnit::Sunhaven:
 	{
-		GlowbudPlant(F, C, true);
+		GlowbudBody(F, C, true);
 		// a protective ring of basalt standing stones -- the "haven" -- drawn in the Accent
 		// colour, so Sunhaven reads apart from its bare twin Sunwell at a glance.
 		for (int32 k = 0; k < 6; ++k)
@@ -829,34 +829,34 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 		break;
 	}
 
-	case EUnit::Pebblepult:
+	case EUnit::Pebblesling:
 	{
-		const int32 Cup = Pult(F, C, FLinearColor(0.4f, 0.3f, 0.18f));
+		const int32 Cup = Sling(F, C, FLinearColor(0.4f, 0.3f, 0.18f));
 		F.Part(EShape::RockB, FVector(0, 0, 3), FVector(0.13f), FLinearColor(0.5f, 0.47f, 0.42f), R0, Cup);
 		break;
 	}
 	case EUnit::Cinderboulder:
 	case EUnit::Boulderstorm:
-	case EUnit::Boulderpult:
+	case EUnit::Bouldersling:
 	{
-		const int32 Cup = Pult(F, C, FLinearColor(0.3f, 0.32f, 0.36f));
+		const int32 Cup = Sling(F, C, FLinearColor(0.3f, 0.32f, 0.36f));
 		F.Part(EShape::RockC, FVector(0, 0, 5), FVector(0.17f), FLinearColor(0.42f, 0.42f, 0.46f), R0, Cup);
 		F.Part(EShape::Bush, FVector(0, 0, 11), FVector(0.06f), Moss, R0, Cup, EMat::Matte, false);
 		break;
 	}
-	case EUnit::Magmapult:
-	case EUnit::Lavapult:
+	case EUnit::Magmasling:
+	case EUnit::Lavasling:
 	{
-		const int32 Cup = Pult(F, C, FLinearColor(0.2f, 0.12f, 0.1f));
+		const int32 Cup = Sling(F, C, FLinearColor(0.2f, 0.12f, 0.1f));
 		const int32 Lava = F.Part(EShape::Sphere, FVector(0, 0, 4), FVector(0.15f), FLinearColor(2.4f, 0.8f, 0.12f), R0, Cup, EMat::Glow, false);
 		F.AnimPart(Lava, EAnim::Pulse, 0.12f, 2.f);
 		F.Part(EShape::Drop, FVector(0, 0, 13), FVector(0.06f, 0.06f, 0.1f), FLinearColor(2.6f, 1.3f, 0.2f), R0, Cup, EMat::Glow, false);
 		break;
 	}
-	case EUnit::Permapult:
-	case EUnit::Frostpult:
+	case EUnit::Permasling:
+	case EUnit::Frostsling:
 	{
-		const int32 Cup = Pult(F, C, FLinearColor(0.7f, 0.85f, 1.f));
+		const int32 Cup = Sling(F, C, FLinearColor(0.7f, 0.85f, 1.f));
 		F.Part(EShape::Gem, FVector(0, 0, 6), FVector(0.12f, 0.12f, 0.2f), Alpha(FLinearColor(0.8f, 0.95f, 1.f), 0.8f), FRotator(20, 0, 30), Cup, EMat::Ghost, false);
 		F.Part(EShape::Sphere, FVector(0, 0, 5), FVector(0.06f), FLinearColor(0.5f, 1.1f, 2.f), R0, Cup, EMat::Glow, false);
 		break;
@@ -936,7 +936,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	case EUnit::Frostwick:
 	case EUnit::Hoarlight:
 	{
-		GlowbudPlant(F, C, Type == EUnit::Hoarlight);
+		GlowbudBody(F, C, Type == EUnit::Hoarlight);
 		// a crown of rime shards around the bloom: the cold glow that numbs whatever bites it
 		const int32 NShard = Type == EUnit::Hoarlight ? 7 : 5;
 		for (int32 k = 0; k < NShard; ++k)
@@ -1003,7 +1003,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	}
 	case EUnit::Skipshard:
 	{
-		const int32 Cup = Pult(F, C, FLinearColor(0.55f, 0.5f, 0.62f));
+		const int32 Cup = Sling(F, C, FLinearColor(0.55f, 0.5f, 0.62f));
 		// a flat, faceted skipping stone that glints between hops
 		F.Part(EShape::Gem, FVector(0, 0, 4), FVector(0.16f, 0.16f, 0.07f), Mix(Ac, White, 0.25f), FRotator(0, 30, 0), Cup, EMat::Gloss, false);
 		const int32 Glint = F.Part(EShape::Sphere, FVector(2, 0, 7), FVector(0.03f), Mul(Ac, 2.2f), R0, Cup, EMat::Glow, false);
@@ -1012,7 +1012,7 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 	}
 	case EUnit::Quarrystone:
 	{
-		const int32 Cup = Pult(F, C, FLinearColor(0.34f, 0.31f, 0.28f));
+		const int32 Cup = Sling(F, C, FLinearColor(0.34f, 0.31f, 0.28f));
 		F.Part(EShape::RockC, FVector(0, 0, 6), FVector(0.2f), FLinearColor(0.46f, 0.43f, 0.4f), R0, Cup);
 		F.Part(EShape::RockB, FVector(4, 4, 13), FVector(0.08f), FLinearColor(0.52f, 0.48f, 0.42f), R0, Cup, EMat::Matte, false);
 		F.Part(EShape::Cube, FVector(0, 0, 1), FVector(0.03f, 0.24f, 0.03f), Mul(Ac, 1.6f), R0, Cup, EMat::Glow, false);
@@ -1781,7 +1781,7 @@ void APrismDirector::BuildWorld()
 		L->SetVolumetricScatteringIntensity(1.2f);
 		L->MarkRenderStateDirty();
 	}
-	// a weak cool rim from behind keeps silhouettes readable against the lawn
+	// a weak cool rim from behind keeps silhouettes readable against the meadow
 	if (ADirectionalLight* RimL = W->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-18.f, 200.f, 0.f), FVector(0, 0, 800)), SP))
 	{
 		RimL->GetLightComponent()->SetMobility(EComponentMobility::Movable);
@@ -1848,7 +1848,7 @@ void APrismDirector::BuildWorld()
 		Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 	}
 
-	// the width-dependent board (lawn, surroundings, murk zone, keep) lives in BuildField so a
+	// the width-dependent board (meadow, surroundings, murk zone, keep) lives in BuildField so a
 	// mode change can re-lay it at the chosen width; the pylons below are width-independent and stay here
 	BuildField();
 
@@ -1894,7 +1894,7 @@ void APrismDirector::BuildField()
 
 	FRandomStream S(20261103);
 
-	// ---- ground and lawn
+	// ---- ground and meadow
 	APrismPiece* G = NewPiece(FVector::ZeroVector);
 	if (!G) return;
 	GrassPiece = G;   // the graphics setting turns grass shadows off on Low
@@ -1916,7 +1916,7 @@ void APrismDirector::BuildField()
 		for (int32 c = 0; c < FieldCols; ++c)
 		{
 			const bool bAlt = ((r + c) % 2) == 0;
-			// campaign boards re-skin the tiles: flooded lanes, roof slate, a darker night lawn, a grey fog lawn
+			// campaign boards re-skin the tiles: flooded lanes, roof slate, a darker night meadow, a grey fog meadow
 			if (IsWater(r))
 			{
 				const FLinearColor WC = Mul(bAlt ? FLinearColor(0.05f, 0.2f, 0.38f) : FLinearColor(0.07f, 0.25f, 0.45f), S.FRandRange(0.94f, 1.06f));
@@ -1965,7 +1965,7 @@ void APrismDirector::BuildField()
 				G->AddCarpet(Assets, GS[k], Carpet[k][sh], Mul(Shade[sh], 1.f + 0.08f * k), EMat::Matte, true);
 	}
 
-	// ---- behind the lawn: curb, flagstone path, fence, hedge, trees
+	// ---- behind the meadow: curb, flagstone path, fence, hedge, trees
 	for (int32 i = 0; i < 26; ++i)
 	{
 		const float X = -150.f + i * 50.f;
@@ -2019,7 +2019,7 @@ void APrismDirector::BuildField()
 	for (int32 i = 0; i < 18; ++i)
 		F.Deco(EShape::BushB, FVector(-300.f + i * 100.f + S.FRandRange(-30.f, 30.f), -420.f, 20.f), FVector(1.8f, 1.2f, 1.4f), Mul(FLinearColor(0.08f, 0.24f, 0.08f), S.FRandRange(0.8f, 1.1f)), R0, -1, EMat::Matte, false);
 
-	// ---- in front of the lawn: flower bed and stones
+	// ---- in front of the meadow: flower bed and stones
 	F.Deco(EShape::Cube, FVector(450, 709, -4.5f), FVector(16.f, 0.9f, 0.1f), FLinearColor(0.22f, 0.13f, 0.07f), R0, -1, EMat::Matte, false);
 	for (int32 i = 0; i < 30; ++i)
 	{

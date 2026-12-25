@@ -59,7 +59,7 @@ public:
 	// animate a pivot (or a part when bPart) around its rest pose
 	void Anim(int32 Index, EAnim Kind, float Amp, float Freq, float Phase = 0.f, bool bPart = false);
 
-	void Flash(float Seconds = 0.2f);    // FlashEffect.Main 0x1803f1120: 0.2 s
+	void Flash(float Seconds = 0.2f);    // hit flash, 0.2 s by default
 	void SetPartVisible(int32 Index, bool bVisible);
 	void SetGroupVisible(int32 Index, bool bVisible);
 	void SetPartColor(int32 Index, const FLinearColor& Color);

@@ -13,7 +13,7 @@ public:
 	virtual void StartupModule() override
 	{
 		static const TCHAR* Switches[] = { TEXT("screenshot"), TEXT("self-test"), TEXT("help-page"), TEXT("card-tip"), TEXT("help-shots"), TEXT("puzzle-test"), TEXT("puzzle-test-shot"), TEXT("mode-test"), TEXT("trial"), TEXT("curio"), TEXT("vigil"), TEXT("respite-shot"),
-			TEXT("mode-test-shot"), TEXT("level"), TEXT("boss"), TEXT("boss-shot"), TEXT("belt-shot"), TEXT("modes-shot"), TEXT("modes-tab"), TEXT("title-shot-720") };
+			TEXT("mode-test-shot"), TEXT("level"), TEXT("boss"), TEXT("boss-shot"), TEXT("belt-shot"), TEXT("modes-shot"), TEXT("modes-tab"), TEXT("title-shot-720"), TEXT("confirm-shot") };
 
 		TArray<FString> Tok;
 		const TCHAR* Str = FCommandLine::Get();

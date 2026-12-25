@@ -19,7 +19,7 @@ Thesis: **you over-delivered on content and under-delivered on legibility.** Eve
 
 **What exists:** `FuseResult(Placed, Card)` (PrismData.cpp:647) fuses a dropped base card onto a placed defender; ~53 recipes, all **unordered** (`bOrdered=false`), in two tiers (tier-1 = two base cards; apex tier-2 = a placed tier-1 fusion + a dropped base card). Fusion is **free** — you pay only for the dropped base card; apex units have no Cost/Cooldown and can *only* be produced by fusing. This is the game's crown jewel and it's entirely undiscoverable.
 
-**The problem:** a new player plants Spitter, plants another, and never learns Spitter+Spitter→Twin Spitter→Fork Spitter→Gatling Prism→(apex) Prismstorm. Two-thirds of the roster is unreachable by anyone who doesn't already know the recipes.
+**The problem:** a new player places Spitter, places another, and never learns Spitter+Spitter→Twin Spitter→Fork Spitter→Gatling Prism→(apex) Prismstorm. Two-thirds of the roster is unreachable by anyone who doesn't already know the recipes.
 
 **Proposed:**
 1. **A Codex / fusion grimoire** — a browsable tree (base → tier-1 → apex) with undiscovered nodes as silhouettes; discovering a fusion in-run permanently unlocks its node. Converts hidden content into a collection goal.
@@ -37,7 +37,7 @@ Thesis: **you over-delivered on content and under-delivered on legibility.** Eve
 - **Burrower** is untouchable underground until it surfaces near the keep; **TremorStake** (`bSurfacesBurrowers`, cost 75) forces it up early.
 - **Vaulter** leaps the first wall once (`VaultSpeed`); **Warden** has a frontal shield but is `bFlankable` (back-bolts/lobs/sprays bypass); **Splitter** dies into 2 Imps; **Chanter** heals (`HealDps=55`); **Surge** self-frenzies.
 
-**The problem:** the counters are a *trap*, not a tool — the player can only bring Tethervine/TremorStake if they know the wave composition in advance, and waves are a weighted random draw (`SpawnWave` cpp:1821). A grounding plant nobody can know to deploy is wasted design.
+**The problem:** the counters are a *trap*, not a tool — the player can only bring Tethervine/TremorStake if they know the wave composition in advance, and waves are a weighted random draw (`SpawnWave` cpp:1821). A grounding defender nobody can know to deploy is wasted design.
 
 **Proposed:**
 1. **Pre-wave threat readout** — the "big wave" warning already fires `FlagWarning=5s` before flag waves (cpp:1796) ✔; extend it to show incoming archetypes as icons ("This wave: Fliers + Shielded"). Turns counter cards from gotcha into strategy.
@@ -54,7 +54,7 @@ Thesis: **you over-delivered on content and under-delivered on legibility.** Eve
 **The problem:** glow income is almost entirely *passive and safe* — motes fall, buds tick, you spend. The combo multiplier exists but isn't a *driver* of decisions. The best defense games make you trade economy against defense every few seconds.
 
 **Proposed:**
-1. **Give uncollected motes a cost** — they never fade today, so hoarding is free. A late-game enemy that eats loose motes (or a shrinking collect window) makes "collect now vs. plant now" a real micro-decision — the classic falling-resource tension.
+1. **Give uncollected motes a cost** — they never fade today, so hoarding is free. A late-game enemy that eats loose motes (or a shrinking collect window) makes "collect now vs. place now" a real micro-decision — the classic falling-resource tension.
 2. **Reward the early-wave call** — the player can already call the next wave early with Space once `CallableWave` is set ✔, but it's pure tempo with no upside. Attach a **glow/score bonus for calling early** (bigger the more of the current wave is still alive), turning an existing button into a genuine risk/reward lever. The threshold math (`WaveThresholdMin/Max` 0.40–0.65) is already there to drive it.
 3. **Surface and spend the combo** — the ×2/×3/×5 combo already exists but only affects score. Let a high combo *also* feed the economy (e.g. combo-funded glow, or a combo-gated fusion). This makes the existing mechanic a goal players chase, not a stat they notice at the end.
 4. **Glow banking / interest** (optional) — "unspent glow earns +N%" turns hoarding into a strategy branch vs. tempo play. Small code, large surface.
