@@ -48,6 +48,26 @@ if (-not $Source -or -not (Test-Path (Join-Path $Source 'Game.exe'))) {
 }
 if (-not $Target) { $Target = Join-Path $env:LOCALAPPDATA "Programs\$AppName" }
 $Target = [System.IO.Path]::GetFullPath($Target)
+# safety: the copy below mirrors (robocopy /MIR), which deletes everything else in the target. So only
+# mirror into a missing or empty folder, or an existing install; any other folder gets a Prism Keep subfolder.
+# PrismKeep.install is written before the copy starts, so a copy that was cut off is still known as ours
+$Marker = 'PrismKeep.install'
+function Test-PrismInstall([string]$Dir) {
+    (Test-Path -LiteralPath (Join-Path $Dir $Marker) -PathType Leaf) -or
+    ((Test-Path -LiteralPath (Join-Path $Dir 'Game.exe')) -and (Test-Path -LiteralPath (Join-Path $Dir 'Game\Content\Paks')))
+}
+function Test-EmptyFolder([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir)) { return $true }
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return $false }
+    try { -not (Get-ChildItem -LiteralPath $Dir -Force -ErrorAction Stop | Select-Object -First 1) } catch { $false }
+}
+if (Test-Path -LiteralPath $Target -PathType Leaf) { Done 1 "$Target is a file, not a folder. Pick a folder to install into." }
+if (-not (Test-PrismInstall $Target) -and -not (Test-EmptyFolder $Target)) {
+    $Target = Join-Path $Target $AppName
+    if (-not (Test-PrismInstall $Target) -and -not (Test-EmptyFolder $Target)) {
+        Done 1 "$Target already holds other files, so nothing was installed. Pick an empty folder."
+    }
+}
 if ($Target.TrimEnd('\') -ieq $Source.TrimEnd('\')) { Done 1 'The game is already in that folder.' }
 
 Write-Host "  From: $Source"
@@ -61,8 +81,11 @@ if ($Running) { Done 1 "$AppName is running from the install folder. Close it an
 # 3. copy the game. Progress and settings live in %LOCALAPPDATA%\PrismKeep, not here, so nothing is
 #    copied for saves; an older install's Game\Saved is left in place (the game imports it once on launch).
 Write-Host '  Copying the game (about 1 GB, this can take a minute)...'
-New-Item -ItemType Directory -Force -Path $Target | Out-Null
-& robocopy $Source $Target /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 /XD Saved FileOpenOrder /XF 'Manifest_*.txt' 'Install*.bat' 'Install.ps1' | Out-Null
+try {
+    New-Item -ItemType Directory -Force -Path $Target | Out-Null
+    Set-Content -LiteralPath (Join-Path $Target $Marker) -Encoding ASCII -Value $AppName
+} catch { Done 1 "Could not create $Target ($($_.Exception.Message)). Pick a folder you can write to." }
+& robocopy $Source $Target /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 /XD Saved FileOpenOrder /XF 'Manifest_*.txt' 'Install*.bat' 'Install.ps1' $Marker | Out-Null
 if ($LASTEXITCODE -ge 8) { Done 1 "Copying failed (robocopy code $LASTEXITCODE)." }
 if (-not (Test-Path (Join-Path $Target 'Game.exe'))) { Done 1 'Copying failed: Game.exe is missing in the install folder.' }
 

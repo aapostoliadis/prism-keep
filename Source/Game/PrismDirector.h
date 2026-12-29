@@ -270,7 +270,7 @@ public:
 	bool CanCallNextWave() const; // the current wave is worn down
 
 	// ---- high scores (own design; kept in Saved/HighScores.csv) ----
-	struct FScore { int32 Points = 0; EMode Mode = EMode::Standard; int32 Reached = 0; int32 Kills = 0; int32 Seconds = 0; bool bWon = false; FString Date; };
+	struct FScore { int32 Points = 0; EMode Mode = EMode::Standard; int32 Reached = 0; int32 Kills = 0; int32 Seconds = 0; bool bWon = false; FString Date; bool bDaily = false; };
 	static constexpr int32 MaxScores = 10;
 	TArray<FScore> Scores;       // best first
 	int32 LastRank = -1;         // row of the run that just ended, -1 if it did not make the table
@@ -733,6 +733,8 @@ public:
 	FString Banner;
 	float BannerLeft = 0.f;
 	FLinearColor BannerColor = FLinearColor::White;
+	int32 BannerPri = 1;
+	FString ParkedBanner; float ParkedLeft = 0.f; FLinearColor ParkedColor = FLinearColor::White; int32 ParkedPri = 1;
 	int32 Wave = 0;
 	int32 TotalWaves = 0;
 	int32 BossRound = 0;
@@ -805,7 +807,10 @@ private:
 	void TickMotes(float Dt);
 	void TickFx(float Dt);
 	void UpdateHoverHint();
-	void Say(const FString& Text, float Seconds, const FLinearColor& Color);
+	// Pri: 0 = feedback (toggles, refusals), 1 = normal, 2 = key moment (discovery, boss, result).
+	// A lower-priority line shows at once but parks a live higher one, which comes back when it ends.
+	void TickBanners(float Dt);
+	void Say(const FString& Text, float Seconds, const FLinearColor& Color, int32 Pri = 1);
 	void Sfx(ESfx S, float Gain = 1.f, float Pitch = 1.f);
 	void CollectMote(FMote& M);
 	void Pop(const FVector& At, const FString& Text, const FLinearColor& Color, float Scale = 1.f);
@@ -828,6 +833,9 @@ public:
 private:
 	void LoadSpeed();            // restore the saved speed as its nearest gear
 	void SaveSpeed() const;
+	void LoadToggles();          // restore music, sound effects and auto-glow (Toggles.txt)
+	void SaveToggles() const;
+	bool CanWriteSaves() const;  // one gate for every save file: test runs and dev-flag sessions never write
 	void RecordScore();
 	void DetectGpu();
 	void LoadGraphics();
@@ -879,7 +887,7 @@ private:
 	void Blast(int32 Row, float X, float RadiusTiles, int32 RowRadius, float Damage, float Freeze, const FLinearColor& Color, float Slow = 0.f);
 	void Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult = 1.f);
 	void SpawnMote(const FVector& At, int32 Value, bool bFromSky);
-	void SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);
+	int32 SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);   // index into Fx, or INDEX_NONE if nothing spawned
 	void SpawnSparks(const FVector& At, const FLinearColor& Color, int32 Count, float Speed, float Size = 0.07f);
 	void SpawnRing(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);
 	class UPointLightComponent* AddLight(APrismPiece* P, const FLinearColor& Color, float Intensity, float Radius);
@@ -1012,6 +1020,8 @@ private:
 	FRandomStream Rng;
 	// new-mode randomness: separate streams so the main Rng (and the Standard wave lists) never shift
 	FRandomStream BeltRng, SurvRng, BossRng, TrialRng;
+	int32 DailyRunSeed = 0;   // the date the current Daily started on, frozen so a run past midnight keeps its mutator
+	FRandomStream DailyRng;   // the Daily's wave draws, seeded from the date in StartDaily: title-demo ticks and play never shift it
 
 	// automation state
 	FString ScreenshotPath;
