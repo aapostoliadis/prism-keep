@@ -375,6 +375,7 @@ void APrismDirector::BeginPlay()
 	// graphics quality: the saved choice, else what this PC's graphics card suits.
 	// "--graphics low|medium|ultra" picks one for this run only; "--graphics-menu" opens the picker for screenshots
 	bTestRun = bAutomated || !ScreenshotPath.IsEmpty();
+	LoadToggles();
 	DetectGpu();
 	LoadGraphics();
 	{
@@ -655,6 +656,7 @@ void APrismDirector::BeginPlay()
 			bBookMurk = bOpenMurk;
 			bComboShot = true;   // hold the staged board under automation while the book is open
 			bAutomated = true;   // silence the live input controller so its Tab/B poll can't toggle the book shut before the shot
+			bTestRun = true;     // set after the line-377 rule ran: a staged shot must not write saves either
 		}
 	}
 
@@ -667,6 +669,7 @@ void APrismDirector::BeginPlay()
 		BannerLeft = 0.f; SkyTimer = 999.f; Wave = 3; WaveTimer = 20.f; Glow = 300.f;
 		HoverRow = HoverCol = -1;
 		bAutomated = true;   // keep the live mouse (parked mid-window) from moving the highlighted row before the shot
+		bTestRun = true;     // set after the line-377 rule ran: a staged shot must not write saves either
 		PlaceUnit(1, 1, EUnit::Spitter); PlaceUnit(2, 0, EUnit::Glowbud); PlaceUnit(2, 1, EUnit::Basalt);
 		SpawnEnemy(EEnemy::Brute, 2, 6.0f);
 		if (ArgValue(TEXT("confirm-shot")).TrimStartAndEnd().Equals(TEXT("quit"), ESearchCase::IgnoreCase)) RequestMenu();
@@ -1042,7 +1045,7 @@ void APrismDirector::StepSpeed(int32 Dir)
 	bFast = GearIdx != NormalGear;
 	SaveSpeed();
 	Sfx(ESfx::Click);
-	Say(FString::Printf(TEXT("Speed x%s"), *FString::SanitizeFloat(Gears[GearIdx], 0)), 1.2f, FLinearColor(0.6f, 0.95f, 1.f));
+	Say(FString::Printf(TEXT("Speed x%s"), *FString::SanitizeFloat(Gears[GearIdx], 0)), 1.2f, FLinearColor(0.6f, 0.95f, 1.f), 0);
 }
 
 void APrismDirector::ToggleFast() { StepSpeed(+1); }
@@ -1055,28 +1058,31 @@ void APrismDirector::ToggleSlowMo()
 	Sfx(ESfx::Click);
 	const FString Msg = bSlowMo ? FString(TEXT("Slow motion"))
 		: FString::Printf(TEXT("Speed x%s"), *FString::SanitizeFloat(Gears[GearIdx], 0));
-	Say(Msg, 1.2f, FLinearColor(0.6f, 0.95f, 1.f));
+	Say(Msg, 1.2f, FLinearColor(0.6f, 0.95f, 1.f), 0);
 }
 
 void APrismDirector::ToggleMusic()
 {
 	bMusicOn = !bMusicOn;
+	SaveToggles();
 	Sfx(ESfx::Click);
-	Say(bMusicOn ? TEXT("Music on") : TEXT("Music off"), 1.2f, FLinearColor(0.85f, 0.75f, 1.f));
+	Say(bMusicOn ? TEXT("Music on") : TEXT("Music off"), 1.2f, FLinearColor(0.85f, 0.75f, 1.f), 0);
 }
 
 void APrismDirector::ToggleSfx()
 {
 	bSfxOn = !bSfxOn;
+	SaveToggles();
 	Sfx(ESfx::Click);
-	Say(bSfxOn ? TEXT("Sound effects on") : TEXT("Sound effects off"), 1.2f, FLinearColor(0.85f, 0.75f, 1.f));
+	Say(bSfxOn ? TEXT("Sound effects on") : TEXT("Sound effects off"), 1.2f, FLinearColor(0.85f, 0.75f, 1.f), 0);
 }
 
 void APrismDirector::ToggleAutoCollect()
 {
 	bAutoCollect = !bAutoCollect;
+	SaveToggles();
 	Sfx(ESfx::Click);
-	Say(bAutoCollect ? TEXT("Glow gathers itself") : TEXT("Click glow to collect it"), 1.4f, MoteColor);
+	Say(bAutoCollect ? TEXT("Glow gathers itself") : TEXT("Click glow to collect it"), 1.4f, MoteColor, 0);
 }
 
 APrismPiece* APrismDirector::NewPiece(const FVector& At)
@@ -1130,7 +1136,7 @@ void APrismDirector::ClearRun()
 	if (GloveHeld.Piece) Dispose(GloveHeld.Piece);   // a defender in the glove's hand isn't in the grid loop above
 	GloveHeld = FDefender(); GloveFromRow = GloveFromCol = -1;
 	for (float& C : CardCooldown) C = 0.f;
-	Wave = 0; BossRound = 0; RunTime = 0.f; BannerLeft = 0.f;
+	Wave = 0; BossRound = 0; RunTime = 0.f; BannerLeft = 0.f; ParkedLeft = 0.f; BannerPri = 1;
 	bDailyRun = false;   // a fresh run is not a daily until StartDaily re-arms it
 	BloatBlasts.Reset();   // a Murkbloat burst queued on the last frame must not land in the next run
 	SplitQueue.Reset();  // a split child queued on the last frame of a run must not hatch in the next one
@@ -1206,9 +1212,14 @@ void APrismDirector::StartMode(EMode M, int32 Level)
 	if (M == EMode::Standard || M == EMode::Endless || M == EMode::Survival) Glow += TakeGeodeBoon();
 }
 
-void APrismDirector::Say(const FString& Text, float Seconds, const FLinearColor& Color)
+void APrismDirector::Say(const FString& Text, float Seconds, const FLinearColor& Color, int32 Pri)
 {
-	Banner = Text; BannerLeft = Seconds; BannerColor = Color;
+	if (ParkedLeft > 0.f && ParkedPri <= Pri) ParkedLeft = 0.f;            // the newcomer outranks what was parked
+	if (BannerLeft > 0.f && BannerPri > Pri && ParkedLeft <= 0.f)          // park the live line instead of losing it
+	{
+		ParkedBanner = Banner; ParkedLeft = BannerLeft; ParkedColor = BannerColor; ParkedPri = BannerPri;
+	}
+	Banner = Text; BannerLeft = Seconds; BannerColor = Color; BannerPri = Pri;
 }
 
 // ------------------------------------------------------------------ layout
@@ -1573,7 +1584,7 @@ void APrismDirector::CycleMutator()
 	if (Phase != EPhase::Title) return;
 	CurMutator = (EMutator)(((int32)CurMutator + 1) % (int32)EMutator::Count);
 	Sfx(ESfx::Click, 0.8f, 1.1f);
-	if (!bTestRun) PrismSave::Write(PrismData::Mutator(CurMutator).Name, MutatorFile());
+	if (CanWriteSaves()) PrismSave::Write(PrismData::Mutator(CurMutator).Name, MutatorFile());
 }
 
 FBox2D APrismDirector::FieldButtonRect() const { return TitlePillRect(0, 3); }
@@ -1594,6 +1605,7 @@ int32 APrismDirector::DailySeedToday() const
 	// A stable integer from the local calendar date. "--daily-date YYYYMMDD" pins it so a
 	// screenshot taken on any day reproduces a known challenge; otherwise it is today's date.
 	if (DailyDateOverride > 0) return DailyDateOverride;
+	if (bDailyRun && DailyRunSeed > 0) return DailyRunSeed;   // a run that crosses midnight keeps the day it started on
 	const FDateTime D = FDateTime::Now();
 	return D.GetYear() * 10000 + D.GetMonth() * 100 + D.GetDay();
 }
@@ -1626,9 +1638,14 @@ void APrismDirector::StartDaily()
 	// The player's saved Mutator/Difficulty choices are never touched.
 	if (Phase != EPhase::Title) return;
 	bNoBoon = true;   // the Daily never takes the Geode boon
+	const bool bWasFrontier = bFrontier;
+	bFrontier = false;   // the Daily is always the standard field, so its waves and scores compare across players
 	StartMode(EMode::Standard);
+	bFrontier = bWasFrontier;
 	bNoBoon = false;
+	DailyRunSeed = DailySeedToday();   // bDailyRun is still false here, so this reads the live date
 	bDailyRun = true;
+	DailyRng.Initialize(DailyRunSeed);   // no wave is drawn before this: the first one waits FirstWaveDelay
 	Say(FString::Printf(TEXT("Daily %s: %s"), *DailyDateLabel(), *PrismData::Mutator(DailyMutator()).Name),
 		4.f, FLinearColor(0.98f, 0.82f, 0.35f));
 }
@@ -1894,7 +1911,7 @@ void APrismDirector::LoadCampaign()
 void APrismDirector::SaveCampaign() const
 {
 	// the dev switches fake progress for one run; never let that leak into the real save
-	if (!bTestRun && !bCampaignDevFlags) PrismSave::Write(FString::FromInt(CampaignCleared), CampaignFile());
+	if (CanWriteSaves()) PrismSave::Write(FString::FromInt(CampaignCleared), CampaignFile());
 }
 
 static FString MetaFile() { return PrismSave::Path(TEXT("Meta.txt")); }
@@ -2001,7 +2018,7 @@ int32 APrismDirector::MarkBonus(uint8 OldBits, uint8 NewBits)
 void APrismDirector::SaveMeta() const
 {
 	// same gates as SaveCampaign: tests and faked progress never touch the real save
-	if (bTestRun || bCampaignDevFlags) return;
+	if (!CanWriteSaves()) return;
 	FMeta M;
 	M.Facets = Facets;
 	for (int32 k = 0; k < PrismData::NumItems; ++k) M.Ranks[k] = ItemRanks[k];
@@ -2495,7 +2512,7 @@ void APrismDirector::CompleteTrial(bool bWon)
 			TrialsDone.Add(T->Id);
 			GeodeGrant(TrialIndex % PrismData::GeodeHues, TEXT("T.") + T->Id);   // a trial's first clear grows a nodule
 			SaveMeta();
-			Say(FString::Printf(TEXT("%s cleared! +%d Facets"), *T->Name, T->FacetsFirst), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+			Say(FString::Printf(TEXT("%s cleared! +%d Facets"), *T->Name, T->FacetsFirst), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 		}
 	}
 	else if (TrialEndReason.IsEmpty())
@@ -2833,13 +2850,13 @@ void APrismDirector::TickTrial(float Dt)
 		if (bAll)
 		{
 			Phase = EPhase::Won;
-			Say(TEXT("The kiln is fired! Every order filled"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+			Say(TEXT("The kiln is fired! Every order filled"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 		}
 		else if (TrialTimer <= 0.f)
 		{
 			Phase = EPhase::Lost;
 			TrialEndReason = TEXT("The kiln went cold");
-			Say(TEXT("The kiln went cold"), 9999.f, FLinearColor(1.f, 0.45f, 0.45f));
+			Say(TEXT("The kiln went cold"), 9999.f, FLinearColor(1.f, 0.45f, 0.45f), 2);
 		}
 		break;
 	}
@@ -2848,7 +2865,7 @@ void APrismDirector::TickTrial(float Dt)
 		if (TrialTimer <= 0.f)
 		{
 			Phase = EPhase::Won;
-			Say(TEXT("The Keep held until dawn! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+			Say(TEXT("The Keep held until dawn! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 		}
 		break;
 	case ETrialWin::BossDown:
@@ -2871,7 +2888,7 @@ void APrismDirector::TickTrial(float Dt)
 		if (!bBossLive && FieldClear())
 		{
 			Phase = EPhase::Won;
-			Say(TEXT("The giant has fallen! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+			Say(TEXT("The giant has fallen! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 		}
 		break;
 	}
@@ -2879,7 +2896,7 @@ void APrismDirector::TickTrial(float Dt)
 		if (Wave >= T->WinValue && FieldClear())
 		{
 			Phase = EPhase::Won;
-			Say(TEXT("The Keep holds! Trial cleared"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+			Say(TEXT("The Keep holds! Trial cleared"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 		}
 		break;
 	}
@@ -3357,7 +3374,7 @@ FEnemy* APrismDirector::SpawnBoss(int32 BossIdx, int32 Row)
 	const FVector At(Bs.X * Tile, LaneY(Bs.Row), 6.f);
 	SpawnRing(At, 1.4f, BD.Tint * 2.f, 0.7f, 2.4f);
 	Shake(0.35f);
-	Say(FString::Printf(TEXT("%s approaches!"), *BD.Name), 3.f, BD.Tint);
+	Say(FString::Printf(TEXT("%s approaches!"), *BD.Name), 3.f, BD.Tint, 2);
 	if (BD.Escort.Num() > 0) SplitQueue.Add({ BD.Escort[0], Bs.Row, Bs.X + 0.6f });
 	return &Bs;
 }
@@ -3752,7 +3769,7 @@ void APrismDirector::SetDifficulty(EDifficulty D)
 {
 	CurDifficulty = (EDifficulty)FMath::Clamp((int32)D, 0, (int32)EDifficulty::Count - 1);
 	Sfx(ESfx::Click, 0.9f, 1.1f);
-	if (!bTestRun && !bCampaignDevFlags) PrismSave::Write(PrismData::Difficulty(CurDifficulty).Name, DifficultyFile());
+	if (CanWriteSaves()) PrismSave::Write(PrismData::Difficulty(CurDifficulty).Name, DifficultyFile());
 }
 
 static FString MutatorFile() { return PrismSave::Path(TEXT("Mutator.txt")); }
@@ -3866,8 +3883,43 @@ void APrismDirector::LoadSpeed()
 
 void APrismDirector::SaveSpeed() const
 {
-	if (bAutomated) return;
-	PrismSave::Write(FString::SanitizeFloat(Gears[GearIdx]), SpeedFile());
+	if (CanWriteSaves()) PrismSave::Write(FString::SanitizeFloat(Gears[GearIdx]), SpeedFile());
+}
+
+bool APrismDirector::CanWriteSaves() const
+{
+	// screenshot, self-test and harness runs (bTestRun) and dev-flag sessions that fake progress
+	// (bCampaignDevFlags) never write any save file, settings included
+	return !bTestRun && !bCampaignDevFlags;
+}
+
+// ------------------------------------------------------------------ music / sound / auto-glow toggles
+
+static FString TogglesFile() { return PrismSave::Path(TEXT("Toggles.txt")); }
+
+void APrismDirector::LoadToggles()
+{
+	if (bTestRun) return;   // tests always start from the defaults
+	FString Txt;
+	if (!PrismSave::Load(TogglesFile(), Txt, PrismSave::NonEmpty, false)) return;
+	TArray<FString> Lines;
+	Txt.ParseIntoArrayLines(Lines);
+	for (const FString& L : Lines)
+	{
+		FString K, V;
+		if (!L.Split(TEXT("="), &K, &V)) continue;
+		K.TrimStartAndEndInline(); V.TrimStartAndEndInline();
+		const bool bOn = V != TEXT("0");
+		if (K == TEXT("music")) bMusicOn = bOn;
+		else if (K == TEXT("sfx")) bSfxOn = bOn;
+		else if (K == TEXT("autoglow")) bAutoCollect = bOn;
+	}
+}
+
+void APrismDirector::SaveToggles() const
+{
+	if (!CanWriteSaves()) return;
+	PrismSave::Write(FString::Printf(TEXT("music=%d\nsfx=%d\nautoglow=%d\n"), bMusicOn ? 1 : 0, bSfxOn ? 1 : 0, bAutoCollect ? 1 : 0), TogglesFile());
 }
 
 // ------------------------------------------------------------------ graphics quality
@@ -3912,7 +3964,7 @@ void APrismDirector::SetGraphics(int32 Level)
 	GfxLevel = FMath::Clamp(Level, GfxLow, GfxUltra);
 	ApplyGraphics();
 	Sfx(ESfx::Click, 0.8f, 0.9f + 0.12f * GfxLevel);
-	if (!bTestRun) PrismSave::Write(GfxName(GfxLevel), GraphicsFile());
+	if (CanWriteSaves()) PrismSave::Write(GfxName(GfxLevel), GraphicsFile());
 }
 
 void APrismDirector::ApplyGraphics()
@@ -4106,14 +4158,15 @@ bool APrismDirector::ParseScoreLine(const FString& Line, FScore& S)
 	S.Seconds = FCString::Atoi(*F[4]);
 	S.bWon = FCString::Atoi(*F[5]) != 0;
 	S.Date = F[6].TrimStartAndEnd();
+	S.bDaily = F.Num() >= 8 && FCString::Atoi(*F[7]) != 0;   // optional 8th column; older files have none
 	return true;
 }
 
 void APrismDirector::SaveScores() const
 {
-	FString Out = TEXT("points,mode,reached,defeated,seconds,won,date\n");
+	FString Out = TEXT("points,mode,reached,defeated,seconds,won,date,daily\n");
 	for (const FScore& S : Scores)
-		Out += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%s\n"), S.Points, int32(S.Mode), S.Reached, S.Kills, S.Seconds, S.bWon ? 1 : 0, *S.Date);
+		Out += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%s,%d\n"), S.Points, int32(S.Mode), S.Reached, S.Kills, S.Seconds, S.bWon ? 1 : 0, *S.Date, S.bDaily ? 1 : 0);
 	PrismSave::Write(Out, ScoresFile());
 }
 
@@ -4138,7 +4191,7 @@ void APrismDirector::LoadDiscovered()
 
 void APrismDirector::SaveDiscovered() const
 {
-	if (bTestRun || bAutomated || bCampaignDevFlags) return;   // screenshot / self-test / dev-flag (--codex-all) runs never touch the saved progress
+	if (!CanWriteSaves()) return;   // screenshot / self-test / dev-flag (--codex-all) runs never touch the saved progress
 	PrismSave::Write(PrismData::SerializeDiscovered(Discovered, TriadDiscovered), DiscoveredFile());
 }
 
@@ -4188,11 +4241,12 @@ void APrismDirector::RecordScore()
 	S.Kills = Kills;
 	S.Seconds = int32(RunTime);
 	S.bWon = Phase == EPhase::Won;
+	S.bDaily = bDailyRun;
 	S.Date = FDateTime::Now().ToString(TEXT("%Y-%m-%d"));
 	LastPoints = S.Points;
 	LastRank = -1;
 	if (S.Points <= 0) return;
-	if (bTestRun || bCampaignDevFlags) return;   // screenshot, test and dev-flag runs never enter (or write) the real high-score table
+	if (!CanWriteSaves()) return;   // screenshot, test and dev-flag runs never enter (or write) the real high-score table
 	int32 At = 0;
 	while (At < Scores.Num() && Scores[At].Points >= S.Points) ++At;
 	if (At >= MaxScores) return;
@@ -4730,7 +4784,7 @@ void APrismDirector::TrashHeld()
 	GloveFromRow = GloveFromCol = -1;
 	bGlove = false;
 	Sfx(ESfx::Shovel);
-	Say(TEXT("Tossed in the trash"), 1.3f, FLinearColor(1.f, 0.7f, 0.4f));
+	Say(TEXT("Tossed in the trash"), 1.3f, FLinearColor(1.f, 0.7f, 0.4f), 0);
 }
 
 void APrismDirector::TogglePause()
@@ -4950,7 +5004,7 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		{
 			// first click: lift the defender off this tile. The cell record is saved and cleared
 			// WITHOUT disposing the actor, so the same live piece travels to wherever it is set down.
-			if (Cell.Type == EUnit::None) { Sfx(ESfx::Error); Say(TEXT("Nothing here to move"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+			if (Cell.Type == EUnit::None) { Sfx(ESfx::Error); Say(TEXT("Nothing here to move"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f), 0); return false; }
 			GloveHeld = Cell;
 			GloveFromRow = Row; GloveFromCol = Col;
 			Cell = FDefender();
@@ -4965,21 +5019,21 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		const FLinearColor Warn(1.f, 0.7f, 0.4f);
 		switch (Drop)
 		{
-		case EGloveDrop::Taken: Sfx(ESfx::Error); Say(TEXT("That tile is taken"), 1.5f, Warn); return false;
+		case EGloveDrop::Taken: Sfx(ESfx::Error); Say(TEXT("That tile is taken"), 1.5f, Warn, 0); return false;
 		case EGloveDrop::NoUltimate:
 			Sfx(ESfx::Error);
-			Say(FString::Printf(TEXT("No ultimate for %s + %s"), *PrismData::Unit(GloveHeld.Type).Name, *PrismData::Unit(Cell.Type).Name), 1.8f, Warn);
+			Say(FString::Printf(TEXT("No ultimate for %s + %s"), *PrismData::Unit(GloveHeld.Type).Name, *PrismData::Unit(Cell.Type).Name), 1.8f, Warn, 0);
 			return false;
 		case EGloveDrop::Blocked:
 		{
 			int32 Raft = 0; FString Why;
 			CanStandOn(Row, Col, GloveHeld.Type, true, GloveFromRow, Raft, Why);
-			Sfx(ESfx::Error); Say(Why + TEXT("; fuse it onto a defender instead"), 1.8f, Warn);
+			Sfx(ESfx::Error); Say(Why + TEXT("; fuse it onto a defender instead"), 1.8f, Warn, 0);
 			return false;
 		}
 		case EGloveDrop::NeedGlow:
 			Sfx(ESfx::Error);
-			Say(URIdx >= 0 ? FString::Printf(TEXT("Ultimate needs %d glow"), Fee) : FString::Printf(TEXT("Not enough glow (+%d for a raft)"), Fee), 1.8f, Warn);
+			Say(URIdx >= 0 ? FString::Printf(TEXT("Ultimate needs %d glow"), Fee) : FString::Printf(TEXT("Not enough glow (+%d for a raft)"), Fee), 1.8f, Warn, 0);
 			return false;
 		case EGloveDrop::Ultimate:
 		{
@@ -5016,7 +5070,7 @@ bool APrismDirector::TryPlace(int32 Row, int32 Col)
 		// an upgrade item goes on a placed defender: one charge, one of each kind per defender
 		const int32 k = ArmedItem;
 		const FString Why = ItemRefusal(k, Cell);
-		if (!Why.IsEmpty()) { Sfx(ESfx::Error); Say(Why, 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+		if (!Why.IsEmpty()) { Sfx(ESfx::Error); Say(Why, 1.8f, FLinearColor(1.f, 0.7f, 0.4f), 0); return false; }
 		Cell.Mods |= uint8(1 << k);
 		ItemCharges[k]--;
 		if (k == 1) Cell.HP = MaxHP(Cell);   // the Rind heals to its new, higher max
@@ -5052,20 +5106,20 @@ bool APrismDirector::DropUnit(int32 Row, int32 Col, bool bFree)
 	if (!PrismData::CardUnits().IsValidIndex(Card)) return false;
 	const EUnit CardType = PrismData::CardUnits()[Card];
 	const FUnitDef& D = PrismData::Unit(CardType);
-	if (!bFree && CardCooldown[Card] > 0.f) { Sfx(ESfx::Error); Say(TEXT("That card is still recharging"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f)); return false; }
+	if (!bFree && CardCooldown[Card] > 0.f) { Sfx(ESfx::Error); Say(TEXT("That card is still recharging"), 1.5f, FLinearColor(1.f, 0.7f, 0.4f), 0); return false; }
 	// board rules only bite on a bare cell: ranking up or fusing onto a defender already there is always allowed
 	const bool bBare = Cell.Type == EUnit::None;
 	int32 Raft = 0;
 	FString Why;
 	if (!CanStandOn(Row, Col, CardType, bBare, -1, Raft, Why))
 	{
-		Sfx(ESfx::Error); Say(Why + TEXT("; fuse it onto a defender instead"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false;
+		Sfx(ESfx::Error); Say(Why + TEXT("; fuse it onto a defender instead"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f), 0); return false;
 	}
 	if (bFree) Raft = 0;   // a belt card is free, raft included (a flooded cell takes it as if on a raft)
 	if (!bFree && Glow < D.Cost + Raft)
 	{
 		Sfx(ESfx::Error);
-		Say(Raft > 0 ? FString::Printf(TEXT("Not enough glow (+%d for a raft)"), Raft) : FString(TEXT("Not enough glow")), 1.5f, FLinearColor(1.f, 0.7f, 0.4f));
+		Say(Raft > 0 ? FString::Printf(TEXT("Not enough glow (+%d for a raft)"), Raft) : FString(TEXT("Not enough glow")), 1.5f, FLinearColor(1.f, 0.7f, 0.4f), 0);
 		return false;
 	}
 
@@ -5076,7 +5130,7 @@ bool APrismDirector::DropUnit(int32 Row, int32 Col, bool bFree)
 	if (CurTrial() && CurTrial()->Curio == ECurio::Mirrorglass && !MirrorAgrees(Row, Col, CardType, Kind, RIdx))
 	{
 		// Mirrorglass: both halves land or neither does, so a blocked or mismatched twin refuses the whole drop
-		Sfx(ESfx::Error); Say(TEXT("The mirror cell is taken"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f)); return false;
+		Sfx(ESfx::Error); Say(TEXT("The mirror cell is taken"), 1.8f, FLinearColor(1.f, 0.7f, 0.4f), 0); return false;
 	}
 	// Phase 4 triads come before the pair recipes: A placed, B dropped on it, the catalyst beside A in the lane
 	int32 CatCol = -1;
@@ -5085,7 +5139,7 @@ bool APrismDirector::DropUnit(int32 Row, int32 Col, bool bFree)
 	{
 		if (Grid[Row][CatCol].Level > 1)
 		{
-			Sfx(ESfx::Error); Say(TEXT("catalyst must be unranked"), 2.f, FLinearColor(1.f, 0.5f, 0.5f)); return false;
+			Sfx(ESfx::Error); Say(TEXT("catalyst must be unranked"), 2.f, FLinearColor(1.f, 0.5f, 0.5f), 0); return false;
 		}
 		const EUnit Result = PrismData::Triads()[Tri].Result;
 		SpawnFx(CellCenter(Row, CatCol, 50.f), 0.9f, PrismData::Unit(Grid[Row][CatCol].Type).Color * 2.f, 0.35f, 1.2f);
@@ -5110,7 +5164,7 @@ bool APrismDirector::DropUnit(int32 Row, int32 Col, bool bFree)
 	case EDrop::MaxRank:
 	{
 		Sfx(ESfx::Error);
-		Say(FString::Printf(TEXT("%s is already at max rank (Lv %d)"), *D.Name, PrismConst::MaxDefenderLevel), 2.f, FLinearColor(1.f, 0.7f, 0.4f));
+		Say(FString::Printf(TEXT("%s is already at max rank (Lv %d)"), *D.Name, PrismConst::MaxDefenderLevel), 2.f, FLinearColor(1.f, 0.7f, 0.4f), 0);
 		return false;
 	}
 	case EDrop::RankUp:
@@ -5137,7 +5191,7 @@ bool APrismDirector::DropUnit(int32 Row, int32 Col, bool bFree)
 	case EDrop::NoRecipe:
 	{
 		Sfx(ESfx::Error);
-		Say(FString::Printf(TEXT("No fusion for %s + %s"), *PrismData::Unit(Cell.Type).Name, *D.Name), 2.f, FLinearColor(1.f, 0.5f, 0.5f));
+		Say(FString::Printf(TEXT("No fusion for %s + %s"), *PrismData::Unit(Cell.Type).Name, *D.Name), 2.f, FLinearColor(1.f, 0.5f, 0.5f), 0);
 		return false;
 	}
 	case EDrop::Fuse:
@@ -5246,14 +5300,14 @@ void APrismDirector::CelebrateFusion(int32 Row, int32 Col, int32 RIdx)
 			Pop(CellCenter(Row, Col, 150.f), TEXT("NEW!"), FLinearColor(1.f, 0.92f, 0.5f), 1.4f);
 			Say(FString::Printf(TEXT("New fusion discovered: %s!  (Codex %d/%d)"),
 				*PrismData::Unit(Result).Name, DiscoveredCount(), PrismData::CodexCount()),
-				3.f, FLinearColor(1.f, 0.92f, 0.5f));
+				3.f, FLinearColor(1.f, 0.92f, 0.5f), 2);
 		}
 		else
 		{
 			// a second route to a result already known
 			Pop(CellCenter(Row, Col, 150.f), TEXT("NEW WAY!"), FLinearColor(1.f, 0.92f, 0.5f), 1.4f);
 			Say(FString::Printf(TEXT("NEW WAY! %s (%d/%d ways)"), *PrismData::Unit(Result).Name, Known, PrismData::WaysTotal(Result)),
-				3.f, FLinearColor(1.f, 0.92f, 0.5f));
+				3.f, FLinearColor(1.f, 0.92f, 0.5f), 2);
 		}
 	}
 	else
@@ -5334,9 +5388,23 @@ void APrismDirector::Tick(float DeltaSeconds)
 	}
 	TickFx(FrameDt);
 	TickJuice(FrameDt);
-	if (BannerLeft > 0.f) BannerLeft -= FrameDt;
-	if (SurvBannerLeft > 0.f && !bPaused) SurvBannerLeft -= FrameDt;
+	TickBanners(FrameDt);
 	UpdateHoverHint();
+}
+
+void APrismDirector::TickBanners(float Dt)
+{
+	// banners hold while the pause menu, Codex or help covers them
+	if (bPaused || bBook || bHelp) return;
+	if (BannerLeft > 0.f)
+	{
+		BannerLeft -= Dt;
+		if (BannerLeft <= 0.f && ParkedLeft > 0.f)
+		{
+			Banner = ParkedBanner; BannerLeft = ParkedLeft; BannerColor = ParkedColor; BannerPri = ParkedPri; ParkedLeft = 0.f;
+		}
+	}
+	if (SurvBannerLeft > 0.f) SurvBannerLeft -= Dt;
 }
 
 void APrismDirector::UpdateHoverHint()
@@ -5508,14 +5576,14 @@ void APrismDirector::Simulate(float Dt)
 	if (Phase == EPhase::Playing && Mode == EMode::Standard && Wave >= TotalWaves && FieldClear())
 	{
 		Phase = EPhase::Won;
-		Say(TEXT("The Keep holds! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+		Say(TEXT("The Keep holds! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 	}
 	// Puzzle: the whole scripted run is enqueued at start, so FieldClear() stays
 	// false until every scripted enemy has spawned and been cleared.
 	if (Phase == EPhase::Playing && Mode == EMode::Puzzle && FieldClear())
 	{
 		Phase = EPhase::Won;
-		Say(TEXT("Puzzle solved! The board is clear"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+		Say(TEXT("Puzzle solved! The board is clear"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 	}
 	if (Phase == EPhase::Playing && Mode == EMode::Trial) TickTrial(Dt);
 }
@@ -5529,7 +5597,7 @@ void APrismDirector::TickWaves(float Dt)
 		{
 			const FPendingSpawn S = Pending[i];
 			Pending.RemoveAt(i);
-			SpawnEnemy(S.Type, S.Row, SpawnEdgeX() + (Mode == EMode::Survival ? SurvRng : Rng).FRandRange(0.f, 0.3f));
+			SpawnEnemy(S.Type, S.Row, SpawnEdgeX() + (bDailyRun ? DailyRng : Mode == EMode::Survival ? SurvRng : Rng).FRandRange(0.f, 0.3f));
 		}
 	}
 	if (Mode == EMode::Trial) { if (!bAutomated || bModeTest) TickTrialWaves(Dt); return; }   // trials run their own driver on TrialRng
@@ -5549,7 +5617,7 @@ void APrismDirector::TickWaves(float Dt)
 			if (BossRound >= BossRushRounds)
 			{
 				Phase = EPhase::Won;
-				Say(TEXT("Every giant has fallen! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f));
+				Say(TEXT("Every giant has fallen! Victory"), 9999.f, FLinearColor(0.6f, 1.f, 0.7f), 2);
 			}
 			else
 			{
@@ -5599,6 +5667,7 @@ void APrismDirector::TickWaves(float Dt)
 
 void APrismDirector::SpawnWave(int32 W)
 {
+	FRandomStream& WR = bDailyRun ? DailyRng : Rng;   // a Daily draws from its date-seeded stream, so every launch that day gets the same waves
 	const bool bFlag = (W % 10) == 0;
 	float Budget = WaveBudgetUnit * ((Mode == EMode::Endless) ? 1.f + W : 1.f + FMath::FloorToFloat(0.8f * W));
 	if (Mode == EMode::Endless && W > 20) Budget *= FMath::Pow(EndlessGrowth, float(W - 20));
@@ -5619,7 +5688,7 @@ void APrismDirector::SpawnWave(int32 W)
 	{
 		// a flag wave is led by its Flagbearer
 		const FEnemyDef& FD = PrismData::Enemy(EEnemy::Flagbearer);
-		FPendingSpawn S; S.Type = EEnemy::Flagbearer; S.Row = Rng.RandRange(0, Rows - 1); S.Delay = 0.f;
+		FPendingSpawn S; S.Type = EEnemy::Flagbearer; S.Row = WR.RandRange(0, Rows - 1); S.Delay = 0.f;
 		Pending.Add(S);
 		Budget -= FD.Points;
 		WaveHealth += FD.HP * ActiveDiff().HPMult;   // spawned enemies carry the difficulty's HP; the total matches them
@@ -5634,7 +5703,7 @@ void APrismDirector::SpawnWave(int32 W)
 			if (D.FirstWave <= W && D.Points <= Budget) Total += D.Weight;
 		}
 		if (Total == 0) break;
-		int32 Roll = Rng.RandRange(0, Total - 1);
+		int32 Roll = WR.RandRange(0, Total - 1);
 		EEnemy Chosen = EEnemy::Murkling;
 		for (EEnemy P : Pool)
 		{
@@ -5649,8 +5718,8 @@ void APrismDirector::SpawnWave(int32 W)
 		WaveHealth += (CD.HP + CD.Armor + ShieldWaveWeight * CD.Shield) * ActiveDiff().HPMult;
 		FPendingSpawn S;
 		S.Type = Chosen;
-		S.Row = Rng.RandRange(0, Rows - 1);
-		S.Delay = (bFlag ? N * 0.35f : N * 0.7f) + Rng.FRandRange(0.f, 1.5f);
+		S.Row = WR.RandRange(0, Rows - 1);
+		S.Delay = (bFlag ? N * 0.35f : N * 0.7f) + WR.FRandRange(0.f, 1.5f);
 		Pending.Add(S);
 		++N;
 	}
@@ -5675,7 +5744,7 @@ void APrismDirector::SpawnWave(int32 W)
 	const bool bColossus = (Mode == EMode::Standard && CampaignLevel < 0 && W == TotalWaves) || (Mode == EMode::Endless && W % 15 == 0);
 	if (bColossus)
 	{
-		FPendingSpawn S; S.Type = EEnemy::Colossus; S.Row = Rng.RandRange(1, 3); S.Delay = 2.f;
+		FPendingSpawn S; S.Type = EEnemy::Colossus; S.Row = WR.RandRange(1, 3); S.Delay = 2.f;
 		Pending.Add(S);
 		WaveHealth += PrismData::Enemy(EEnemy::Colossus).HP * ActiveDiff().HPMult;
 	}
@@ -5683,13 +5752,13 @@ void APrismDirector::SpawnWave(int32 W)
 	const bool bLevelBoss = PrismData::Levels().IsValidIndex(CampaignLevel) && PrismData::Levels()[CampaignLevel].BossId >= 0 && W == TotalWaves;
 	if (bLevelBoss)
 	{
-		if (FEnemy* B = SpawnBoss(PrismData::Levels()[CampaignLevel].BossId, Rng.RandRange(1, 3))) WaveHealth += B->HP;
+		if (FEnemy* B = SpawnBoss(PrismData::Levels()[CampaignLevel].BossId, WR.RandRange(1, 3))) WaveHealth += B->HP;
 	}
 	// threshold = wave health x Random(WaveThresholdMin, WaveThresholdMax), or 0 before a flag wave
-	WaveThreshold = ((W + 1) % 10 == 0) ? 0.f : WaveHealth * Rng.FRandRange(WaveThresholdMin, WaveThresholdMax);
+	WaveThreshold = ((W + 1) % 10 == 0) ? 0.f : WaveHealth * WR.FRandRange(WaveThresholdMin, WaveThresholdMax);
 	if (bLevelBoss) {}   // SpawnBoss already named the boss in the banner
-	else if (Mode == EMode::Standard && W == TotalWaves) Say(TEXT("Final wave - the Colossus rises!"), 3.f, FLinearColor(1.f, 0.4f, 0.6f));
-	else if (bColossus) Say(TEXT("The Murk Colossus approaches!"), 3.f, FLinearColor(1.f, 0.4f, 0.6f));
+	else if (Mode == EMode::Standard && W == TotalWaves) Say(TEXT("Final wave - the Colossus rises!"), 3.f, FLinearColor(1.f, 0.4f, 0.6f), 2);
+	else if (bColossus) Say(TEXT("The Murk Colossus approaches!"), 3.f, FLinearColor(1.f, 0.4f, 0.6f), 2);
 	else if (W == 1) Say(TEXT("The Murk is coming..."), 2.5f, FLinearColor(0.85f, 0.7f, 1.f));
 }
 
@@ -5721,7 +5790,7 @@ void APrismDirector::SpawnBossRound(int32 R)
 	case 3: Add(EEnemy::Colossus, 1, 0.f, 0.5f, 2); break;
 	default: Add(EEnemy::Colossus, 1, 0.f, 0.5f, 2); Add(EEnemy::Brute, 1, 0.f, 4.f, 0); Add(EEnemy::Brute, 1, 0.f, 6.f, 4); Add(EEnemy::Skitter, 6, 1.f, 8.f, -1); break;
 	}
-	Say(FString::Printf(TEXT("Boss round %d"), R), 2.5f, FLinearColor(1.f, 0.55f, 0.4f));
+	Say(FString::Printf(TEXT("Boss round %d"), R), 2.5f, FLinearColor(1.f, 0.55f, 0.4f), 2);
 }
 
 FEnemy& APrismDirector::SpawnEnemy(EEnemy Type, int32 Row, float X)
@@ -5860,7 +5929,7 @@ void APrismDirector::KillEnemy(FEnemy& E)
 		LiftBossRules(E.Uid);
 		BossShoutLeft = 0.f;
 		if (PrismData::Bosses().IsValidIndex(E.BossId))
-			Say(FString::Printf(TEXT("%s falls - its rules lift"), *PrismData::Bosses()[E.BossId].Name), 3.f, FLinearColor(1.f, 0.85f, 0.45f));
+			Say(FString::Printf(TEXT("%s falls - its rules lift"), *PrismData::Bosses()[E.BossId].Name), 3.f, FLinearColor(1.f, 0.85f, 0.45f), 2);
 	}
 	if (Phase != EPhase::Playing) return;
 
@@ -5873,8 +5942,8 @@ void APrismDirector::KillEnemy(FEnemy& E)
 	for (int32 k = 0; k < 4 + int32(2 * D.Scale); ++k)
 	{
 		const FVector P = At + FVector(Rng.FRandRange(-25.f, 25.f), Rng.FRandRange(-25.f, 25.f), Rng.FRandRange(0.f, 30.f)) * D.Scale;
-		SpawnFx(P, 0.12f * FMath::Sqrt(D.Scale), FLinearColor(0.55f, 0.3f, 0.9f, 0.6f), 0.9f + 0.3f * Rng.FRand(), 1.8f);
-		if (Fx.Num() > 0) { Fx.Last().Vel = FVector(0.f, 0.f, 90.f + 60.f * Rng.FRand()); Fx.Last().bFade = true; }
+		const int32 Fi = SpawnFx(P, 0.12f * FMath::Sqrt(D.Scale), FLinearColor(0.55f, 0.3f, 0.9f, 0.6f), 0.9f + 0.3f * Rng.FRand(), 1.8f);
+		if (Fx.IsValidIndex(Fi)) { Fx[Fi].Vel = FVector(0.f, 0.f, 90.f + 60.f * Rng.FRand()); Fx[Fi].bFade = true; }
 	}
 	Sfx(D.bBoss ? ESfx::Boom : ESfx::Pop, D.bBoss ? 1.f : 0.8f, 1.f / FMath::Max(0.7f, FMath::Sqrt(D.Scale)));
 	if (D.bBoss)
@@ -6204,8 +6273,8 @@ void APrismDirector::Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult
 	for (int32 k = 0; k < 7; ++k)
 	{
 		const float X = Cx + 0.45f + (D.SprayRange - 0.3f) * k / 6.f;
-		SpawnFx(FVector(X * Tile, LaneY(Row) + Rng.FRandRange(-12.f, 12.f), 38.f + Rng.FRandRange(-6.f, 10.f)), 0.28f + 0.05f * k, Mist, 0.45f + 0.05f * k, 1.9f);
-		if (Fx.Num() > 0) Fx.Last().Vel = FVector(120.f, 0.f, 25.f);
+		const int32 Fi = SpawnFx(FVector(X * Tile, LaneY(Row) + Rng.FRandRange(-12.f, 12.f), 38.f + Rng.FRandRange(-6.f, 10.f)), 0.28f + 0.05f * k, Mist, 0.45f + 0.05f * k, 1.9f);
+		if (Fx.IsValidIndex(Fi)) Fx[Fi].Vel = FVector(120.f, 0.f, 25.f);
 	}
 	Sfx(ESfx::Mist, 0.8f, D.SlowSec > 0.f ? 1.15f : 1.f);
 	ShotsFired++;
@@ -6515,8 +6584,8 @@ void APrismDirector::TickSweeps(float Dt)
 			// a glittering wake behind the running pylon
 			if (Rng.FRand() < 0.6f)
 			{
-				SpawnFx(FVector((S.X - 0.3f) * Tile, LaneY(S.Row) + Rng.FRandRange(-15.f, 15.f), 30.f + Rng.FRandRange(0.f, 20.f)), 0.1f, FLinearColor(0.4f, 1.4f, 2.f, 0.7f), 0.5f, 1.5f);
-				if (Fx.Num() > 0) { Fx.Last().Vel = FVector(-40.f, 0.f, 60.f); Fx.Last().bFade = true; }
+				const int32 Fi = SpawnFx(FVector((S.X - 0.3f) * Tile, LaneY(S.Row) + Rng.FRandRange(-15.f, 15.f), 30.f + Rng.FRandRange(0.f, 20.f)), 0.1f, FLinearColor(0.4f, 1.4f, 2.f, 0.7f), 0.5f, 1.5f);
+				if (Fx.IsValidIndex(Fi)) { Fx[Fi].Vel = FVector(-40.f, 0.f, 60.f); Fx[Fi].bFade = true; }
 			}
 		}
 	}
@@ -6829,7 +6898,7 @@ void APrismDirector::TickEnemies(float Dt)
 						if (Alive < D.SummonCap) Summons.Add({ D.SummonInto, E.Row, E.X + 0.6f, 0.f, E.FoeId });
 					}
 					else if (D.bMiniBoss) Summons.Add({ D.SummonInto, E.Row, E.X - 1.f, 0.f, 0 });   // a Gloomwright sends one Veilshade ahead
-					else for (int32 k = 0; k < 2; ++k) Summons.Add({ EEnemy::Murkling, Rng.RandRange(0, Rows - 1), FMath::Min(E.X - 1.0f, 9.0f) });
+					else for (int32 k = 0; k < 2; ++k) Summons.Add({ EEnemy::Murkling, (bDailyRun ? DailyRng : Rng).RandRange(0, Rows - 1), FMath::Min(E.X - 1.0f, 9.0f) });
 				}
 			}
 			// a chanter mends nearby allies in a timed pulse: it restores HP (never its own) to every living
@@ -6926,7 +6995,7 @@ void APrismDirector::TickEnemies(float Dt)
 		{
 			Phase = EPhase::Lost;
 			if (Mode == EMode::Endless) BestEndless = FMath::Max(BestEndless, Wave - 1);
-			Say(TEXT("The Murk took the Keep"), 9999.f, FLinearColor(1.f, 0.45f, 0.45f));
+			Say(TEXT("The Murk took the Keep"), 9999.f, FLinearColor(1.f, 0.45f, 0.45f), 2);
 		}
 
 		if (E.Piece)
@@ -7010,17 +7079,17 @@ void APrismDirector::TickMotes(float Dt)
 	}
 }
 
-void APrismDirector::SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow)
+int32 APrismDirector::SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow)
 {
 	FFx F;
 	F.Piece = NewPiece(At);
-	if (!F.Piece) return;
+	if (!F.Piece) return INDEX_NONE;
 	// a soft see-through puff with a brighter core
 	const float Alpha = Color.A < 0.99f ? Color.A : 0.6f;
 	F.Piece->AddPart(Assets, EShape::Sphere, FVector::ZeroVector, FVector(Size), FLinearColor(Color.R, Color.G, Color.B, Alpha), FRotator::ZeroRotator, false, EMat::Ghost);
 	F.Piece->AddPart(Assets, EShape::Sphere, FVector::ZeroVector, FVector(Size * 0.5f), FLinearColor(Color.R, Color.G, Color.B, FMath::Min(1.f, Alpha + 0.3f)), FRotator::ZeroRotator, false, EMat::Ghost);
 	F.Life = Life; F.MaxLife = Life; F.Scale0 = FVector(1.f); F.Grow = Grow; F.bFade = true;
-	Fx.Add(F);
+	return Fx.Add(F);
 }
 
 void APrismDirector::SpawnSparks(const FVector& At, const FLinearColor& Color, int32 Count, float Speed, float Size)
@@ -7865,7 +7934,7 @@ bool APrismDirector::SelfTestSafeSaves(FString& Detail)
 	PrismSave::MigrateOld();
 	Check(bCopied && Text(Meta).Contains(TEXT("facets=42")), TEXT("old-folder copy"));
 	// 7. a dev-flag run (--codex-all sets one) never writes Discovered.csv; a normal run does.
-	// SaveDiscovered also skips automated runs, so bAutomated is lifted for just these two calls (temp folder only)
+	// bAutomated is lifted for just these two calls so the run looks like a normal one (temp folder only)
 	{
 		const FString Disc = DiscoveredFile();
 		const bool WasAuto = bAutomated;
@@ -7922,6 +7991,22 @@ bool APrismDirector::SelfTestSafeSaves(FString& Detail)
 		PrismSave::MigrateOld();
 		Check(bFilled && !FM.FileExists(*Sc) && PrismSave::Notice.IsEmpty(), TEXT("second old folder once"));
 		PrismSave::OldDirOverride = OldDir;
+	}
+
+	// 12. music / sound / auto-glow come back after a restart; a dev-flag session writes no settings at all
+	{
+		const bool WasMusic = bMusicOn, WasSfx = bSfxOn, WasAuto = bAutoCollect;
+		const FString Tg = TogglesFile();
+		FM.Delete(*Tg); FM.Delete(*(Tg + TEXT(".bak")));
+		bCampaignDevFlags = true; bMusicOn = false; SaveToggles();
+		const bool bDevSkipped = !FM.FileExists(*Tg);
+		bCampaignDevFlags = false;
+		bMusicOn = false; bSfxOn = true; bAutoCollect = false; SaveToggles();
+		bMusicOn = true; bSfxOn = false; bAutoCollect = true;
+		LoadToggles();
+		const bool bBack = !bMusicOn && bSfxOn && !bAutoCollect;
+		bMusicOn = WasMusic; bSfxOn = WasSfx; bAutoCollect = WasAuto;
+		Check(bDevSkipped && bBack, TEXT("toggles persist, dev flag skips"));
 	}
 
 	// put everything back
@@ -8451,6 +8536,71 @@ void APrismDirector::WriteSelfTest()
 		S.bPassed = Hash == Expected && Count > 0;
 		S.Detail = FString::Printf(TEXT("waves 1-5 from seed 20261103: %d spawns, crc %u (expected %u)"), Count, Hash, Expected);
 		TestSteps.Add(S);
+	}
+	{
+		// the Daily is the same run on every launch that day: title-demo ticks (which draw on the main Rng)
+		// must not shift its waves, a Frontier pick must not widen it, and its score row says Daily
+		const EPhase WasPhase = Phase;
+		const bool WasFrontier = bFrontier;
+		const int32 WasOverride = DailyDateOverride;
+		const float WasGlow = Glow, WasWaveTimer = WaveTimer; const int32 WasTotalWaves = TotalWaves; const EBoard WasBoard = CurBoard;
+		const FString WasBanner = Banner; const float WasBannerLeft = BannerLeft; const FLinearColor WasBannerColor = BannerColor;
+		DailyDateOverride = 20261229;
+		auto Run = [this](int32 Burn) -> FString
+		{
+			for (int32 k = 0; k < Burn; ++k) Rng.FRand();   // stands in for title-demo ticks before the click
+			ClearRun(); Phase = EPhase::Title; bFrontier = true;
+			StartDaily();
+			FString T = FString::Printf(TEXT("cols%d;"), FieldCols);
+			for (int32 W = 1; W <= 5; ++W)
+			{
+				Pending.Reset();
+				SpawnWave(W);
+				for (const FPendingSpawn& P : Pending) T += FString::Printf(TEXT("%d:%d:%.2f;"), (int32)P.Type, P.Row, P.Delay);
+				T += FString::Printf(TEXT("t%.1f|"), WaveThreshold);
+			}
+			return T;
+		};
+		const FString A = Run(0), B = Run(777);
+		const bool bDaily = bDailyRun, bStd = FieldCols == PrismConst::Cols, bFrontierKept = bFrontier;
+		ClearRun(); Pending.Reset();
+		Phase = WasPhase; bFrontier = WasFrontier; DailyDateOverride = WasOverride; Mode = EMode::Standard;
+		Glow = WasGlow; WaveTimer = WasWaveTimer; TotalWaves = WasTotalWaves; CurBoard = WasBoard;
+		FieldCols = PrismConst::Cols; BuildField();
+		Banner = WasBanner; BannerLeft = WasBannerLeft; BannerColor = WasBannerColor;
+		FScore D, Old;
+		const bool bFlagRow = ParseScoreLine(TEXT("900,0,7,30,200,0,2026-12-29,1"), D) && D.bDaily;
+		const bool bOldRow = ParseScoreLine(TEXT("900,0,7,30,200,0,2026-12-29"), Old) && !Old.bDaily;
+		FStep S; S.Name = TEXT("daily_deterministic");
+		S.bPassed = A == B && !A.IsEmpty() && bDaily && bStd && bFrontierKept && bFlagRow && bOldRow;
+		S.Detail = FString::Printf(TEXT("waves 1-5 after 0 vs 777 demo draws %s, daily %d, standard width %d, Frontier choice kept %d, daily row %d, old row %d"),
+			A == B ? TEXT("match") : TEXT("DIFFER"), (int32)bDaily, (int32)bStd, (int32)bFrontierKept, (int32)bFlagRow, (int32)bOldRow);
+		TestSteps.Add(S);
+	}
+	{
+		// banner queue: a toggle line parks a key moment instead of erasing it, and nothing counts down under pause
+		const FString WasBanner = Banner; const float WasBannerLeft = BannerLeft; const FLinearColor WasBannerColor = BannerColor;
+		const bool bWasPaused = bPaused;
+		ParkedLeft = 0.f; BannerLeft = 0.f;
+		Say(TEXT("Boss test"), 3.f, FLinearColor::White, 2);
+		Say(TEXT("Music test"), 0.5f, FLinearColor::White, 0);
+		const bool bShowsToggle = Banner == TEXT("Music test") && ParkedLeft > 2.9f;
+		bPaused = true;
+		const float Before = BannerLeft;
+		TickBanners(0.2f);
+		const bool bHeld = FMath::IsNearlyEqual(BannerLeft, Before);
+		bPaused = false;
+		for (int32 i = 0; i < 10; ++i) TickBanners(0.1f);
+		const bool bBack = Banner == TEXT("Boss test") && BannerLeft > 2.f;
+		Say(TEXT("Victory test"), 3.f, FLinearColor::White, 2);
+		const bool bReplaced = Banner == TEXT("Victory test") && ParkedLeft <= 0.f;
+		FStep S; S.Name = TEXT("banner_priority");
+		S.bPassed = bShowsToggle && bHeld && bBack && bReplaced;
+		S.Detail = FString::Printf(TEXT("toggle shows and parks boss %d, paused hold %d, boss returns %d, equal rank replaces %d"),
+			(int32)bShowsToggle, (int32)bHeld, (int32)bBack, (int32)bReplaced);
+		TestSteps.Add(S);
+		bPaused = bWasPaused; ParkedLeft = 0.f; BannerPri = 1;
+		Banner = WasBanner; BannerLeft = WasBannerLeft; BannerColor = WasBannerColor;
 	}
 	{
 		FModesSave M;

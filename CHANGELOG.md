@@ -5,6 +5,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed — fix-now pass
+
+1. **Installer won't empty a folder that has other files in it.** If the folder you pick already holds other
+   files, the game installs into a `Prism Keep` subfolder inside it. If that subfolder also holds other files,
+   setup stops and asks you to pick an empty folder. A `PrismKeep.install` marker is written before copying,
+   so running setup again after an interrupted install repairs that folder in place.
+2. **Music, sound and auto-glow settings are remembered.** They are saved to `Toggles.txt` and restored at
+   launch. Test and dev-flag runs don't save them.
+3. **The Daily is the same for everyone each day.** Daily waves use their own random stream, seeded from the
+   date, so effects and the title demo can't change them. That covers wave picks, spawn positions and the
+   Colossus's summons. A Daily that runs past midnight keeps the day it started on. The Daily also ignores the
+   Frontier setting. Daily
+   scores are marked "Daily" in the high-score list. A `daily_deterministic` self-test step checks this.
+4. **Long banners fit on screen.** Their text shrinks to fit the ribbon, and hover hints move to the other side
+   of the cursor near the screen edge.
+5. **Important banners aren't hidden.** Each banner has a priority: feedback, normal or key moment. A quick
+   message, such as a settings change, can briefly cover a key-moment banner like "boss approaches". The key
+   banner then comes back with the time it had left. Banner timers stop while the game is paused, the book is
+   open or help is shown. A `banner_priority` self-test step checks this.
+6. **Moving puffs stay with the right effect.** Three effects used to set the speed of the most recent effect
+   in the list, even when their own puff never appeared. They now set the speed only on the puff they created.
+7. **One rule for when saves are written.** Every save file follows the same rule: nothing is written during
+   test runs or campaign dev-flag runs.
+
 ### Fixed — fix-first pass (items 1-11)
 
 1. **Restart and menu ask first.** R and M now open a confirm prompt instead of acting at once, and P opens a

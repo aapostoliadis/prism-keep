@@ -1388,11 +1388,14 @@ void APrismHUD::DrawBanner(APrismDirector* D, float s)
 	const float A = FMath::Clamp(D->BannerLeft / 0.4f, 0.f, 1.f);
 	const float Grow = 1.f - FMath::Pow(1.f - A, 3.f);
 	const FLinearColor Bc = WithA(D->BannerColor, 1.f);
-	const float Tw = TxtWidth(D->Banner, 24 * s, true);
-	const float Bw = (Tw + 110 * s) * (0.85f + 0.15f * Grow), Bh = 50 * s, Cx = Wd * 0.5f, Cy = CenterTop[CsBanner] >= 0.f ? CenterTop[CsBanner] + Bh * 0.5f : Ht * 0.3f;
-	const float X = Cx - Bw * 0.5f, Y = Cy - Bh * 0.5f;
 	// ribbon tails
 	const float Tl = 26 * s;
+	// long lines shrink so the ribbon, tails included, keeps within 80% of the screen
+	float Fs = 24 * s, Tw = TxtWidth(D->Banner, Fs, true);
+	const float Room = Wd * 0.8f - 110 * s - 2 * Tl;
+	if (Tw > Room && Tw > 0.f) { Fs = FMath::Max(13 * s, Fs * Room / Tw); Tw = TxtWidth(D->Banner, Fs, true); }
+	const float Bw = (Tw + 110 * s) * (0.85f + 0.15f * Grow), Bh = 50 * s, Cx = Wd * 0.5f, Cy = CenterTop[CsBanner] >= 0.f ? CenterTop[CsBanner] + Bh * 0.5f : Ht * 0.3f;
+	const float X = Cx - Bw * 0.5f, Y = Cy - Bh * 0.5f;
 	NoteCenter(D, X - Tl, Y, Bw + 2 * Tl, Bh);
 	const FLinearColor TailC = WithA(Lit(Bc, 0.45f), 0.85f * A);
 	const FLinearColor TailF = WithA(TailC, 0.f);
@@ -1413,7 +1416,7 @@ void APrismHUD::DrawBanner(APrismDirector* D, float s)
 	Gem(Canvas, X + 26 * s, Cy, 7 * s, WithA(Bc, A));
 	Gem(Canvas, X + Bw - 26 * s, Cy, 7 * s, WithA(Bc, A));
 	Ornate(Canvas, X, Y, Bw, Bh, s, WithA(Lit(Bc, 1.1f), 0.9f * A), Now, true);
-	TxtGlow(D->Banner, Cx, Cy, 24 * s, WithA(Lit(Bc, 1.25f), A), WithA(Bc, A), 4 * s, 1);
+	TxtGlow(D->Banner, Cx, Cy, Fs, WithA(Lit(Bc, 1.25f), A), WithA(Bc, A), 4 * s, 1);
 }
 
 void APrismHUD::DrawPause(APrismDirector* D, float s)
@@ -1588,7 +1591,11 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		{
 			const FLinearColor Hc = D->bHoverHintGood ? Green : Red;
 			const float Tw = TxtWidth(D->HoverHint, 12.5f * s, true);
-			const float Bx = float(D->Mouse.X) + 18 * s, By = float(D->Mouse.Y) + 14 * s, Bw = Tw + 30 * s, Bh = 24 * s;
+			const float Bw = Tw + 30 * s, Bh = 24 * s;
+			// flip to the cursor's left (and above) when the hint would run off the screen
+			float Bx = float(D->Mouse.X) + 18 * s, By = float(D->Mouse.Y) + 14 * s;
+			if (Bx + Bw > Canvas->ClipX - 4 * s) Bx = FMath::Max(4 * s, float(D->Mouse.X) - 18 * s - Bw);
+			if (By + Bh > Canvas->ClipY - 4 * s) By = FMath::Max(4 * s, float(D->Mouse.Y) - 14 * s - Bh);
 			Glass(Bx, By, Bw, Bh, 8 * s, s, WithA(Hc, 0.8f), WithA(Hc, 0.25f), WithA(Hc, 0.2f));
 			Disc(Canvas, Bx + 11 * s, By + Bh * 0.5f, 3.5f * s, Lit(Hc, 1.2f), Hc);
 			Txt(D->HoverHint, Bx + 20 * s, By + Bh * 0.5f, 12.5f * s, Lit(Hc, 1.1f), 0, true);
@@ -2527,8 +2534,8 @@ void APrismHUD::DrawScores(APrismDirector* D, float s)
 		}
 		else Txt(FString::FromInt(i + 1), Cr, Ry, 12 * s, Dim, 1, true);
 		const int32 Mi = FMath::Clamp(int32(S.Mode), 0, int32(EMode::Trial));
-		Gem(Canvas, Cm + 5 * s, Ry, 5 * s, ModeC[Mi]);
-		Txt(ModeN[Mi], Cm + 16 * s, Ry, 12.5f * s, Ink, 0, true);
+		Gem(Canvas, Cm + 5 * s, Ry, 5 * s, S.bDaily ? FLinearColor(0.98f, 0.82f, 0.35f) : ModeC[Mi]);
+		Txt(S.bDaily ? FString(TEXT("Daily")) : FString(ModeN[Mi]), Cm + 16 * s, Ry, 12.5f * s, Ink, 0, true);
 		const FString Reached = (S.Mode == EMode::BossRush) ? FString::Printf(TEXT("round %d"), S.Reached)
 			: (S.Mode == EMode::Survival) ? FString::Printf(TEXT("watch %d"), S.Reached) : FString::Printf(TEXT("wave %d"), S.Reached);
 		Txt(S.bWon ? FString(TEXT("won")) : Reached, Cw, Ry, 12 * s, S.bWon ? Green : Ink, 1, S.bWon);
