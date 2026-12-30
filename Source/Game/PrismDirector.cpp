@@ -8,6 +8,8 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWindow.h"
 #include "Engine/World.h"
 #include "Components/ModelComponent.h"
 #include "Engine/Level.h"
@@ -61,7 +63,7 @@ namespace PrismSave
 	static FString Path(const TCHAR* Name) { return FPaths::Combine(Dir(), Name); }
 
 	static const TCHAR* const Files[] = { TEXT("Meta.txt"), TEXT("Campaign.txt"), TEXT("HighScores.csv"), TEXT("Discovered.csv"),
-		TEXT("Difficulty.txt"), TEXT("Mutator.txt"), TEXT("GameSpeed.txt"), TEXT("Graphics.txt") };
+		TEXT("Difficulty.txt"), TEXT("Mutator.txt"), TEXT("GameSpeed.txt"), TEXT("Graphics.txt"), TEXT("FrontierScores.csv") };
 
 	static int32 ReadKey(const FString& Text, const TCHAR* Name, int32 Absent);
 
@@ -930,7 +932,48 @@ void APrismDirector::UpdateMusic()
 	}
 	Synth->SetSurge(Surge);
 	Synth->SetDuck((bPaused || bBook || bHelp) ? 1.f : 0.f);
-	Synth->SetVolumes(bMusicOn ? 0.55f : 0.f, 0.9f);
+	float MusicVol = 0.f, SfxVol = 0.f;
+	AudioVolumes(MusicVol, SfxVol);
+	Synth->SetVolumes(MusicVol, SfxVol);
+}
+
+void APrismDirector::AudioVolumes(float& OutMusic, float& OutSfx) const
+{
+	// a window in the background is silent; it returns to the player's music choice when focus comes back
+	OutMusic = (bMusicOn && !bWindowAway) ? 0.55f : 0.f;
+	OutSfx = bWindowAway ? 0.f : 0.9f;
+}
+
+void APrismDirector::PollWindowFocus()
+{
+	if (!FocusWatchArmed() || !FSlateApplication::IsInitialized()) return;
+	FSlateApplication& App = FSlateApplication::Get();
+	bool bFocus = App.IsActive();
+	if (bFocus && GEngine && GEngine->GameViewport)
+	{
+		const TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow();
+		if (Win.IsValid() && Win->IsWindowMinimized()) bFocus = false;
+	}
+	if (bFocus != bLastWindowFocus) { bLastWindowFocus = bFocus; HandleFocusChange(bFocus); }
+}
+
+void APrismDirector::HandleFocusChange(bool bFocused)
+{
+	bWindowAway = !bFocused;
+	// losing focus holds a live run on the normal pause menu; the title and an end screen are left as they are.
+	// The Codex, help or a Yes / No prompt stays open on top, with the pause menu under it, so closing the
+	// overlay (or answering No) lands on the menu instead of live play. Regaining focus only brings the sound
+	// back: the run stays paused until the player resumes it, and the click that reactivates the window is
+	// not a click on the game (it would otherwise fall outside the panel and resume the run).
+	if (!bFocused && Phase == EPhase::Playing && (!bPaused || (RunConfirm != EConfirm::None && !bConfirmFromPause)))
+	{
+		bPaused = true;
+		PauseSel = 0;
+		if (RunConfirm != EConfirm::None) bConfirmFromPause = true;
+	}
+	bSwallowRefocusClick = bFocused;
+	if (bFocused) RefocusAt = FPlatformTime::Seconds();
+	UpdateMusic();
 }
 
 void APrismDirector::TickJuice(float RealDt)
@@ -1538,11 +1581,21 @@ FBox2D APrismDirector::ScoresPanelRect() const
 	return FBox2D(C - FVector2D(330 * s, 236 * s), C + FVector2D(330 * s, 236 * s));
 }
 
+FBox2D APrismDirector::ScoresTabRect(int32 Tab) const
+{
+	// either side of the panel title: Classic on the left, Frontier on the right
+	const float s = UiScale();
+	const FBox2D P = ScoresPanelRect();
+	const float Cy = float(P.Min.Y) + 40 * s, Left = Tab == 0 ? float(P.Min.X) + 34 * s : float(P.Max.X) - 146 * s;
+	return FBox2D(FVector2D(Left, Cy - 13 * s), FVector2D(Left + 112 * s, Cy + 13 * s));
+}
+
 void APrismDirector::ToggleScores()
 {
 	if (Phase != EPhase::Title) return;
 	CloseTitleOverlays(&bScores);
 	bScores = !bScores;
+	if (bScores) bScoresFrontier = bFrontier;   // opens on the table of the field the toggle is set to
 	Sfx(ESfx::Click, 0.8f, bScores ? 1.15f : 0.9f);
 }
 
@@ -1605,8 +1658,8 @@ int32 APrismDirector::DailySeedToday() const
 {
 	// A stable integer from the local calendar date. "--daily-date YYYYMMDD" pins it so a
 	// screenshot taken on any day reproduces a known challenge; otherwise it is today's date.
-	if (DailyDateOverride > 0) return DailyDateOverride;
 	if (bDailyRun && DailyRunSeed > 0) return DailyRunSeed;   // a run that crosses midnight keeps the day it started on
+	if (DailyDateOverride > 0) return DailyDateOverride;      // the pinned date stands in for the clock (screenshots, self-test)
 	const FDateTime D = FDateTime::Now();
 	return D.GetYear() * 10000 + D.GetMonth() * 100 + D.GetDay();
 }
@@ -1631,7 +1684,7 @@ FString APrismDirector::DailyDateLabel() const
 	return FString::Printf(TEXT("%s %d"), Mon[Mi], Day);
 }
 
-void APrismDirector::StartDaily()
+void APrismDirector::StartDaily(int32 ForceSeed)
 {
 	// A Standard run locked to today's seeded mutator at Normal difficulty, so the day's
 	// challenge is identical for everyone. StartMode clears bDailyRun (it calls ClearRun);
@@ -1644,7 +1697,9 @@ void APrismDirector::StartDaily()
 	StartMode(EMode::Standard);
 	bFrontier = bWasFrontier;
 	bNoBoon = false;
-	DailyRunSeed = DailySeedToday();   // bDailyRun is still false here, so this reads the live date
+	// a restart passes the run's own day, so a retry after midnight replays that day's challenge;
+	// a fresh launch from the title passes nothing and reads the live date (bDailyRun is still false here)
+	DailyRunSeed = ForceSeed > 0 ? ForceSeed : DailySeedToday();
 	bDailyRun = true;
 	DailyRng.Initialize(DailyRunSeed);   // no wave is drawn before this: the first one waits FirstWaveDelay
 	Say(FString::Printf(TEXT("Daily %s: %s"), *DailyDateLabel(), *PrismData::Mutator(DailyMutator()).Name),
@@ -1826,9 +1881,19 @@ bool APrismDirector::CardAllowed(int32 Index) const
 	if (CampaignLevel >= 0) return CampaignLoadout.Contains(Index);
 	if (Mode == EMode::Survival) return SurvLoadout.Contains(Index);   // the Vigil plays the six cards picked in the Respite
 	if (const FTrialDef* T = CurTrial()) return T->Loadout.Num() == 0 || T->Loadout.Contains(Index);
-	if (Mode != EMode::Puzzle) return true;
+	// quick play (Standard, Endless, Boss Rush, and so the Daily and Frontier runs) deals only the cards the campaign has earned
+	if (Mode != EMode::Puzzle) return Mode == EMode::Trial || CardUnlocked(Index);
 	if (!PrismData::Puzzles().IsValidIndex(PuzzleIndex)) return true;
 	return PrismData::Puzzles()[PuzzleIndex].Loadout.Contains(Index);
+}
+
+bool APrismDirector::CardAwaitsCampaign(int32 Index) const
+{
+	// the quick-play branch of CardAllowed: the tray keeps every slot (so the number keys never move) and marks
+	// a card the campaign has not handed out yet apart from a loadout gap or a boss lock
+	if (bBelt || LockedCards.Contains(Index) || CampaignLevel >= 0 || CurTrial()) return false;
+	if (Mode == EMode::Survival || Mode == EMode::Puzzle || Mode == EMode::Trial) return false;
+	return PrismData::CardUnits().IsValidIndex(Index) && !CardUnlocked(Index);
 }
 
 bool APrismDirector::LockCandidate(int32 Index) const
@@ -4246,6 +4311,8 @@ int32 APrismDirector::RunPoints() const
 }
 
 static FString ScoresFile() { return PrismSave::Path(TEXT("HighScores.csv")); }
+// the wide Frontier field ranks in a table of its own; HighScores.csv keeps the classic runs (and every row saved before the split)
+static FString FrontierScoresFile() { return PrismSave::Path(TEXT("FrontierScores.csv")); }
 static FString DiscoveredFile() { return PrismSave::Path(TEXT("Discovered.csv")); }
 
 FString APrismDirector::GameFolder()
@@ -4282,20 +4349,27 @@ void APrismDirector::ShowSetupFile() const
 
 void APrismDirector::LoadScores()
 {
-	Scores.Reset();
-	TArray<FString> Lines;
-	FString Txt;
-	// the table always starts with its header line; a file without it is broken (its .bak is read instead)
-	if (!PrismSave::Load(ScoresFile(), Txt, [](const FString& T) { return T.TrimStart().StartsWith(TEXT("points,")); }, true)) return;
-	Txt.ParseIntoArrayLines(Lines, false);
-	for (const FString& L : Lines)
+	auto LoadTable = [this](const FString& File, TArray<FScore>& Table)
 	{
-		FScore S;
-		if (ParseScoreLine(L, S)) Scores.Add(S);
-	}
-	Scores.StableSort([](const FScore& A, const FScore& B) { return A.Points > B.Points; });
-	if (Scores.Num() > MaxScores) Scores.SetNum(MaxScores);
-	for (const FScore& S : Scores) if (S.Mode == EMode::Endless) BestEndless = FMath::Max(BestEndless, S.Reached);
+		Table.Reset();
+		TArray<FString> Lines;
+		FString Txt;
+		// the table always starts with its header line; a file without it is broken (its .bak is read instead).
+		// A missing FrontierScores.csv (every save from before the split) is just an empty table
+		if (!PrismSave::Load(File, Txt, [](const FString& T) { return T.TrimStart().StartsWith(TEXT("points,")); }, true)) return;
+		Txt.ParseIntoArrayLines(Lines, false);
+		for (const FString& L : Lines)
+		{
+			FScore S;
+			if (ParseScoreLine(L, S)) Table.Add(S);
+		}
+		Table.StableSort([](const FScore& A, const FScore& B) { return A.Points > B.Points; });
+		if (Table.Num() > MaxScores) Table.SetNum(MaxScores);
+		// the in-run "best" counts every Endless run, wide or not, as it always has
+		for (const FScore& S : Table) if (S.Mode == EMode::Endless) BestEndless = FMath::Max(BestEndless, S.Reached);
+	};
+	LoadTable(ScoresFile(), Scores);
+	LoadTable(FrontierScoresFile(), FrontierScores);
 }
 
 bool APrismDirector::ParseScoreLine(const FString& Line, FScore& S)
@@ -4314,12 +4388,13 @@ bool APrismDirector::ParseScoreLine(const FString& Line, FScore& S)
 	return true;
 }
 
-void APrismDirector::SaveScores() const
+void APrismDirector::SaveScores(bool bFrontierTable) const
 {
+	// both tables share one row format, so either file reads back through ParseScoreLine
 	FString Out = TEXT("points,mode,reached,defeated,seconds,won,date,daily\n");
-	for (const FScore& S : Scores)
+	for (const FScore& S : bFrontierTable ? FrontierScores : Scores)
 		Out += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%s,%d\n"), S.Points, int32(S.Mode), S.Reached, S.Kills, S.Seconds, S.bWon ? 1 : 0, *S.Date, S.bDaily ? 1 : 0);
-	PrismSave::Write(Out, ScoresFile());
+	PrismSave::Write(Out, bFrontierTable ? FrontierScoresFile() : ScoresFile());
 }
 
 // --- Fusion Codex discovery ---------------------------------------------------
@@ -4381,6 +4456,14 @@ int32 APrismDirector::WaysKnown(EUnit Result) const
 	return N;
 }
 
+FString APrismDirector::RunScoreDate() const
+{
+	// a Daily row carries the day it was played for (it may finish after midnight), other runs today's date
+	if (bDailyRun && DailyRunSeed > 0)
+		return FString::Printf(TEXT("%04d-%02d-%02d"), DailyRunSeed / 10000, (DailyRunSeed / 100) % 100, DailyRunSeed % 100);
+	return FDateTime::Now().ToString(TEXT("%Y-%m-%d"));
+}
+
 void APrismDirector::RecordScore()
 {
 	// puzzles are pass/fail boards and trials keep their own completion save, so neither is a scored run
@@ -4394,18 +4477,22 @@ void APrismDirector::RecordScore()
 	S.Seconds = int32(RunTime);
 	S.bWon = Phase == EPhase::Won;
 	S.bDaily = bDailyRun;
-	S.Date = FDateTime::Now().ToString(TEXT("%Y-%m-%d"));
+	S.Date = RunScoreDate();
 	LastPoints = S.Points;
 	LastRank = -1;
+	// a run on the wide field ranks only against other Frontier runs (the width it was laid out at, not the toggle now)
+	const bool bWide = FieldCols > PrismConst::Cols;
+	bLastRankFrontier = bWide;
 	if (S.Points <= 0) return;
 	if (!CanWriteSaves()) return;   // screenshot, test and dev-flag runs never enter (or write) the real high-score table
+	TArray<FScore>& Table = bWide ? FrontierScores : Scores;
 	int32 At = 0;
-	while (At < Scores.Num() && Scores[At].Points >= S.Points) ++At;
+	while (At < Table.Num() && Table[At].Points >= S.Points) ++At;
 	if (At >= MaxScores) return;
-	Scores.Insert(S, At);
-	if (Scores.Num() > MaxScores) Scores.SetNum(MaxScores);
+	Table.Insert(S, At);
+	if (Table.Num() > MaxScores) Table.SetNum(MaxScores);
 	LastRank = At;
-	SaveScores();
+	SaveScores(bWide);
 }
 
 int32 APrismDirector::HoverCard() const
@@ -4563,6 +4650,14 @@ void APrismDirector::HandleHover(const FVector2D& Screen)
 void APrismDirector::HandleClick(const FVector2D& Screen)
 {
 	Mouse = Screen;
+	// the click that brings the window back arrives with the focus edge (the controller may tick before Tick
+	// polls it): read the edge first, then let that one click only activate the window
+	PollWindowFocus();
+	if (bSwallowRefocusClick)
+	{
+		bSwallowRefocusClick = false;
+		if (FPlatformTime::Seconds() - RefocusAt <= 0.5) return;
+	}
 	if (RunConfirm != EConfirm::None)
 	{
 		// the run-ending prompt takes every click: Yes, No, or outside the panel (= No)
@@ -4578,7 +4673,14 @@ void APrismDirector::HandleClick(const FVector2D& Screen)
 		bHelp = false; Sfx(ESfx::Click, 0.6f, 0.9f);
 		return;
 	}
-	if (bScores) { bScores = false; Sfx(ESfx::Click, 0.6f, 0.9f); return; }
+	if (bScores)
+	{
+		// a tab switches the table; anywhere else closes the panel
+		for (int32 Tab = 0; Tab < 2; ++Tab)
+			if (ScoresTabRect(Tab).IsInside(Screen)) { bScoresFrontier = Tab == 1; Sfx(ESfx::Click, 0.7f, Tab == 1 ? 1.1f : 1.f); return; }
+		bScores = false; Sfx(ESfx::Click, 0.6f, 0.9f);
+		return;
+	}
 	if (bGraphics)
 	{
 		// a row picks that level and closes the picker; a click outside the panel just closes it
@@ -4768,7 +4870,7 @@ void APrismDirector::HandleKeyCard(int32 Index)
 	}
 	if (bBelt) { HandleBeltKey(Index); return; }   // a belt run has no glow tray: the number keys pick belt slots
 	if (Phase != EPhase::Playing || !PrismData::CardUnits().IsValidIndex(Index)) return;
-	if (!CardAllowed(Index)) { Sfx(ESfx::Click, 0.5f, 0.7f); return; }   // locked out of this puzzle's loadout
+	if (!CardAllowed(Index)) { Sfx(ESfx::Click, 0.5f, 0.7f); return; }   // not in this run's roster (loadout, unearned or boss-locked)
 	GloveReturn();
 	SelectedBelt = -1;
 	bShovel = false;
@@ -4980,7 +5082,7 @@ void APrismDirector::HandleRestart()
 {
 	if (Phase == EPhase::Title) return;
 	// today's daily replays as the daily: ClearRun drops bDailyRun, and StartDaily only launches from the title
-	if (bDailyRun) { Phase = EPhase::Title; StartDaily(); return; }
+	if (bDailyRun) { const int32 Day = DailyRunSeed; Phase = EPhase::Title; StartDaily(Day); return; }   // same day, even past midnight
 	if (Mode == EMode::Survival) CompleteVigil();   // leaving a Vigil early still pays the watches it held
 	if (Mode == EMode::Puzzle) StartPuzzle(PuzzleIndex);   // replay the same board, not a blank StartMode
 	else if (Mode == EMode::Trial) StartTrial(TrialIndex);   // replay the same trial board
@@ -5551,6 +5653,10 @@ void APrismDirector::Tick(float DeltaSeconds)
 
 	TickAutomation(DeltaSeconds);   // test timers stay on real time
 
+	// alt-tab or minimise: Slate's app-active flag follows WM_ACTIVATEAPP in a packaged build, and a
+	// minimised game window counts as away too. Test and screenshot runs never react to the real window.
+	PollWindowFocus();
+
 	// MaxFrameTime: a slow frame moves everything on by at most
 	// 0.1 s, so on a weak graphics card the game slows down instead of jumping
 	const float FrameDt = FMath::Min(DeltaSeconds, MaxFrameTime);
@@ -6005,6 +6111,8 @@ FEnemy& APrismDirector::SpawnEnemy(EEnemy Type, int32 Row, float X)
 	E.MaxHP = E.HP;
 	E.Armor = D.Armor * Diff.HPMult;
 	E.Shield = D.Shield * Diff.HPMult;
+	E.MaxArmor = E.Armor;   // the HUD's armour and shield bars measure against these spawn-time values
+	E.MaxShield = E.Shield;
 	// a burrower starts below the board and surfaces near the keep
 	E.bUnder = D.bBurrows;
 	E.SmashTimer = D.SmashInterval * 0.5f;
@@ -6737,8 +6845,13 @@ void APrismDirector::TickBolts(float Dt)
 			continue;
 		}
 
+		// swept test: the bolt hits the first foe whose hit extent overlaps the stretch it flew this step,
+		// so a fast bolt on a long step cannot pass through a small foe between two positions
+		const float PrevX = B.X;
 		B.X += BoltSpeed * Dt * B.Dir;
+		const float SegLo = FMath::Min(PrevX, B.X), SegHi = FMath::Max(PrevX, B.X);
 		FEnemy* Target = nullptr;
+		float TargetEntry = 0.f;   // distance along the flight from PrevX to where the bolt meets Target's extent
 		for (FEnemy& E : Enemies)
 		{
 			if (E.bDead || !EnemyCoversRow(E, B.Row) || E.X > TargetEdgeX() + 0.3f) continue;
@@ -6747,7 +6860,15 @@ void APrismDirector::TickBolts(float Dt)
 			if (E.bUnder || (IsFlying(E) && !(B.Def && B.Def->bBoltGrounds))) continue;
 			if (E.bSinking || IsCloaked(E)) continue;   // Phase 4: it passes through a sinking Ebbrise and a veiled Veilshade
 			const float S = PrismData::Enemy(E.Type).Scale;
-			if (B.X >= E.X - 0.25f * S && B.X <= E.X + 0.4f * S && (!Target || (B.Dir > 0.f ? E.X < Target->X : E.X > Target->X))) Target = &E;
+			const float Lo = E.X - 0.25f * S, Hi = E.X + 0.4f * S;
+			if (SegHi < Lo || SegLo > Hi) continue;
+			const float Entry = B.Dir > 0.f ? FMath::Max(0.f, Lo - PrevX) : FMath::Max(0.f, PrevX - Hi);
+			// first along the path wins; foes already overlapping the start keep the old nearest-in-travel-order rule
+			if (!Target || Entry < TargetEntry || (Entry == TargetEntry && (B.Dir > 0.f ? E.X < Target->X : E.X > Target->X)))
+			{
+				Target = &E;
+				TargetEntry = Entry;
+			}
 		}
 		if (Target)
 		{
@@ -7901,6 +8022,9 @@ void APrismDirector::TickSelfTest(float Dt)
 	if (TestStage == 0)
 	{
 		if (FrameCount < 30) return;
+		// the test profile has every campaign card earned, so the scripted run below may deal any card
+		// (bTestRun: LoadCampaign left it at 0 and nothing here is ever saved)
+		CampaignCleared = PrismData::Levels().Num();
 		HandleClick(TitleButtonRect(0).GetCenter());  // press "Standard Run" like a player
 		bStartedViaMenu = Phase == EPhase::Playing && Mode == EMode::Standard;
 		Glow = 2000.f;                               // test grant so every card is affordable
@@ -8315,6 +8439,7 @@ bool APrismDirector::SelfTestSafeSaves(FString& Detail)
 	const EDifficulty WasEff = EffKeyDiff;
 	const bool WasBlocked = PrismSave::bBlocked; const FString WasNotice = PrismSave::Notice; const TSet<FString> WasBad = PrismSave::BadMain;
 	const TSet<FString> WasQuar = PrismSave::Quarantine; const TArray<FScore> WasScores = Scores; const int32 WasBestEnd = BestEndless;
+	const TArray<FScore> WasWideScores = FrontierScores;
 
 	PrismSave::DirOverride = NewDir; PrismSave::OldDirOverride = OldDir;
 	PrismSave::bBlocked = false; PrismSave::Notice.Reset(); PrismSave::BadMain.Reset(); PrismSave::Quarantine.Reset();
@@ -8455,7 +8580,7 @@ bool APrismDirector::SelfTestSafeSaves(FString& Detail)
 	FM.DeleteDirectory(*Root, false, true);
 	PrismSave::DirOverride.Reset(); PrismSave::OldDirOverride.Reset();
 	PrismSave::bBlocked = WasBlocked; PrismSave::Notice = WasNotice; PrismSave::BadMain = WasBad; PrismSave::Quarantine = WasQuar;
-	Scores = WasScores; BestEndless = WasBestEnd;
+	Scores = WasScores; FrontierScores = WasWideScores; BestEndless = WasBestEnd;
 	bTestRun = WasTest; bCampaignDevFlags = WasDev;
 	Facets = WasFacets; CampaignCleared = WasCleared; CampaignLevel = WasLevel; LastFacetAward = WasAward;
 	for (int32 k = 0; k < 3; ++k) ItemRanks[k] = WasRanks[k];
@@ -9021,6 +9146,107 @@ void APrismDirector::WriteSelfTest()
 		TestSteps.Add(S);
 	}
 	{
+		// a Daily restarted after midnight replays the day it started on (pause Restart, R confirm and the
+		// end-screen retry all route through HandleRestart); a fresh launch from the title reads the new day
+		const EPhase WasPhase = Phase;
+		const bool WasFrontier = bFrontier;
+		const int32 WasOverride = DailyDateOverride;
+		const float WasGlow = Glow, WasWaveTimer = WaveTimer; const int32 WasTotalWaves = TotalWaves; const EBoard WasBoard = CurBoard;
+		const FString WasBanner = Banner; const float WasBannerLeft = BannerLeft; const FLinearColor WasBannerColor = BannerColor;
+		DailyDateOverride = 20261229;   // day N; the override is the date source the Daily reads
+		ClearRun(); Phase = EPhase::Title;
+		StartDaily();
+		const int32 DayN = DailyRunSeed;
+		const EMutator MutN = DailyMutator();
+		DailyDateOverride = 20261230;   // the clock passes midnight mid-run
+		const bool bRunKeeps = DailySeedToday() == DayN && DailyMutator() == MutN;
+		HandleRestart();                // pause-menu Restart / confirmed R
+		const bool bRestartKeeps = bDailyRun && DailyRunSeed == DayN && DailyMutator() == MutN && RunScoreDate() == TEXT("2026-12-29");
+		Phase = EPhase::Lost;
+		HandleRestart();                // retry from the end screen
+		const bool bRetryKeeps = bDailyRun && Phase == EPhase::Playing && DailyRunSeed == DayN;
+		ClearRun(); Phase = EPhase::Title;
+		StartDaily();                   // a new Daily from the menu takes today
+		const bool bFreshNew = bDailyRun && DailyRunSeed == 20261230 && RunScoreDate() == TEXT("2026-12-30");
+		ClearRun(); Pending.Reset();
+		Phase = WasPhase; bFrontier = WasFrontier; DailyDateOverride = WasOverride; Mode = EMode::Standard;
+		Glow = WasGlow; WaveTimer = WasWaveTimer; TotalWaves = WasTotalWaves; CurBoard = WasBoard;
+		FieldCols = PrismConst::Cols; BuildField();
+		Banner = WasBanner; BannerLeft = WasBannerLeft; BannerColor = WasBannerColor;
+		FStep S; S.Name = TEXT("daily_restart_keeps_day");
+		S.bPassed = DayN == 20261229 && bRunKeeps && bRestartKeeps && bRetryKeeps && bFreshNew;
+		S.Detail = FString::Printf(TEXT("started %d, past midnight run keeps %d, restart keeps day and score date %d, end-screen retry keeps %d, fresh launch takes new day %d"),
+			DayN, (int32)bRunKeeps, (int32)bRestartKeeps, (int32)bRetryKeeps, (int32)bFreshNew);
+		TestSteps.Add(S);
+	}
+	{
+		// losing window focus holds a live run on the normal pause menu and mutes; focus back restores the
+		// sound but leaves the run paused. The title and end screens are untouched, and the self-test itself
+		// never watches the real window (so an unfocused test window cannot disturb it).
+		const EPhase WasPhase = Phase; const bool WasPaused = bPaused, WasAway = bWindowAway, WasBook = bBook, WasHelp = bHelp;
+		const int32 WasSel = PauseSel; const EConfirm WasConfirm = RunConfirm; const bool WasFromPause = bConfirmFromPause;
+		const bool bUnarmed = !FocusWatchArmed();
+		float Mu = 0.f, FxVol = 0.f;
+		Phase = EPhase::Playing; bPaused = false; bBook = false; bHelp = false; RunConfirm = EConfirm::None; PauseSel = 2;
+		HandleFocusChange(false);
+		AudioVolumes(Mu, FxVol);
+		const bool bPausedAway = bPaused && PauseSel == 0 && Mu == 0.f && FxVol == 0.f;
+		HandleFocusChange(true);
+		AudioVolumes(Mu, FxVol);
+		const bool bBackPaused = bPaused && FxVol > 0.f && (Mu > 0.f) == bMusicOn;
+		bool bLeftAlone = true;
+		for (const EPhase P : { EPhase::Title, EPhase::Lost, EPhase::Won })
+		{
+			Phase = P; bPaused = false;
+			HandleFocusChange(false);
+			bLeftAlone &= !bPaused;
+			HandleFocusChange(true);
+		}
+		// the click that reactivates the window lands outside the pause panel: it must not resume the run,
+		// while the next deliberate click outside it still does
+		Phase = EPhase::Playing; bPaused = false; bBook = false; bHelp = false;
+		const FVector2D WasView = ViewSize;
+		ViewSize = FVector2D(1280.f, 720.f);
+		const FBox2D Panel = PausePanelRect();
+		const FVector2D Outside(float(Panel.Min.X) - 20.f, float(Panel.Min.Y) - 20.f);
+		HandleFocusChange(false);
+		HandleFocusChange(true);
+		HandleClick(Outside);
+		const bool bRefocusClickHeld = bPaused && Outside.X > 0.f && Outside.Y > 0.f;
+		HandleClick(Outside);
+		const bool bNextClickResumes = !bPaused;
+		ViewSize = WasView;
+		// the Codex, help or a prompt opened in play stays on top with the pause menu under it: closing the
+		// overlay, or answering No, lands on the menu instead of live play
+		Phase = EPhase::Playing; bPaused = false; bBook = true;
+		HandleFocusChange(false);
+		const bool bBookOpen = bBook && bPaused && PauseSel == 0;
+		HandleFocusChange(true);
+		ToggleBook();   // Tab / B closes the Codex
+		const bool bBookToMenu = !bBook && bPaused;
+		bPaused = false; bHelp = true;
+		HandleFocusChange(false);
+		HandleFocusChange(true);
+		TogglePause();   // H / Esc closes help
+		const bool bHelpToMenu = !bHelp && bPaused;
+		bPaused = false; bConfirmFromPause = false;
+		RequestRestart();   // R pressed in play
+		HandleFocusChange(false);
+		HandleFocusChange(true);
+		ConfirmRun(false);
+		const bool bNoToMenu = RunConfirm == EConfirm::None && bPaused && Phase == EPhase::Playing;
+		const bool bOverlaysToMenu = bBookOpen && bBookToMenu && bHelpToMenu && bNoToMenu;
+		Phase = WasPhase; bPaused = WasPaused; bBook = WasBook; bHelp = WasHelp; PauseSel = WasSel; RunConfirm = WasConfirm;
+		bConfirmFromPause = WasFromPause; bSwallowRefocusClick = false;
+		bWindowAway = WasAway; UpdateMusic();
+		FStep S; S.Name = TEXT("focus_loss_pauses");
+		S.bPassed = bUnarmed && bPausedAway && bBackPaused && bLeftAlone && bRefocusClickHeld && bNextClickResumes && bOverlaysToMenu;
+		S.Detail = FString::Printf(TEXT("test run ignores window %d, away pauses and mutes %d, back restores sound and stays paused %d, title/end screens untouched %d, refocus click swallowed %d then next click resumes %d, Codex %d/%d, help %d and prompt No %d return to the pause menu"),
+			(int32)bUnarmed, (int32)bPausedAway, (int32)bBackPaused, (int32)bLeftAlone, (int32)bRefocusClickHeld, (int32)bNextClickResumes,
+			(int32)bBookOpen, (int32)bBookToMenu, (int32)bHelpToMenu, (int32)bNoToMenu);
+		TestSteps.Add(S);
+	}
+	{
 		// banner queue: a toggle line parks a key moment instead of erasing it, and nothing counts down under pause
 		const FString WasBanner = Banner; const float WasBannerLeft = BannerLeft; const FLinearColor WasBannerColor = BannerColor;
 		const bool bWasPaused = bPaused;
@@ -9072,25 +9298,153 @@ void APrismDirector::WriteSelfTest()
 	}
 	{
 		// a test or screenshot run must never touch the player's saves or score table
-		const FString MetaPath = MetaFile(), ScorePath = ScoresFile(), CampPath = CampaignFile();
+		const FString MetaPath = MetaFile(), ScorePath = ScoresFile(), CampPath = CampaignFile(), WidePath = FrontierScoresFile();
 		IFileManager& FM = IFileManager::Get();
-		const FDateTime M0 = FM.GetTimeStamp(*MetaPath), S0 = FM.GetTimeStamp(*ScorePath), C0 = FM.GetTimeStamp(*CampPath);
-		const int32 ScoresBefore = Scores.Num();
+		const FDateTime M0 = FM.GetTimeStamp(*MetaPath), S0 = FM.GetTimeStamp(*ScorePath), C0 = FM.GetTimeStamp(*CampPath), F0 = FM.GetTimeStamp(*WidePath);
+		const int32 ScoresBefore = Scores.Num(), WideBefore = FrontierScores.Num();
 		const EMode WasMode = Mode;
-		const int32 WasKills = Kills, WasWave = Wave, WasPoints = LastPoints, WasRank = LastRank;
+		const int32 WasKills = Kills, WasWave = Wave, WasPoints = LastPoints, WasRank = LastRank, WasCols = FieldCols;
+		const bool WasRankWide = bLastRankFrontier;
 		Mode = EMode::Standard; Kills = 500; Wave = 9;   // enough for a run that would make the table
 		SaveMeta();
 		SaveCampaign();
 		RecordScore();
 		const int32 WouldPoints = LastPoints;
-		const bool bNoRank = LastRank == -1;
-		Mode = WasMode; Kills = WasKills; Wave = WasWave; LastPoints = WasPoints; LastRank = WasRank;
-		const bool bFiles = FM.GetTimeStamp(*MetaPath) == M0 && FM.GetTimeStamp(*ScorePath) == S0 && FM.GetTimeStamp(*CampPath) == C0;
-		const bool bTable = Scores.Num() == ScoresBefore;
+		bool bNoRank = LastRank == -1;
+		FieldCols = PrismConst::FrontierCols;   // the same run on the wide field: its table is gated too
+		RecordScore();
+		bNoRank = bNoRank && LastRank == -1;
+		FieldCols = WasCols;
+		Mode = WasMode; Kills = WasKills; Wave = WasWave; LastPoints = WasPoints; LastRank = WasRank; bLastRankFrontier = WasRankWide;
+		const bool bFiles = FM.GetTimeStamp(*MetaPath) == M0 && FM.GetTimeStamp(*ScorePath) == S0 && FM.GetTimeStamp(*CampPath) == C0 && FM.GetTimeStamp(*WidePath) == F0;
+		const bool bTable = Scores.Num() == ScoresBefore && FrontierScores.Num() == WideBefore;
 		FStep S; S.Name = TEXT("saves_gated");
 		S.bPassed = bTestRun && bFiles && bTable && bNoRank && WouldPoints > 0;
-		S.Detail = FString::Printf(TEXT("test run %s; Meta/HighScores/Campaign untouched %s; score table %d -> %d; a %d-point run ranked %s"),
+		S.Detail = FString::Printf(TEXT("test run %s; Meta/HighScores/FrontierScores/Campaign untouched %s; score table %d -> %d; a %d-point run ranked %s"),
 			bTestRun ? TEXT("yes") : TEXT("NO"), bFiles ? TEXT("ok") : TEXT("WRITTEN"), ScoresBefore, Scores.Num(), WouldPoints, bNoRank ? TEXT("nowhere (ok)") : TEXT("IN TABLE"));
+		TestSteps.Add(S);
+	}
+	{
+		// frontier_scores: a run on the wide field ranks only in the Frontier table and a classic run only in the classic
+		// one; both tables come back from their own files, and a save from before the split loads as it was
+		// (all in a temp folder: the real save folder is never touched)
+		IFileManager& FM = IFileManager::Get();
+		const FString Root = FPaths::Combine(FPlatformProcess::UserTempDir(), FString::Printf(TEXT("PrismKeepScoreTest-%s"), *FGuid::NewGuid().ToString()));
+		const bool bSafeDir = !FPaths::IsSamePath(Root, PrismSave::Dir()) && !FPaths::IsSamePath(Root, FPaths::ProjectSavedDir());
+		const TArray<FScore> WasScores = Scores, WasWide = FrontierScores;
+		const EMode WasMode = Mode;
+		const int32 WasKills = Kills, WasWave = Wave, WasPoints = LastPoints, WasRank = LastRank, WasCols = FieldCols, WasBestEnd = BestEndless;
+		const bool WasRankWide = bLastRankFrontier, WasTest = bTestRun, WasDev = bCampaignDevFlags;
+		const bool WasBlocked = PrismSave::bBlocked; const FString WasNotice = PrismSave::Notice;
+		const TSet<FString> WasBad = PrismSave::BadMain, WasQuar = PrismSave::Quarantine;
+		bool bWideOnly = false, bClassicOnly = false, bFiles = false, bRound = false, bOld = false;
+		int32 PWide = 0, PClassic = 0;
+		if (bSafeDir)
+		{
+			PrismSave::DirOverride = Root;
+			PrismSave::bBlocked = false; PrismSave::Notice.Reset(); PrismSave::BadMain.Reset(); PrismSave::Quarantine.Reset();
+			bTestRun = false; bCampaignDevFlags = false;   // only with the override set: the files below are in the temp folder
+			Scores.Reset(); FrontierScores.Reset();
+			Mode = EMode::Standard; Kills = 40;
+			FieldCols = PrismConst::FrontierCols; Wave = 6;
+			RecordScore();
+			PWide = LastPoints;
+			bWideOnly = FrontierScores.Num() == 1 && Scores.Num() == 0 && LastRank == 0 && bLastRankFrontier && FrontierScores[0].Points == PWide;
+			FieldCols = PrismConst::Cols; Wave = 8;
+			RecordScore();
+			PClassic = LastPoints;
+			bClassicOnly = Scores.Num() == 1 && FrontierScores.Num() == 1 && LastRank == 0 && !bLastRankFrontier && Scores[0].Points == PClassic && PClassic != PWide;
+			bFiles = FM.FileExists(*ScoresFile()) && FM.FileExists(*FrontierScoresFile());
+			Scores.Reset(); FrontierScores.Reset();
+			LoadScores();
+			bRound = Scores.Num() == 1 && Scores[0].Points == PClassic && FrontierScores.Num() == 1 && FrontierScores[0].Points == PWide && FrontierScores[0].Reached == 6;
+			// an old save: a 7-column HighScores.csv and no FrontierScores.csv keeps its rows in the classic table
+			FM.Delete(*FrontierScoresFile()); FM.Delete(*(FrontierScoresFile() + TEXT(".bak")));
+			FFileHelper::SaveStringToFile(TEXT("points,mode,reached,defeated,seconds,won,date\n900,0,9,30,200,0,2026-11-02\n700,2,7,20,150,0,2026-11-03\n"), *ScoresFile());
+			PrismSave::Notice.Reset();
+			LoadScores();
+			bOld = Scores.Num() == 2 && Scores[0].Points == 900 && FrontierScores.Num() == 0 && PrismSave::Notice.IsEmpty() && !PrismSave::bBlocked;
+			FM.DeleteDirectory(*Root, false, true);
+			PrismSave::DirOverride.Reset();
+		}
+		Scores = WasScores; FrontierScores = WasWide; BestEndless = WasBestEnd;
+		Mode = WasMode; Kills = WasKills; Wave = WasWave; LastPoints = WasPoints; LastRank = WasRank; FieldCols = WasCols; bLastRankFrontier = WasRankWide;
+		bTestRun = WasTest; bCampaignDevFlags = WasDev;
+		PrismSave::bBlocked = WasBlocked; PrismSave::Notice = WasNotice; PrismSave::BadMain = WasBad; PrismSave::Quarantine = WasQuar;
+		FStep S; S.Name = TEXT("frontier_scores");
+		S.bPassed = bSafeDir && bWideOnly && bClassicOnly && bFiles && bRound && bOld && !FM.DirectoryExists(*Root);
+		S.Detail = FString::Printf(TEXT("temp folder %s; wide %d-point run in the Frontier table only %s; classic %d-point run in the classic table only %s; two files %s; reload keeps both %s; old save loads as before %s"),
+			bSafeDir ? TEXT("ok") : TEXT("IS A REAL SAVE FOLDER - not run"), PWide, bWideOnly ? TEXT("ok") : TEXT("NO"), PClassic, bClassicOnly ? TEXT("ok") : TEXT("NO"),
+			bFiles ? TEXT("ok") : TEXT("NO"), bRound ? TEXT("ok") : TEXT("NO"), bOld ? TEXT("ok") : TEXT("NO"));
+		TestSteps.Add(S);
+	}
+	{
+		// quickplay_roster: Standard, Endless and Boss Rush (so the Daily and Frontier runs too) deal only the cards the
+		// campaign has earned (the starters, then each cleared level's card); the Vigil and puzzles keep their own loadouts
+		const EMode WasMode = Mode;
+		const int32 WasCleared = CampaignCleared, WasLevel = CampaignLevel, WasPuzzle = PuzzleIndex, WasSel = SelectedCard;
+		const TArray<int32> WasLocked = LockedCards, WasSurv = SurvLoadout;
+		const EPhase WasPhase = Phase;
+		const bool WasBelt = bBelt;
+		const int32 NCards = PrismData::CardUnits().Num();
+		const TArray<FLevelDef>& Lv = PrismData::Levels();
+		LockedCards.Reset(); CampaignLevel = -1;
+		auto AllowedSet = [&]() { TArray<int32> A; for (int32 i = 0; i < NCards; ++i) if (CardAllowed(i)) A.Add(i); return A; };
+		bool bFresh = true, bEarned = true, bAll = true;
+		int32 FreshN = -1, Locked = -1;
+		const EMode Quick[3] = { EMode::Standard, EMode::Endless, EMode::BossRush };
+		for (const EMode Q : Quick)
+		{
+			Mode = Q;
+			CampaignCleared = 0;
+			const TArray<int32> A = AllowedSet();
+			FreshN = A.Num();
+			for (int32 i = 0; i < NCards; ++i) bFresh = bFresh && CardAllowed(i) == PrismData::StarterCards().Contains(i);
+			bFresh = bFresh && A.Num() > 0 && A.Num() < NCards;
+			// the first level's card opens once that level is cleared
+			if (Lv.Num() > 0 && Lv[0].Unlock >= 0 && Lv[0].Unlock < NCards && !PrismData::StarterCards().Contains(Lv[0].Unlock))
+			{
+				const bool bShutBefore = !CardAllowed(Lv[0].Unlock);
+				CampaignCleared = 1;
+				bEarned = bEarned && bShutBefore && CardAllowed(Lv[0].Unlock);
+			}
+			CampaignCleared = Lv.Num();
+			for (int32 i = 0; i < NCards; ++i) bAll = bAll && CardAllowed(i) == CardUnlocked(i);
+		}
+		// a fresh profile's number key on an unearned card is refused in a quick run
+		Mode = EMode::Standard; CampaignCleared = 0; Phase = EPhase::Playing; bBelt = false; SelectedCard = -1;
+		for (int32 i = 0; i < NCards && Locked < 0; ++i) if (!PrismData::StarterCards().Contains(i)) Locked = i;
+		if (Locked >= 0) HandleKeyCard(Locked);
+		const bool bKeyRefused = Locked >= 0 && SelectedCard == -1;
+		// the bar marks an unearned quick-play card as a campaign unlock (not as a loadout gap or a boss lock):
+		// exactly the cards CardAllowed refuses, none once a boss lock holds it, none in a puzzle or the Vigil
+		bool bMarked = true;
+		for (int32 i = 0; i < NCards; ++i) bMarked = bMarked && CardAwaitsCampaign(i) == !CardAllowed(i);
+		if (Locked >= 0)
+		{
+			LockedCards = { Locked };
+			bMarked = bMarked && !CardAwaitsCampaign(Locked);
+			LockedCards.Reset();
+		}
+		// fixed loadouts are untouched by the roster: the Vigil's picks and a puzzle's authored cards
+		Mode = EMode::Survival; SurvLoadout = { 0, 1, 2, 3, 4, 5 };
+		bool bVigil = true;
+		for (int32 i = 0; i < NCards; ++i) bVigil = bVigil && CardAllowed(i) == SurvLoadout.Contains(i);
+		for (int32 i = 0; i < NCards; ++i) bMarked = bMarked && !CardAwaitsCampaign(i);
+		bool bPuzzleSet = true;
+		if (PrismData::Puzzles().Num() > 0)
+		{
+			Mode = EMode::Puzzle; PuzzleIndex = 0;
+			for (int32 i = 0; i < NCards; ++i) bPuzzleSet = bPuzzleSet && CardAllowed(i) == PrismData::Puzzles()[0].Loadout.Contains(i);
+			for (int32 i = 0; i < NCards; ++i) bMarked = bMarked && !CardAwaitsCampaign(i);
+		}
+		Mode = WasMode; CampaignCleared = WasCleared; CampaignLevel = WasLevel; PuzzleIndex = WasPuzzle; SelectedCard = WasSel;
+		LockedCards = WasLocked; SurvLoadout = WasSurv; Phase = WasPhase; bBelt = WasBelt;
+		FStep S; S.Name = TEXT("quickplay_roster");
+		S.bPassed = bFresh && bEarned && bAll && bKeyRefused && bVigil && bPuzzleSet && bMarked;
+		S.Detail = FString::Printf(TEXT("fresh profile deals %d of %d cards (starters only) %s; a cleared level's card opens %s; full campaign = unlocked set %s; key on unearned card %d refused %s; Vigil loadout kept %s; puzzle loadout kept %s; bar marks exactly the unearned cards as campaign unlocks %s"),
+			FreshN, NCards, bFresh ? TEXT("ok") : TEXT("NO"), bEarned ? TEXT("ok") : TEXT("NO"), bAll ? TEXT("ok") : TEXT("NO"), Locked,
+			bKeyRefused ? TEXT("ok") : TEXT("NO"), bVigil ? TEXT("ok") : TEXT("NO"), bPuzzleSet ? TEXT("ok") : TEXT("NO"), bMarked ? TEXT("ok") : TEXT("NO"));
 		TestSteps.Add(S);
 	}
 	{
@@ -10019,6 +10373,115 @@ void APrismDirector::WriteSelfTest()
 			S.bPassed = bCrack && bStopped && bHolds && bCloses;
 			S.Detail = FString::Printf(TEXT("crack at tiles 4-5 of lane 3 only %s; a burrower tunnelling onto it surfaced, the next lane's stayed under %s; still open at 7.9 s %s, closed by 8.1 s %s"),
 				bCrack ? TEXT("ok") : TEXT("NO"), bStopped ? TEXT("ok") : TEXT("NO"), bHolds ? TEXT("ok") : TEXT("NO"), bCloses ? TEXT("ok") : TEXT("NO"));
+			TestSteps.Add(S);
+		}
+		{
+			// swept bolt hits: a straight bolt on one long step (0.2 s = 0.89 tiles, more than an Imp's 0.39-tile extent)
+			// still strikes the Imp it flies through, both ways, and the first of two Imps along its path takes it.
+			// The old end-point test missed the lone Imp (the bolt lands past it) and struck the far Imp of the pair.
+			auto Shoot = [this](float X, float Dir)
+			{
+				FBolt B; B.Row = 2; B.X = X; B.Dir = Dir; B.Damage = 20.f;
+				Bolts.Add(B);
+				TickBolts(0.2f);
+			};
+			auto HurtAt = [this](float X)
+			{
+				for (const FEnemy& O : Enemies) if (!O.bDead && O.Type == EEnemy::Imp && FMath::IsNearlyEqual(O.X, X)) return O.HP < O.MaxHP;
+				return false;
+			};
+			WipeBoard();
+			SpawnEnemy(EEnemy::Imp, 2, 5.f);
+			Shoot(4.5f, 1.f);
+			const bool bFwd = HurtAt(5.f);
+			WipeBoard();
+			SpawnEnemy(EEnemy::Imp, 2, 5.f);
+			Shoot(5.6f, -1.f);
+			const bool bBack = HurtAt(5.f);
+			WipeBoard();
+			SpawnEnemy(EEnemy::Imp, 2, 5.3f);
+			SpawnEnemy(EEnemy::Imp, 2, 5.f);
+			Shoot(4.5f, 1.f);
+			const bool bFirstFwd = HurtAt(5.f) && !HurtAt(5.3f);
+			WipeBoard();
+			SpawnEnemy(EEnemy::Imp, 2, 5.f);
+			SpawnEnemy(EEnemy::Imp, 2, 5.3f);
+			Shoot(5.9f, -1.f);
+			const bool bFirstBack = HurtAt(5.3f) && !HurtAt(5.f);
+			WipeBoard();
+			FStep S; S.Name = TEXT("bolt_swept_hit");
+			S.bPassed = bFwd && bBack && bFirstFwd && bFirstBack;
+			S.Detail = FString::Printf(TEXT("a 0.89-tile bolt step hits an Imp it passes through: forward %s, reversed %s; the first of two Imps takes it: forward %s, reversed %s"),
+				bFwd ? TEXT("ok") : TEXT("NO"), bBack ? TEXT("ok") : TEXT("NO"), bFirstFwd ? TEXT("ok") : TEXT("NO"), bFirstBack ? TEXT("ok") : TEXT("NO"));
+			TestSteps.Add(S);
+		}
+		{
+			// health bars: a fresh foe reads a full bar on a non-default difficulty (the old bar divided by the unscaled
+			// table HP, so Blackglass read 2.0 and Glimmer 0.7), half its HP reads half, and armour and shield bars do the same
+			const EDifficulty WasDiff = CurDifficulty; const EMutator WasMut = CurMutator; const bool WasDaily = bDailyRun;
+			bool bFull = true, bHalf = true, bOldWrong = true;
+			FString Bad;
+			const EDifficulty Tiers[] = { EDifficulty::Easy, EDifficulty::Merciless };
+			for (const EDifficulty Tier : Tiers)
+			{
+				WipeBoard();
+				CurDifficulty = Tier; CurMutator = EMutator::None; bDailyRun = false;
+				const float Mult = ActiveDiff().HPMult;
+				FEnemy& Mk = SpawnEnemy(EEnemy::Murkling, 0, 6.f);
+				const float MkFull = EnemyHPFrac(Mk), MkOld = Mk.HP / PrismData::Enemy(EEnemy::Murkling).HP;
+				FEnemy& Sb = SpawnEnemy(EEnemy::Shellback, 1, 6.f);
+				const float SbArmor = EnemyArmorFrac(Sb);
+				FEnemy& Wd = SpawnEnemy(EEnemy::Warden, 3, 6.f);
+				const float WdShield = EnemyShieldFrac(Wd);
+				const FEnemy* Boss = SpawnBoss(4, 4);   // a world boss (Hollowsun) on the same scaled path
+				const float BossFull = Boss ? EnemyHPFrac(*Boss) : 0.f;
+				if (!FMath::IsNearlyEqual(MkFull, 1.f) || !FMath::IsNearlyEqual(SbArmor, 1.f) || !FMath::IsNearlyEqual(WdShield, 1.f) || !FMath::IsNearlyEqual(BossFull, 1.f))
+				{
+					bFull = false;
+					Bad += FString::Printf(TEXT(" %s: hp %.2f armour %.2f shield %.2f boss %.2f;"), *PrismData::Difficulty(Tier).Name, MkFull, SbArmor, WdShield, BossFull);
+				}
+				if (FMath::IsNearlyEqual(Mult, 1.f) || FMath::IsNearlyEqual(MkOld, 1.f)) bOldWrong = false;
+				// Enemies may have reallocated since the references above: look the bodies up again
+				for (FEnemy& O : Enemies)
+				{
+					if (O.bDead || O.BossId >= 0) continue;
+					if (O.Type == EEnemy::Murkling) O.HP = O.MaxHP * 0.5f;
+					if (O.Type == EEnemy::Shellback) O.Armor = O.MaxArmor * 0.5f;
+					if (O.Type == EEnemy::Warden) DamageEnemy(O, O.MaxShield * 0.5f);   // a front hit strips the shield first
+				}
+				for (const FEnemy& O : Enemies)
+				{
+					if (O.bDead || O.BossId >= 0) continue;
+					if (O.Type == EEnemy::Murkling && !FMath::IsNearlyEqual(EnemyHPFrac(O), 0.5f, 0.001f)) bHalf = false;
+					if (O.Type == EEnemy::Shellback && !FMath::IsNearlyEqual(EnemyArmorFrac(O), 0.5f, 0.001f)) bHalf = false;
+					if (O.Type == EEnemy::Warden && (!FMath::IsNearlyEqual(EnemyShieldFrac(O), 0.5f, 0.001f) || !FMath::IsNearlyEqual(EnemyHPFrac(O), 1.f))) bHalf = false;
+				}
+			}
+			CurDifficulty = WasDiff; CurMutator = WasMut; bDailyRun = WasDaily;
+			WipeBoard();
+			// the HUD side, read from the source checkout (a packaged build has none): DrawWorldBits must draw its HP,
+			// armour and shield bars through the three helpers above and never divide by the unscaled table value
+			FString HudBad = TEXT(" none");
+			FString Hud;
+			if (FFileHelper::LoadFileToString(Hud, *(FPaths::ProjectDir() / TEXT("Source/Game/PrismHUD.cpp"))))
+			{
+				const int32 At = Hud.Find(TEXT("void APrismHUD::DrawWorldBits("));
+				const int32 End = At >= 0 ? Hud.Find(TEXT("\nvoid APrismHUD::"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 1) : INDEX_NONE;
+				FString Body = At >= 0 ? Hud.Mid(At, End > At ? End - At : MAX_int32) : FString();
+				Body.ReplaceInline(TEXT(" "), TEXT("")); Body.ReplaceInline(TEXT("\t"), TEXT(""));
+				HudBad.Reset();
+				if (Body.IsEmpty()) HudBad += TEXT(" DrawWorldBits-missing");
+				for (const TCHAR* Need : { TEXT("Bar(Px,Py,Bw,Bh,APrismDirector::EnemyHPFrac(E)"), TEXT("APrismDirector::EnemyArmorFrac(E)"), TEXT("APrismDirector::EnemyShieldFrac(E)") })
+					if (!Body.Contains(Need, ESearchCase::CaseSensitive)) HudBad += FString::Printf(TEXT(" missing:%s"), Need);
+				for (const TCHAR* Old : { TEXT("/Def.HP"), TEXT("/Def.Armor"), TEXT("/Def.Shield"), TEXT(":Def.HP)") })
+					if (Body.Contains(Old, ESearchCase::CaseSensitive)) HudBad += FString::Printf(TEXT(" divides%s"), Old);
+				if (HudBad.IsEmpty()) HudBad = TEXT(" none");
+			}
+			const bool bHudPath = HudBad == TEXT(" none");
+			FStep S; S.Name = TEXT("enemy_bar_scaled");
+			S.bPassed = bFull && bHalf && bOldWrong && bHudPath;
+			S.Detail = FString::Printf(TEXT("Glimmer and Blackglass: fresh Murkling, Shellback armour, Warden shield and world boss bars full %s%s; half HP, half armour and half shield read 0.5 %s; the unscaled divisor would be off %s; HUD bars use these fractions, problems:%s"),
+				bFull ? TEXT("ok") : TEXT("NO"), *Bad, bHalf ? TEXT("ok") : TEXT("NO"), bOldWrong ? TEXT("ok") : TEXT("NO"), *HudBad);
 			TestSteps.Add(S);
 		}
 		ClearRun();

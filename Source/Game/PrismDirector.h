@@ -91,6 +91,8 @@ struct FEnemy
 	float CastLeft = 0.f;       // > 0 while a boss holds still to cast a board rule
 	float SpeedMult = 1.f;      // per-enemy pace (bosses)
 	float MaxHP = 0.f;          // full HP at spawn (difficulty-scaled; a boss's own table HP)
+	float MaxArmor = 0.f;       // full armour at spawn (difficulty-scaled), the armour bar's width
+	float MaxShield = 0.f;      // full front shield at spawn (difficulty-scaled), the shield bar's width
 	int32 Uid = 0;              // stable id of a boss body (FRuleTile::Owner); Enemies is compacted, so indices move
 	// ---- Phase 4 foes
 	int32 FoeId = 0;            // stable id of every body (NextFoeId); Enemies is compacted, so indices move
@@ -281,8 +283,12 @@ public:
 	// ---- high scores (own design; kept in Saved/HighScores.csv) ----
 	struct FScore { int32 Points = 0; EMode Mode = EMode::Standard; int32 Reached = 0; int32 Kills = 0; int32 Seconds = 0; bool bWon = false; FString Date; bool bDaily = false; };
 	static constexpr int32 MaxScores = 10;
-	TArray<FScore> Scores;       // best first
+	TArray<FScore> Scores;       // best first: runs on the classic field (the Daily included)
+	TArray<FScore> FrontierScores;   // best first: runs on the wide Frontier field, kept apart in Saved/FrontierScores.csv
 	int32 LastRank = -1;         // row of the run that just ended, -1 if it did not make the table
+	bool bLastRankFrontier = false;  // LastRank is a row of FrontierScores, not Scores
+	bool bScoresFrontier = false;    // the high-score panel shows the Frontier table
+	FBox2D ScoresTabRect(int32 Tab) const;   // the high-score panel's table tabs: 0 Classic, 1 Frontier
 	int32 LastPoints = 0;        // points of the run that just ended
 	bool bScores = false;        // high-score table open (title screen)
 	int32 RunPoints() const;
@@ -333,9 +339,10 @@ public:
 	int32 DailySeedToday() const;               // stable integer derived from today's Y/M/D (or the test override)
 	EMutator DailyMutator() const;              // the day's mutator, hashed from the seed (always a twist, never None)
 	FString DailyDateLabel() const;             // short "Mon D" label for today's challenge
-	void StartDaily();                          // launch a Standard run forced to the day's mutator (saves nothing)
+	void StartDaily(int32 ForceSeed = 0);       // launch a Standard run forced to the day's mutator (saves nothing); ForceSeed > 0 replays that day (a restart)
 	FBox2D DailyButtonRect() const;             // "Daily ..." launcher pill on the title screen
 	bool bDailyRun = false;                     // this run is today's daily: force the seeded mutator, ignore saved choice
+	FString RunScoreDate() const;               // "YYYY-MM-DD" for a score row: a Daily's own start day, else today
 	int32 DailyDateOverride = 0;                // "--daily-date YYYYMMDD": pin the seed date so screenshots are reproducible
 
 	// ---- puzzle mode (own design; hand-authored boards picked from the title screen) ----
@@ -375,6 +382,7 @@ public:
 	FBox2D PuzzleOptionRect(int32 Index) const;
 	bool CardAllowed(int32 Index) const;        // false for cards outside the active puzzle's / level's loadout
 	bool LockCandidate(int32 Index) const;     // a card a boss Lock may target: allowed now, or on a belt run, on the belt
+	bool CardAwaitsCampaign(int32 Index) const;   // a quick-play card greyed only because the campaign has not handed it out yet
 
 	// ---- campaign (own design; worlds of levels, each with a board rule, cards unlocked as you clear them) ----
 	EBoard CurBoard = EBoard::Day;   // the running field's rule
@@ -628,6 +636,10 @@ public:
 	FBox2D ItemRect(int32 Item) const;          // left-column item button under the glow counter
 	FString ItemRefusal(int32 Item, const FDefender& Df) const;   // why item k cannot go on Df, or empty if it can
 	float MaxHP(const FDefender& Df) const;     // base HP x rank x Rind
+	// health-bar fill (0..1) against the foe's own spawn-time max, so difficulty, mode and boss scaling read true
+	static float EnemyHPFrac(const FEnemy& E)     { return E.MaxHP > 0.f ? FMath::Clamp(E.HP / E.MaxHP, 0.f, 1.f) : 0.f; }
+	static float EnemyArmorFrac(const FEnemy& E)  { return E.MaxArmor > 0.f ? FMath::Clamp(E.Armor / E.MaxArmor, 0.f, 1.f) : 0.f; }
+	static float EnemyShieldFrac(const FEnemy& E) { return E.MaxShield > 0.f ? FMath::Clamp(E.Shield / E.MaxShield, 0.f, 1.f) : 0.f; }
 	float DmgMult(const FDefender& Df) const;   // rank x Lens
 	float IntervalMult(const FDefender& Df) const;   // Quickglass shortens fire, slam and glow timers
 	float CadenceAt(int32 Row, int32 Col) const;      // a Chordstone beside this tile: its aura multiplier, else 1
@@ -728,6 +740,15 @@ public:
 	EDifficulty ComposeTrialDiff(EDifficulty Authored) const;
 	const FMutatorDef& ActiveMut() const;              // mutator in force this run (None in Puzzle mode)
 	bool bPaused = false;
+	// ---- window focus: alt-tab / minimise opens the pause menu and mutes; coming back restores sound, stays paused ----
+	void HandleFocusChange(bool bFocused);   // the real window's focus edge (polled in Tick); the self-test calls it directly
+	bool FocusWatchArmed() const { return !bAutomated && !bTestRun; }   // self-test, harness and screenshot runs ignore the window's focus
+	void AudioVolumes(float& OutMusic, float& OutSfx) const;   // what UpdateMusic sends the synth: zero while the window is away
+	bool bWindowAway = false;   // the game window is unfocused or minimised: audio muted until it returns
+	bool bLastWindowFocus = true;   // focus seen on the previous tick, so only a change reacts
+	void PollWindowFocus();         // reads the real window's focus edge (Tick, and HandleClick before it acts on a click)
+	bool bSwallowRefocusClick = false;   // the click that brings the window back only activates it
+	double RefocusAt = 0.0;              // real time focus came back (FPlatformTime::Seconds)
 	// the run-ending Yes / No prompt (it holds the run paused while open)
 	enum class EConfirm : uint8 { None, Restart, Quit };
 	EConfirm RunConfirm = EConfirm::None;
@@ -848,7 +869,7 @@ private:
 	void TickJuice(float RealDt);
 	void UpdateMusic();
 	void LoadScores();
-	void SaveScores() const;
+	void SaveScores(bool bFrontierTable = false) const;   // writes HighScores.csv, or FrontierScores.csv for the Frontier table
 	static bool ParseScoreLine(const FString& Line, FScore& Out);   // one HighScores.csv row; false for the header / junk
 	void LoadDiscovered();                 // restore which recipes the player has found (keyed by result name, reorder-safe)
 	void SaveDiscovered() const;           // persist Discovered; skipped on test/automation runs

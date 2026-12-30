@@ -1069,6 +1069,13 @@ void APrismHUD::DrawTopBar(APrismDirector* D, float s)
 		{
 			RRect(Canvas, X, Y, W, H, R, FLinearColor(0.f, 0.f, 0.01f, 0.72f), FLinearColor(0.f, 0.f, 0.01f, 0.78f), 0.f);
 			if (D->LockedCards.Contains(Ci)) Padlock(Canvas, X + W * 0.5f, Y + H * 0.42f, 13 * s, FLinearColor(1.f, 0.82f, 0.35f));
+			else if (!bBelt && D->CardAwaitsCampaign(i))
+			{
+				// quick play: not earned yet. A cool padlock and a note say where it comes from, apart from a boss lock
+				const FLinearColor Ice(0.6f, 0.78f, 1.f);
+				Padlock(Canvas, X + W * 0.5f, Y + H * 0.36f, 11 * s, Ice);
+				Txt(TEXT("Campaign"), X + W * 0.5f, Y + H * 0.62f, 9 * s, WithA(Ice, 0.95f), 1, true);
+			}
 		}
 		else if (!bAfford)
 			RRect(Canvas, X, Y, W, H, R, FLinearColor(0.f, 0.f, 0.02f, 0.42f), FLinearColor(0.f, 0.f, 0.02f, 0.5f), 0.f);
@@ -1504,12 +1511,26 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		const float Px = float(P.X), Py = float(P.Y);
 		const bool bBig = Def.bBoss || E.BossId >= 0;   // a rule-changing boss gets the big bar, its own name and HP / MaxHP
 		const float Bw = (bBig ? 96.f : 42.f) * s, Bh = (bBig ? 7.f : 5.f) * s;
+		// every bar measures against the foe's own spawn-time max (difficulty, mode and boss scaling included);
+		// armour and the front shield stack above the HP bar, each in its own colour
+		const bool bArmorBar = E.MaxArmor > 0.f && E.Armor > 0.f, bShieldBar = E.MaxShield > 0.f && E.Shield > 0.f;
+		const float Step = Bh + 4 * s;
+		const float ArmorY = Py - Step, ShieldY = Py - Step * (bArmorBar ? 2.f : 1.f);
+		const float NameY = Py - 16 * s - Step * ((bArmorBar ? 1.f : 0.f) + (bShieldBar ? 1.f : 0.f));
 		if (E.BossId >= 0 && PrismData::Bosses().IsValidIndex(E.BossId))
-			Txt(FString::Printf(TEXT("%s  %d / %d"), *PrismData::Bosses()[E.BossId].Name, FMath::CeilToInt(E.HP), FMath::CeilToInt(E.MaxHP)), Px, Py - 16 * s, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
-		else if (Def.bBoss) Txt(Def.Name, Px, Py - 16 * s, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
-		Bar(Px, Py, Bw, Bh, E.HP / (E.BossId >= 0 && E.MaxHP > 0.f ? E.MaxHP : Def.HP), FLinearColor(1.f, 0.45f, 0.42f), FLinearColor(0.75f, 0.12f, 0.18f));
-		if (Def.Armor > 0.f && E.Armor > 0.f)
-			Bar(Px, Py - Bh - 4 * s, Bw, Bh * 0.8f, E.Armor / Def.Armor, FLinearColor(0.92f, 0.95f, 1.f), FLinearColor(0.5f, 0.58f, 0.7f));
+			Txt(FString::Printf(TEXT("%s  %d / %d"), *PrismData::Bosses()[E.BossId].Name, FMath::CeilToInt(E.HP), FMath::CeilToInt(E.MaxHP)), Px, NameY, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
+		else if (Def.bBoss) Txt(Def.Name, Px, NameY, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
+		Bar(Px, Py, Bw, Bh, APrismDirector::EnemyHPFrac(E), FLinearColor(1.f, 0.45f, 0.42f), FLinearColor(0.75f, 0.12f, 0.18f));
+		if (bArmorBar)
+			Bar(Px, ArmorY, Bw, Bh * 0.8f, APrismDirector::EnemyArmorFrac(E), FLinearColor(0.92f, 0.95f, 1.f), FLinearColor(0.5f, 0.58f, 0.7f));
+		if (bShieldBar)
+		{
+			// steel-blue shield bar with a small upright plate at its left end, so it never reads as armour
+			const FLinearColor Plate(0.55f, 0.75f, 1.f), PlateLo(0.2f, 0.36f, 0.68f);
+			Bar(Px, ShieldY, Bw, Bh * 0.8f, APrismDirector::EnemyShieldFrac(E), Plate, PlateLo);
+			const float Gw = 5 * s, Gh = Bh * 0.8f + 5 * s;
+			RRect(Canvas, Px - Bw * 0.5f - Gw - 4 * s, ShieldY - 2.5f * s, Gw, Gh, 1.5f * s, WithA(Plate, 0.95f), WithA(PlateLo, 0.95f));
+		}
 		if (E.FreezeLeft > 0.f)
 		{
 			RRect(Canvas, Px - Bw * 0.5f, Py + Bh + 3 * s, Bw, 2.5f * s, 1.25f * s, WithA(FLinearColor(0.75f, 0.95f, 1.f), 0.95f), WithA(Cyan, 0.8f));
@@ -2456,7 +2477,7 @@ void APrismHUD::DrawEnd(APrismDirector* D, float s)
 	}
 	else if (D->LastRank >= 0)
 	{
-		const FString Lbl = FString::Printf(TEXT("New high score!  #%d  -  %d points"), D->LastRank + 1, D->LastPoints);
+		const FString Lbl = FString::Printf(TEXT("New %shigh score!  #%d  -  %d points"), D->bLastRankFrontier ? TEXT("Frontier ") : TEXT(""), D->LastRank + 1, D->LastPoints);
 		const float Bw = TxtWidth(Lbl, 14 * s, true) + 52 * s, Bh = 28 * s;
 		Halo(Canvas, Cx - Bw * 0.5f, ScY - Bh * 0.5f, Bw, Bh, Bh * 0.5f, (8.f + 4.f * FMath::Sin(Now * 4.f)) * s, WithA(Gold, 0.35f));
 		Glass(Cx - Bw * 0.5f, ScY - Bh * 0.5f, Bw, Bh, Bh * 0.5f, s, WithA(GoldHi, 0.95f), WithA(Gold, 0.4f), WithA(Gold, 0.4f), false);
@@ -2490,6 +2511,16 @@ void APrismHUD::DrawScores(APrismDirector* D, float s)
 	Twinkle(Canvas, Cx, Y, 22 * s * (0.85f + 0.15f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.95f));
 	TxtGlow(TEXT("High scores"), Cx, Y + 40 * s, 32 * s, GoldHi, Gold, 5 * s, 1);
 	FadeLine(Canvas, X + 40 * s, X + W - 40 * s, Y + 66 * s, 1.2f * s, WithA(Gold, 0.6f));
+	// two tables, one per field width: the open one is lit, a click on the other switches
+	for (int32 Tab = 0; Tab < 2; ++Tab)
+	{
+		const FBox2D B = D->ScoresTabRect(Tab);
+		const bool bOn = (Tab == 1) == D->bScoresFrontier;
+		const float Bx = float(B.Min.X), By = float(B.Min.Y), Bw = float(B.GetSize().X), Bh = float(B.GetSize().Y);
+		RRect(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, WithA(Gold, bOn ? 0.42f : 0.1f), WithA(Gold, bOn ? 0.2f : 0.05f));
+		Txt(Tab == 0 ? TEXT("Classic") : TEXT("Frontier"), Bx + Bw * 0.5f, By + Bh * 0.5f, 12 * s, bOn ? GoldHi : Dim, 1, bOn);
+	}
+	const TArray<APrismDirector::FScore>& Table = D->bScoresFrontier ? D->FrontierScores : D->Scores;
 
 	// columns: rank, mode, reached, defeated, time, date, points
 	const float Cr = X + 34 * s, Cm = X + 62 * s, Cw = X + 268 * s, Ck = X + 350 * s, Ct = X + 425 * s, Cd = X + 508 * s, Cp = X + W - 30 * s;
@@ -2504,20 +2535,20 @@ void APrismHUD::DrawScores(APrismDirector* D, float s)
 	Txt(TEXT("POINTS"), Cp, Hy, 9.5f * s, HeadC, 2, true, 0.f);
 
 	const float RowH = 30 * s, R0 = Y + 112 * s;
-	if (D->Scores.Num() == 0)
+	if (Table.Num() == 0)
 	{
-		Txt(TEXT("No finished runs yet."), Cx, R0 + 90 * s, 17 * s, Ink, 1, true);
-		Txt(TEXT("Win or lose a run and it will be ranked here."), Cx, R0 + 118 * s, 13 * s, Dim, 1);
+		Txt(D->bScoresFrontier ? TEXT("No Frontier runs yet.") : TEXT("No finished runs yet."), Cx, R0 + 90 * s, 17 * s, Ink, 1, true);
+		Txt(D->bScoresFrontier ? TEXT("Set the Field to Frontier and finish a run to rank it here.") : TEXT("Win or lose a run and it will be ranked here."), Cx, R0 + 118 * s, 13 * s, Dim, 1);
 	}
 	const FLinearColor Medal[3] = { FLinearColor(1.f, 0.82f, 0.3f), FLinearColor(0.82f, 0.86f, 0.92f), FLinearColor(0.86f, 0.55f, 0.32f) };
 	// indexed by EMode (append-only); puzzle and trial rows never reach the table but keep a label anyway
 	const FLinearColor ModeC[6] = { Cyan, FLinearColor(1.f, 0.48f, 0.32f), Violet, Green, Gold, FLinearColor(0.55f, 0.85f, 1.f) };
 	const TCHAR* ModeN[6] = { TEXT("Standard Run"), TEXT("Boss Rush"), TEXT("Endless Murk"), TEXT("Puzzle"), TEXT("The Vigil"), TEXT("Trial") };
-	for (int32 i = 0; i < D->Scores.Num(); ++i)
+	for (int32 i = 0; i < Table.Num(); ++i)
 	{
-		const APrismDirector::FScore& S = D->Scores[i];
+		const APrismDirector::FScore& S = Table[i];
 		const float Ry = R0 + i * RowH + RowH * 0.5f;
-		const bool bNew = i == D->LastRank;
+		const bool bNew = i == D->LastRank && D->bLastRankFrontier == D->bScoresFrontier;
 		if (bNew)
 		{
 			Halo(Canvas, X + 16 * s, Ry - RowH * 0.5f + 2 * s, W - 32 * s, RowH - 4 * s, 10 * s, (5.f + 3.f * FMath::Sin(Now * 4.f)) * s, WithA(Gold, 0.3f));

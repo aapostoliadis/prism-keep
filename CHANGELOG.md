@@ -5,6 +5,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed — quick fixes
+
+- **Foe health bars read true on every difficulty.** HP and armour bars now measure against each foe's own
+  spawn-time maximum, so a fresh foe shows a full bar on Glimmer, Shatterpoint and Blackglass, in every mode,
+  and for world bosses and escorts. Before, ordinary foes were measured against the unscaled table HP. Foes
+  with a shield (Pagehusk, Doorguard, Warden, Gloomwright) also get a steel-blue shield bar with a small plate mark, above the
+  armour bar. An `enemy_bar_scaled` self-test step checks this, including that the HUD draws its bars through
+  the same fractions and never divides by a table value.
+- **Fast bolts no longer pass through small foes.** A straight bolt now tests the whole stretch it flew in a
+  step, not just where it ended, and hits the first foe along that stretch in either direction. A long step on
+  a slow frame or a fast gear could carry it past an Imp. Lobbed shells keep their own landing rule. A
+  `bolt_swept_hit` self-test step checks this.
+- **Alt-tab no longer costs a lane.** When the game window loses focus or is minimised during a run, the
+  run opens the normal pause menu and the sound mutes. Coming back restores the sound and leaves the run
+  paused, so you resume when ready. The click that brings the window back only activates it, so it can no
+  longer resume the run or press a pause row. If the Codex, help or a Yes / No prompt was open, it stays on
+  top with the pause menu under it, so closing it (or answering No) returns to the menu, not to live play.
+  The title and end screens are left alone. A `focus_loss_pauses` self-test step checks this.
+- **Restarting a Daily keeps its day.** Restart from the pause menu, a confirmed R, or a retry after a loss
+  now replays the day the Daily started on, even after midnight, and its score row carries that day. A new
+  Daily from the title still takes today. A `daily_restart_keeps_day` self-test step checks this.
+- **Quick play deals only earned cards.** Standard, Endless and Boss Rush (and so Daily and Frontier runs)
+  now offer the two starter cards plus each card won by clearing a campaign level. Cards not yet earned keep
+  their slot on the card bar (so the number keys never move) but show greyed with a blue padlock and a
+  "Campaign" note, apart from a boss lock, and cannot be picked. Vigil, trials with a loadout and puzzles keep their own
+  card sets. A `quickplay_roster` self-test step checks this.
+- **Frontier runs rank on their own table.** Runs on the wide Frontier field now go to a separate high-score
+  table, saved in `FrontierScores.csv`, so they no longer crowd out Classic scores. The high-score panel has
+  Classic and Frontier tabs and opens on the one matching the current Field setting. Older saves keep all
+  their rows on the Classic table. A `frontier_scores` self-test step checks this.
+
 ### Added — World bosses
 
 - Three new bosses guard campaign levels, each with its own body, art, phases, warnings and bestiary entry:
