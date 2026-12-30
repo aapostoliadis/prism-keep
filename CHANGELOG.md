@@ -36,6 +36,73 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Classic and Frontier tabs and opens on the one matching the current Field setting. Older saves keep all
   their rows on the Classic table. A `frontier_scores` self-test step checks this.
 
+### Added — feel and retention
+
+- **Guided First Light.** On a fresh profile the title pulses the Campaign pill and Enter starts First Light
+  with a short guide: place a Glowbud, collect a mote, place a Shard Spitter in the lane the first foe will
+  take, drop a second Spitter on it for a Twin Spitter (the Codex holds every recipe), and then meet the ward
+  pylon as the first foe nears it. Waves wait for each step, for at most 90 seconds. A panel at the bottom of the
+  screen shows the step, rings mark the card and tile to use, and the panel grows with the text size. New-foe side
+  cards and the inspector stay quiet while the guide runs. K or the panel's skip pill ends it at any time, and
+  the last page of How to play has a "Replay the First Light guide" button (or Enter). Finishing or skipping
+  it is saved as `tutorial.done` in `Meta.txt`. Older files without the key, and returning players with a
+  cleared campaign level, never see it, and test runs never start it. A `tutorial_flow` self-test step and
+  a new safe-saves check cover this.
+- **Field inspector.** With nothing in hand, rest the pointer on a placed defender for a moment (or hold Alt
+  for at once) to open a small panel beside its cell: its name, tier pips, rank and HP, the items it carries,
+  how long a freeze or calcify still holds it, every card in your tray that would fuse with it and what that
+  makes, and how much damage it has dealt and how many foes it has felled this run. Moving or fusing a
+  defender keeps or restarts those counts. `inspector_counters` and `inspector_hover` self-test steps check this.
+- **New Murk callout.** The first time a run meets a foe your bestiary has never seen, a side card slides in
+  under the wave panel for about four seconds with its portrait, name and one-line note. Several new foes
+  queue one after another instead of piling up, and Tab while a card shows opens the bestiary on that foe.
+  A `foe_callout` self-test step checks this.
+- **Next-wave preview.** In Standard and Endless the "next wave in" chip now shows up to four foe orbs the
+  coming wave can bring, sure foes first. A gold ring marks a foe you have not met yet, and a small digit
+  shows the lane of a foe that always comes down the same one. A `next_wave_peek` self-test step checks this.
+- **Fusion payoff grows with tier.** Every fusion keeps its burst of light, ring and sound. An apex
+  (tier 2) adds a wider second ring and a rising chord. An ultimate (tier 3) also sweeps light down its whole
+  lane, plays a sting, shakes the view a little longer and slows game time for about a third of a second.
+  A `fusion_tier_payoff` self-test step checks this.
+- **"What you got" card.** The first time you make a recipe by hand, a small card opens beside the new
+  defender for about two and a half seconds. It shows the portrait, name and tier, what it replaced, and the
+  change in damage per second, shots per second and HP. A click on the card closes it early, and a second route
+  to a known result is marked "NEW WAY". A `fusion_reveal_card` self-test step checks this.
+- **Comfort options.** The options panel (L) now has Graphics and Comfort tabs; click a tab or press Tab.
+  Comfort sets the text size (100 %, 115 % or 130 %), screen shake (on, low or off), flashes (on, soft or off,
+  which also softens the danger pulse at the edges) and colour-safe cues. Colour-safe cues use blue and orange
+  instead of green and red, put a tick or a cross on the placement hint, and add quarter marks to foe health
+  bars. The choices are saved with the sound toggles. Older files keep the defaults, and test runs always use
+  the defaults. A `comfort_options` self-test step and the toggles save check cover this.
+- **Facet crests.** Every campaign level now has three optional goals, such as no foe reaching a pylon, a cap
+  on defenders, a number of fusions, a combo, a time limit, a small hand of cards or keeping defenders back.
+  The level picker lists them, the map shows each level's three gems, and a pip row under the wave bar tracks
+  them during the run, dimming a goal once it is lost. Each goal pays 3 Facets the first time it is met, and
+  9, 27 and 54 crests in total each grow a Geode nodule. Crests are saved in `Meta.txt`, and older files start
+  with none. A `facet_crests` self-test step checks this.
+- **Defeat debrief.** A lost campaign level now says which foe broke through, in which lane and on which wave,
+  and suggests a card that answers that foe or a lane to hold. It also counts the losses since the last win
+  there. After two, the end screen offers a retry with +100 glow, but a win that way earns no new Mark. After
+  three, it points to an easier difficulty. A `defeat_debrief` self-test step checks this.
+- **A deeper Daily.** Each day's Daily now also picks one of the five boards, a set hand of six cards with a
+  Glowbud and at least one shooter, and a guest foe that joins from wave 3. Everyone gets the same plan on the
+  same day, and the title pill shows the date and board, with the full plan when you point at it. A
+  `daily_plan` self-test step checks this.
+- **Daily streak and payout.** The first Daily win of a day pays 8 Facets plus one per day of the current
+  streak (up to +7). The streak grows when the last win was the day before and starts again after a missed
+  day. Streaks of 3, 7, 14 and 30 days each grow a Geode nodule, and the end screen shows the payout, streak
+  and best Daily score. Streaks are saved in `Meta.txt`, and older files start with none. A `daily_streak`
+  self-test step checks this.
+- **Keepsakes ledger.** The Fusion Codex has a third page, Keepsakes (/ cycles the recipes, the bestiary and
+  the ledger), with 30 lifetime goals such as First Light, Hearthwarden and Wide Horizon. Each pays Facets
+  once, the first time it is met, and the end screen lists any new ones. The Feat skins now follow their
+  Keepsakes, and a new Feat skin, Almanac Basalt, comes with a 30-day Daily streak. Earned Keepsakes are saved
+  in `Meta.txt`. A `keepsake_predicates` self-test step checks this, and `codex_keepsakes` checks the page.
+- **Lifetime records.** Finished runs now add to a record of runs, wins and foes cleared by mode, fusions by
+  tier, motes, glow, pylons fired, play time and best combo, shown under the ledger. They are saved in
+  `Saved/Records.txt`; a missing or damaged file starts from zero, and test runs never write it. A
+  `records_roundtrip` self-test step checks this, and `safe_saves` checks the file.
+
 ### Added — World bosses
 
 - Three new bosses guard campaign levels, each with its own body, art, phases, warnings and bestiary entry:

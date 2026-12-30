@@ -39,6 +39,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	const FVector2D M(X, Y);
 	// Shift+drop forces a rank-up where a same-card drop would otherwise fuse (sampled before hover and click)
 	D->bForceRankHeld = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+	D->bInspectHeld = IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt);   // Alt opens the field inspector at once
 	if (bMouse) D->HandleHover(M);
 	if (bMouse && WasInputKeyJustPressed(EKeys::LeftMouseButton)) D->HandleClick(M);
 
@@ -86,6 +87,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P)) D->TogglePause();
 		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+		// the last page on the title: Enter replays the First Light guide
+		if (WasInputKeyJustPressed(EKeys::Enter) && D->Phase == EPhase::Title && D->HelpPage == APrismDirector::HelpPages - 1) D->ReplayTutorial();
 		return;
 	}
 	if (D->bScores)
@@ -96,8 +99,9 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (D->bGraphics)
 	{
-		// the graphics picker: 1 Ultra, 2 Medium, 3 Low, or close it
-		const int32 Pick = WasInputKeyJustPressed(EKeys::One) ? APrismDirector::GfxUltra
+		// the graphics picker: 1 Ultra, 2 Medium, 3 Low (on its Graphics tab), Tab flips Graphics / Comfort, or close it
+		if (WasInputKeyJustPressed(EKeys::Tab)) { D->SetOptionsTab(1 - D->OptionsTab); return; }
+		const int32 Pick = D->OptionsTab != 0 ? -1 : WasInputKeyJustPressed(EKeys::One) ? APrismDirector::GfxUltra
 			: WasInputKeyJustPressed(EKeys::Two) ? APrismDirector::GfxMedium
 			: WasInputKeyJustPressed(EKeys::Three) ? APrismDirector::GfxLow : -1;
 		if (Pick >= 0) { D->SetGraphics(Pick); D->bGraphics = false; }
@@ -201,6 +205,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::Y) && D->Phase == EPhase::Title) { D->StartVigil(); return; }   // Y starts the Vigil straight from the title
 	if (WasInputKeyJustPressed(EKeys::G) && D->Phase == EPhase::Title) { D->ToggleGeode(); return; }   // G opens the Geode (in a run G is autocollect)
 	if (WasInputKeyJustPressed(EKeys::A) && D->Phase == EPhase::Title) { D->ToggleWardrobe(); return; }   // A opens the Wardrobe (skins)
+	if (WasInputKeyJustPressed(EKeys::Enter) && D->Phase == EPhase::Title) { D->TitleEnter(); return; }   // a fresh profile: straight into the guided First Light
 	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
 	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
 	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();
@@ -231,6 +236,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
 		return;
 	}
+	// K skips the First Light guide (on the title K is the Facet Shop, above)
+	if (D->CoachStep >= 0 && D->Phase == EPhase::Playing && !D->bPaused && WasInputKeyJustPressed(EKeys::K)) { D->SkipCoach(); return; }
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Cards); ++i)
 		if (WasInputKeyJustPressed(Cards[i])) D->HandleKeyCard(i);
 
@@ -243,7 +250,9 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
 	else if (WasInputKeyJustPressed(EKeys::R)) D->RequestRestart();   // asks first while a run is in progress
 	else if (WasInputKeyJustPressed(EKeys::M) && D->Phase != EPhase::Title) D->RequestMenu();   // on the title M is the mutator key
-	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
+	// Tab while a New Murk card shows opens that foe's bestiary page; otherwise Tab / B toggle the Codex
+	if (WasInputKeyJustPressed(EKeys::Tab) && D->OpenFoeCallout()) {}
+	else if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
 	if (WasInputKeyJustPressed(EKeys::F))
 		D->StepSpeed(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? -1 : +1);
 	if (WasInputKeyJustPressed(EKeys::T)) D->ToggleSlowMo();

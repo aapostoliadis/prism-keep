@@ -1455,6 +1455,128 @@ namespace PrismData
 		return bFirst ? 10 + 2 * LevelIdx : 3 + LevelIdx / 3;
 	}
 
+	// ---- Facet crests
+	const TArray<FCrestDef>& LevelCrests(int32 Level)
+	{
+		static const TArray<TArray<FCrestDef>> T = []
+		{
+			// Swift crests are sized from the wave clock: about when the last wave would land at the natural
+			// pace, plus a little, so a win inside it means calling a few waves early
+			auto Swift = [](int32 Lv) { const int32 W = Levels()[Lv].Waves; return ((16 + 30 * (W - 1) + 15 + 9) / 10) * 10; };
+			auto C = [](ECrest K, int32 V) { FCrestDef D; D.Kind = K; D.Value = V; return D; };
+			TArray<TArray<FCrestDef>> L;
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 8),  C(ECrest::Fusions, 1) });        // First Light
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 4),         C(ECrest::Cards, 3) });          // Clover Rise
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Fusions, 2),       C(ECrest::Combo, 5) });          // Hearth Gate (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 10), C(ECrest::Cards, 4) });          // Lantern Moss
+			L.Add({ C(ECrest::Combo, 5),    C(ECrest::Fusions, 2),       C(ECrest::Under, Swift(4)) });   // Owl Hollow
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 14), C(ECrest::Fusions, 3) });        // Moonless March (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Cards, 5),         C(ECrest::Combo, 5) });          // Reed Ferry
+			L.Add({ C(ECrest::MaxDefenders, 14), C(ECrest::Fusions, 3),  C(ECrest::Under, Swift(7)) });   // Silt Narrows
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 6),         C(ECrest::Cards, 5) });          // Floodmark
+			L.Add({ C(ECrest::BackClear, 5), C(ECrest::NoBreach, 0),     C(ECrest::Fusions, 3) });        // Ashen Mist (fog: stay back)
+			L.Add({ C(ECrest::BackClear, 6), C(ECrest::Combo, 6),        C(ECrest::Under, Swift(10)) });  // Veil Crossing
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::BackClear, 6),     C(ECrest::Fusions, 4) });        // Blind Bastion (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 16), C(ECrest::Cards, 6) });          // Gutter Climb
+			L.Add({ C(ECrest::Fusions, 4),  C(ECrest::Combo, 7),         C(ECrest::Under, Swift(13)) });  // Chimney Row
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 18), C(ECrest::Fusions, 5) });        // Crown of Slate
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Fusions, 3),       C(ECrest::Under, Swift(15)) });  // Shardfield (belt: no card pick)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Cards, 5),         C(ECrest::Fusions, 3) });        // The Drowned Gate (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 14), C(ECrest::Combo, 6) });          // Crownfall (belt, boss)
+			check(L.Num() == Levels().Num());
+			return L;
+		}();
+		static const TArray<FCrestDef> None;
+		return T.IsValidIndex(Level) ? T[Level] : None;
+	}
+
+	int32 CrestTotal()
+	{
+		int32 N = 0;
+		for (int32 i = 0; i < Levels().Num(); ++i) N += LevelCrests(i).Num();
+		return N;
+	}
+
+	bool CrestMet(const FCrestDef& C, const FCrestRun& R)
+	{
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach:     return R.Breached == 0;
+		case ECrest::MaxDefenders: return R.PeakDefenders <= C.Value;
+		case ECrest::Fusions:      return R.Fusions >= C.Value;
+		case ECrest::Combo:        return R.PeakCombo >= C.Value;
+		case ECrest::Under:        return R.RunTime <= (float)C.Value;
+		case ECrest::Cards:        return R.CardsBrought > 0 && R.CardsBrought <= C.Value;
+		case ECrest::BackClear:    return R.MaxDefCol < C.Value;
+		default:                   return false;
+		}
+	}
+
+	bool CrestBroken(const FCrestDef& C, const FCrestRun& R)
+	{
+		// only the hold-type crests can be lost before the win; the reach-type ones stay open until it
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach: case ECrest::MaxDefenders: case ECrest::Under: case ECrest::Cards: case ECrest::BackClear:
+			return !CrestMet(C, R);
+		default: return false;
+		}
+	}
+
+	FString CrestText(const FCrestDef& C)
+	{
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach:     return TEXT("Untouched: no foe reaches a pylon");
+		case ECrest::MaxDefenders: return FString::Printf(TEXT("Lean keep: never more than %d defenders"), C.Value);
+		case ECrest::Fusions:      return FString::Printf(TEXT("Fuse %d time%s"), C.Value, C.Value == 1 ? TEXT("") : TEXT("s"));
+		case ECrest::Combo:        return FString::Printf(TEXT("Chain a %d-kill combo"), C.Value);
+		case ECrest::Under:        return FString::Printf(TEXT("Swift: win within %d:%02d"), C.Value / 60, C.Value % 60);
+		case ECrest::Cards:        return FString::Printf(TEXT("Travel light: bring %d cards or fewer"), C.Value);
+		case ECrest::BackClear:    return FString::Printf(TEXT("Hold back: no defender past column %d"), C.Value);
+		default:                   return FString();
+		}
+	}
+
+	FString CrestShort(const FCrestDef& C, const FCrestRun& R)
+	{
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach:     return TEXT("Untouched");
+		case ECrest::MaxDefenders: return FString::Printf(TEXT("Lean %d/%d"), R.PeakDefenders, C.Value);
+		case ECrest::Fusions:      return FString::Printf(TEXT("Fuse %d/%d"), FMath::Min(R.Fusions, C.Value), C.Value);
+		case ECrest::Combo:        return FString::Printf(TEXT("Combo %d/%d"), FMath::Min(R.PeakCombo, C.Value), C.Value);
+		case ECrest::Under:        return FString::Printf(TEXT("Swift %d:%02d"), C.Value / 60, C.Value % 60);
+		case ECrest::Cards:        return FString::Printf(TEXT("Light %d/%d"), R.CardsBrought, C.Value);
+		case ECrest::BackClear:    return FString::Printf(TEXT("Back %d"), C.Value);
+		default:                   return FString();
+		}
+	}
+
+	uint8 CrestBits(int32 Level, const FCrestRun& R)
+	{
+		const TArray<FCrestDef>& Cs = LevelCrests(Level);
+		uint8 Bits = 0;
+		for (int32 i = 0; i < Cs.Num() && i < 8; ++i) if (CrestMet(Cs[i], R)) Bits |= (uint8)(1u << i);
+		return Bits;
+	}
+
+	TArray<int32> FoeCounters(EEnemy Type)
+	{
+		TArray<EUnit> Us;
+		switch (Type)
+		{
+		case EEnemy::Drifter: case EEnemy::Kitewing: case EEnemy::Brinecrawler: Us = { EUnit::Tethervine }; break;
+		case EEnemy::Burrower:                     Us = { EUnit::TremorStake }; break;
+		case EEnemy::Warden: case EEnemy::Slingwretch: Us = { EUnit::Pebblesling, EUnit::Mistcap }; break;
+		case EEnemy::Vaulter:                      Us = { EUnit::Basalt }; break;
+		default: break;
+		}
+		TArray<int32> Out;
+		for (EUnit U : Us) { const int32 Ci = CardUnits().Find(U); if (Ci != INDEX_NONE) Out.Add(Ci); }
+		return Out;
+	}
+
 	static const TCHAR* const MetaItemKeys[3] = { TEXT("item.lens"), TEXT("item.rind"), TEXT("item.quick") };
 
 	FString SerializeMeta(const FMeta& M)
@@ -1467,6 +1589,17 @@ namespace PrismData
 		Lv.Sort();
 		for (int32 L : Lv)
 			if (const uint8 Bits = M.Marks[L]) S += FString::Printf(TEXT("mark.%d=%d\n"), L, (int32)Bits);
+		// Facet crests and the defeat counts, one line per level in level order (only what is set)
+		TArray<int32> Cl;
+		M.Crests.GetKeys(Cl);
+		Cl.Sort();
+		for (int32 L : Cl)
+			if (const uint8 Bits = M.Crests[L]) S += FString::Printf(TEXT("crest.%d=%d\n"), L, (int32)Bits);
+		TArray<int32> Fl;
+		M.Fails.GetKeys(Fl);
+		Fl.Sort();
+		for (int32 L : Fl)
+			if (const int32 N = M.Fails[L]) S += FString::Printf(TEXT("fails.%d=%d\n"), L, N);
 		if (M.P4Bought) S += FString::Printf(TEXT("p4.bought=%u\n"), M.P4Bought);
 		if (M.MurkSeen) S += FString::Printf(TEXT("murk.seen=%llu\n"), (unsigned long long)M.MurkSeen);
 		// the Geode (only what is set, so a save that never touched it reads as before)
@@ -1490,6 +1623,14 @@ namespace PrismData
 		Su.Sort([](EUnit A, EUnit B) { return (int32)A < (int32)B; });
 		for (EUnit U : Su)
 			if (!M.SkinSel[U].IsEmpty()) S += FString::Printf(TEXT("skin.sel.%d=%s\n"), (int32)U, *M.SkinSel[U]);
+		// batch C: the Daily streak and the Keepsakes earned (only what is set, so an older save reads as before)
+		if (M.DailyLast) S += FString::Printf(TEXT("daily.last=%d\n"), M.DailyLast);
+		if (M.DailyStreak) S += FString::Printf(TEXT("daily.streak=%d\n"), M.DailyStreak);
+		if (M.DailyPeak) S += FString::Printf(TEXT("daily.peak=%d\n"), M.DailyPeak);
+		if (M.DailyBest) S += FString::Printf(TEXT("daily.best=%d\n"), M.DailyBest);
+		if (M.DailyBestDate) S += FString::Printf(TEXT("daily.bestdate=%d\n"), M.DailyBestDate);
+		if (M.Keeps.Num()) S += FString::Printf(TEXT("keep=%s\n"), *FString::Join(M.Keeps, TEXT(",")));
+		if (M.bTutorialDone) S += TEXT("tutorial.done=1\n");   // the First Light guide: absent on an older save, which reads as not done
 		return S;
 	}
 
@@ -1592,8 +1733,38 @@ namespace PrismData
 				bAny = true;
 				continue;
 			}
+			if (Key == TEXT("keep"))
+			{
+				// earned Keepsake ids; an id no longer in the ledger is dropped
+				TArray<FString> Parts;
+				Val.ParseIntoArray(Parts, TEXT(","), true);
+				Out.Keeps.Reset();
+				for (FString& P : Parts)
+				{
+					P.TrimStartAndEndInline();
+					if (KeepsakeById(P)) Out.Keeps.AddUnique(P);
+				}
+				bAny = true;
+				continue;
+			}
+			if (Key.StartsWith(TEXT("daily."), ESearchCase::CaseSensitive))
+			{
+				// plain non-negative ints; a malformed value leaves the default
+				int64 N = 0;
+				if (!GeodeInt(Val, N)) continue;
+				const int32 C = (int32)FMath::Min<int64>(N, 99999999);
+				if (Key == TEXT("daily.last")) Out.DailyLast = C;
+				else if (Key == TEXT("daily.streak")) Out.DailyStreak = FMath::Min(C, 100000);
+				else if (Key == TEXT("daily.peak")) Out.DailyPeak = FMath::Min(C, 100000);
+				else if (Key == TEXT("daily.best")) Out.DailyBest = C;
+				else if (Key == TEXT("daily.bestdate")) Out.DailyBestDate = C;
+				else continue;
+				bAny = true;
+				continue;
+			}
 			if (Val.IsEmpty() || !Val.IsNumeric()) continue;
 			const int32 V = FCString::Atoi(*Val);
+			if (Key == TEXT("tutorial.done")) { Out.bTutorialDone = V > 0; bAny = true; continue; }
 			if (Key == TEXT("facets")) { Out.Facets = FMath::Max(0, V); bAny = true; continue; }
 			if (Key == TEXT("p4.bought") || Key == TEXT("murk.seen"))
 			{
@@ -1615,6 +1786,26 @@ namespace PrismData
 				// keep the full 4-bit value: bits 2 and 3 are the Shatterpoint and Blackglass marks
 				const uint8 Bits = (uint8)FMath::Clamp(V, 0, (1 << (int32)EDifficulty::Count) - 1);
 				if (Bits) Out.Marks.Add((int32)Li, Bits);
+				bAny = true;
+				continue;
+			}
+			if (Key.StartsWith(TEXT("crest."), ESearchCase::CaseSensitive) || Key.StartsWith(TEXT("fails."), ESearchCase::CaseSensitive))
+			{
+				// "crest.<idx>=<bits>" (three crests, so 0..7) and "fails.<idx>=<n>" (losses since the last win, 0..999)
+				const FString Idx = Key.Mid(6);
+				if (Idx.IsEmpty() || !Idx.IsNumeric() || Idx.Contains(TEXT("-")) || Idx.Contains(TEXT("."))) continue;
+				const int64 Li = FCString::Atoi64(*Idx);
+				if (Li < 0 || Li >= Levels().Num()) continue;
+				if (Key[0] == TEXT('c'))
+				{
+					const uint8 Bits = (uint8)FMath::Clamp(V, 0, (1 << CrestsPerLevel) - 1);
+					if (Bits) Out.Crests.Add((int32)Li, Bits);
+				}
+				else
+				{
+					const int32 N = FMath::Clamp(V, 0, 999);
+					if (N) Out.Fails.Add((int32)Li, N);
+				}
 				bAny = true;
 				continue;
 			}
@@ -1753,6 +1944,7 @@ namespace PrismData
 		Add(TEXT("s.bud.dawn"),   EUnit::Glowbud,      TEXT("Dawnquartz Bud"),     L(1.00f, 0.55f, 0.62f), L(0.55f, 0.35f, 0.18f), L(1.f, 0.75f, 0.8f),   2, ESkinSrc::Geode,  0,  0);
 		Add(TEXT("s.bud.moon"),   EUnit::Glowbud,      TEXT("Moonstone Bud"),      L(0.78f, 0.84f, 0.98f), L(0.22f, 0.30f, 0.45f), L(0.85f, 0.9f, 1.f),   1, ESkinSrc::Facets, 40, 0);
 		Add(TEXT("s.bas.jade"),   EUnit::Basalt,       TEXT("Jadeback"),           L(0.12f, 0.42f, 0.28f), L(0.55f, 0.85f, 0.62f), L(0.4f, 0.9f, 0.6f),   2, ESkinSrc::Geode,  0,  4);
+		Add(TEXT("s.bas.alm"),    EUnit::Basalt,       TEXT("Almanac Basalt"),     L(0.86f, 0.80f, 0.66f), L(0.98f, 0.82f, 0.35f), L(1.f, 0.9f, 0.55f),   3, ESkinSrc::Feat,   0,  4);
 		Add(TEXT("s.spk.vio"),    EUnit::Spark,        TEXT("Violet Arc"),         L(0.48f, 0.22f, 1.00f), L(0.20f, 0.12f, 0.35f), L(0.6f, 0.4f, 1.f),    1, ESkinSrc::Geode,  0,  3);
 		Add(TEXT("s.rime.opal"),  EUnit::Rime,         TEXT("Glacier Opal"),       L(0.70f, 0.98f, 0.92f), L(0.55f, 0.35f, 0.70f), L(0.75f, 1.f, 0.95f),  2, ESkinSrc::Geode,  0,  2);
 		Add(TEXT("s.flr.garnet"), EUnit::Flare,        TEXT("Garnet Flare"),       L(0.62f, 0.04f, 0.14f), L(1.00f, 0.45f, 0.35f), L(0.9f, 0.2f, 0.3f),   1, ESkinSrc::Geode,  0,  1);
@@ -1787,28 +1979,24 @@ namespace PrismData
 		for (const FSkinDef& S : Skins()) if (S.Unit == U) Out.Add(&S);
 	}
 
+	// a feat is the rule of the Keepsake that carries its key, read with no run and no lifetime records
+	static const FKeepDef* FeatKeep(int32 Key)
+	{
+		if (Key < 0) return nullptr;
+		for (const FKeepDef& K : Keepsakes()) if (K.FeatKey == Key) return &K;
+		return nullptr;
+	}
+
 	bool FeatMet(int32 Key, const FFeatInputs& In)
 	{
-		switch (Key)
-		{
-		case 0: return In.Discovered >= 20;
-		case 1: return In.VigilBest >= 20;
-		case 2: return (In.LastLevelMarks & ((1u << (int32)EDifficulty::Veteran) | (1u << (int32)EDifficulty::Merciless))) != 0;
-		case 3: return In.UltTotal > 0 && In.UltDiscovered >= In.UltTotal;
-		default: return false;
-		}
+		const FKeepDef* K = FeatKeep(Key);
+		return K && K->Met(FRecords(), In, FKeepRun());
 	}
 
 	const TCHAR* FeatText(int32 Key)
 	{
-		switch (Key)
-		{
-		case 0: return TEXT("discover 20 recipes");
-		case 1: return TEXT("reach watch 20 in the Vigil");
-		case 2: return TEXT("clear the last level on Shatterpoint");
-		case 3: return TEXT("discover every ultimate recipe");
-		default: return TEXT("");
-		}
+		const FKeepDef* K = FeatKeep(Key);
+		return K ? *K->Text : TEXT("");
 	}
 
 	bool SkinOwned(const FSkinDef& S, const TArray<FString>& Bought, const FGeode& G, const FFeatInputs& In, bool bReveal)
@@ -1830,6 +2018,159 @@ namespace PrismData
 			const FSkinDef* S = SkinById(It->Value);
 			if (!S || S->Unit != It->Key || !SkinOwned(*S, M.SkinsOwned, M.Geode, In)) It.RemoveCurrent();
 		}
+	}
+
+	// ---- batch C: the Daily streak
+	static bool DayParts(int32 Day, int32& Y, int32& Mo, int32& D)
+	{
+		Y = Day / 10000; Mo = (Day / 100) % 100; D = Day % 100;
+		return Y >= 1 && Y <= 9999 && Mo >= 1 && Mo <= 12 && D >= 1 && D <= FDateTime::DaysInMonth(Y, Mo);
+	}
+
+	int32 DailyPrevDay(int32 Day)
+	{
+		int32 Y, Mo, D;
+		if (!DayParts(Day, Y, Mo, D) || (Y == 1 && Mo == 1 && D == 1)) return 0;
+		const FDateTime P = FDateTime(Y, Mo, D) - FTimespan::FromDays(1);
+		return P.GetYear() * 10000 + P.GetMonth() * 100 + P.GetDay();
+	}
+
+	int32 DailyStreakNow(const FMeta& M, int32 Today)
+	{
+		if (M.DailyLast <= 0) return 0;
+		return (M.DailyLast == Today || M.DailyLast == DailyPrevDay(Today)) ? M.DailyStreak : 0;
+	}
+
+	int32 DailyWin(FMeta& M, int32 Today, bool& bOutMilestone)
+	{
+		bOutMilestone = false;
+		int32 Y, Mo, D;
+		if (!DayParts(Today, Y, Mo, D) || M.DailyLast >= Today) return 0;   // the same day, or a day older than the last win, pays nothing
+		M.DailyStreak = (M.DailyLast > 0 && M.DailyLast == DailyPrevDay(Today)) ? M.DailyStreak + 1 : 1;
+		M.DailyLast = Today;
+		M.DailyPeak = FMath::Max(M.DailyPeak, M.DailyStreak);
+		for (int32 Ms : DailyMilestones)
+			if (M.DailyStreak == Ms && GeodeAddNodule(M.Geode, Today % GeodeHues, FString::Printf(TEXT("D%d"), Today))) bOutMilestone = true;
+		return DailyBaseFacets + FMath::Min(M.DailyStreak, DailyStreakCap);
+	}
+
+	// ---- batch C: lifetime records
+	FString SerializeRecords(const FRecords& R)
+	{
+		FString S = FString::Printf(TEXT("records=1\nruns=%d\n"), R.Runs);
+		for (int32 i = 0; i < FRecords::Modes; ++i) if (R.Wins[i]) S += FString::Printf(TEXT("wins.%d=%d\n"), i, R.Wins[i]);
+		if (R.DailyWins) S += FString::Printf(TEXT("dailywins=%d\n"), R.DailyWins);
+		for (int32 i = 0; i < (int32)EEnemy::Count; ++i) if (R.Kills[i]) S += FString::Printf(TEXT("kills.%d=%d\n"), i, R.Kills[i]);
+		for (int32 i = 0; i < 4; ++i) if (R.Fuse[i]) S += FString::Printf(TEXT("fuse.%d=%d\n"), i, R.Fuse[i]);
+		if (R.Motes) S += FString::Printf(TEXT("motes=%d\n"), R.Motes);
+		if (R.Glow) S += FString::Printf(TEXT("glow=%lld\n"), (long long)R.Glow);
+		if (R.Pylons) S += FString::Printf(TEXT("pylons=%d\n"), R.Pylons);
+		if (R.PlaySeconds) S += FString::Printf(TEXT("playsec=%d\n"), R.PlaySeconds);
+		if (R.BestCombo) S += FString::Printf(TEXT("combo=%d\n"), R.BestCombo);
+		return S;
+	}
+
+	bool ParseRecords(const FString& Text, FRecords& Out)
+	{
+		bool bAny = false;
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		constexpr int64 Cap = 2000000000;
+		for (const FString& Raw : Lines)
+		{
+			FString Key, Val;
+			if (!Raw.TrimStartAndEnd().Split(TEXT("="), &Key, &Val)) continue;
+			Key.TrimStartAndEndInline(); Val.TrimStartAndEndInline();
+			int64 N = 0;
+			if (!GeodeInt(Val, N)) continue;   // negative, fractional or junk: the default stays
+			const int32 C = (int32)FMath::Min(N, Cap);
+			// "<prefix><index>" keys, the index a plain int below Max
+			auto Indexed = [&Key](const TCHAR* Prefix, int32 Max, int32& OutI)
+			{
+				const FString P(Prefix);
+				if (!Key.StartsWith(P, ESearchCase::CaseSensitive)) return false;
+				int64 I = 0;
+				if (!GeodeInt(Key.Mid(P.Len()), I) || I >= Max) { OutI = -1; return true; }
+				OutI = (int32)I;
+				return true;
+			};
+			int32 Ix = -1;
+			if (Key == TEXT("records")) continue;
+			else if (Key == TEXT("runs")) Out.Runs = C;
+			else if (Key == TEXT("dailywins")) Out.DailyWins = C;
+			else if (Key == TEXT("motes")) Out.Motes = C;
+			else if (Key == TEXT("glow")) Out.Glow = FMath::Min<int64>(N, 1000000000000000ll);
+			else if (Key == TEXT("pylons")) Out.Pylons = C;
+			else if (Key == TEXT("playsec")) Out.PlaySeconds = C;
+			else if (Key == TEXT("combo")) Out.BestCombo = C;
+			else if (Indexed(TEXT("wins."), FRecords::Modes, Ix)) { if (Ix < 0) continue; Out.Wins[Ix] = C; }
+			else if (Indexed(TEXT("kills."), (int32)EEnemy::Count, Ix)) { if (Ix < 0) continue; Out.Kills[Ix] = C; }
+			else if (Indexed(TEXT("fuse."), 4, Ix)) { if (Ix < 0) continue; Out.Fuse[Ix] = C; }
+			else continue;
+			bAny = true;
+		}
+		return bAny;
+	}
+
+	// ---- batch C: the Keepsakes ledger. FKeepRun.Mode follows EMode: 0 Standard, 1 BossRush, 2 Endless, 3 Puzzle,
+	// 4 Survival (the Vigil), 5 Trial
+	const TArray<FKeepDef>& Keepsakes()
+	{
+		static TArray<FKeepDef> T;
+		if (T.Num()) return T;
+		using FRule = TFunction<bool(const FRecords&, const FFeatInputs&, const FKeepRun&)>;
+		auto Add = [&](const TCHAR* Id, const TCHAR* Name, const TCHAR* Text, int32 Reward, FRule Met, int32 FeatKey = -1)
+		{
+			FKeepDef K; K.Id = Id; K.Name = Name; K.Text = Text; K.Reward = Reward; K.FeatKey = FeatKey; K.Met = MoveTemp(Met);
+			T.Add(MoveTemp(K));
+		};
+		using R_ = const FRecords&; using I_ = const FFeatInputs&; using K_ = const FKeepRun&;
+		// lifetime totals
+		Add(TEXT("k.first"),   TEXT("First Light"),     TEXT("win any run"),                5,  [](R_ R, I_, K_) { return R.TotalWins() >= 1; });
+		Add(TEXT("k.runs"),    TEXT("Old Hand"),        TEXT("finish 50 runs"),             10, [](R_ R, I_, K_) { return R.Runs >= 50; });
+		Add(TEXT("k.wins"),    TEXT("Steady Keeper"),   TEXT("win 25 runs"),                15, [](R_ R, I_, K_) { return R.TotalWins() >= 25; });
+		Add(TEXT("k.kill1"),   TEXT("Murkbane"),        TEXT("clear 1,000 foes"),           10, [](R_ R, I_, K_) { return R.TotalKills() >= 1000; });
+		Add(TEXT("k.kill2"),   TEXT("Tide Breaker"),    TEXT("clear 10,000 foes"),          25, [](R_ R, I_, K_) { return R.TotalKills() >= 10000; });
+		Add(TEXT("k.kinds"),   TEXT("Many Shades"),     TEXT("clear 15 kinds of foe"),      15, [](R_ R, I_, K_) { return R.KillKinds() >= 15; });
+		Add(TEXT("k.fuse"),    TEXT("Joiner"),          TEXT("fuse 50 times"),              10, [](R_ R, I_, K_) { return R.Fuse[1] + R.Fuse[2] + R.Fuse[3] >= 50; });
+		Add(TEXT("k.apex"),    TEXT("Prismwright"),     TEXT("fuse 25 apex defenders"),     15, [](R_ R, I_, K_) { return R.Fuse[2] >= 25; });
+		Add(TEXT("k.ult"),     TEXT("Crownsmith"),      TEXT("fuse 10 ultimates"),          20, [](R_ R, I_, K_) { return R.Fuse[3] >= 10; });
+		Add(TEXT("k.motes"),   TEXT("Mote Gatherer"),   TEXT("collect 500 glow motes"),     10, [](R_ R, I_, K_) { return R.Motes >= 500; });
+		Add(TEXT("k.time"),    TEXT("Long Watch"),      TEXT("play for 10 hours"),          20, [](R_ R, I_, K_) { return R.PlaySeconds >= 36000; });
+		Add(TEXT("k.combo"),   TEXT("Chain Song"),      TEXT("reach a 30 combo"),           10, [](R_ R, I_, K_) { return R.BestCombo >= 30; });
+		Add(TEXT("k.trials"),  TEXT("Trial Proven"),    TEXT("win 5 trial runs"),           15, [](R_ R, I_, K_) { return R.Wins[5] >= 5; });
+		Add(TEXT("k.riddle"),  TEXT("Riddle Cutter"),   TEXT("solve 10 puzzle boards"),     15, [](R_ R, I_, K_) { return R.Wins[3] >= 10; });
+		// the Daily
+		Add(TEXT("k.dawn"),    TEXT("Dawn Caller"),     TEXT("win a Daily"),                5,  [](R_ R, I_, K_) { return R.DailyWins >= 1; });
+		Add(TEXT("k.seven"),   TEXT("Sevenfold"),       TEXT("reach a 7-day Daily streak"), 15, [](R_, I_ In, K_) { return In.DailyPeak >= 7; });
+		// the skin feats (each Feat skin's Key names one of these)
+		Add(TEXT("k.recipes"), TEXT("Recipe Keeper"),   TEXT("discover 20 recipes"),        10, [](R_, I_ In, K_) { return In.Discovered >= 20; }, 0);
+		Add(TEXT("k.watch"),   TEXT("Watchfire"),       TEXT("reach watch 20 in the Vigil"), 15, [](R_, I_ In, K_) { return In.VigilBest >= 20; }, 1);
+		Add(TEXT("k.shatter"), TEXT("Shatterproof"),    TEXT("clear the last level on Shatterpoint"), 20, [](R_, I_ In, K_)
+			{ return (In.LastLevelMarks & ((1u << (int32)EDifficulty::Veteran) | (1u << (int32)EDifficulty::Merciless))) != 0; }, 2);
+		Add(TEXT("k.spectrum"),TEXT("Full Spectrum"),   TEXT("discover every ultimate recipe"), 25, [](R_, I_ In, K_) { return In.UltTotal > 0 && In.UltDiscovered >= In.UltTotal; }, 3);
+		Add(TEXT("k.almanac"), TEXT("Almanac Keeper"),  TEXT("reach a 30-day Daily streak"), 30, [](R_, I_ In, K_) { return In.DailyPeak >= 30; }, 4);
+		Add(TEXT("k.crests"),  TEXT("Crest Collector"), TEXT("earn 27 Facet crests"),       20, [](R_, I_ In, K_) { return In.CrestsEarned >= 27; });
+		// a single run
+		Add(TEXT("k.hearth"),  TEXT("Hearthwarden"),    TEXT("win a standard run with every pylon standing"), 10, [](R_, I_, K_ K)
+			{ return K.bEnded && K.bWon && K.Mode == 0 && K.Pylons == 0; });
+		Add(TEXT("k.vigil"),   TEXT("Unbroken Watch"),  TEXT("reach watch 10 in the Vigil"), 10, [](R_, I_, K_ K) { return K.bEnded && K.Mode == 4 && K.Watch >= 10; });
+		Add(TEXT("k.lean"),    TEXT("Lean Kit"),        TEXT("win a campaign level with 4 or fewer cards"), 15, [](R_, I_, K_ K)
+			{ return K.bEnded && K.bWon && !K.bBoon && K.Level >= 0 && K.C.CardsBrought > 0 && K.C.CardsBrought <= 4; });
+		Add(TEXT("k.black"),   TEXT("Blackglass Nerve"), TEXT("win a campaign level on Blackglass"), 25, [](R_, I_, K_ K)
+			{ return K.bEnded && K.bWon && !K.bBoon && K.Level >= 0 && K.Diff == (uint8)EDifficulty::Merciless; });
+		Add(TEXT("k.kiln"),    TEXT("Kiln Rush"),       TEXT("fuse 8 times in one run"),    10, [](R_, I_, K_ K) { return K.bEnded && K.C.Fusions >= 8; });
+		Add(TEXT("k.ranks"),   TEXT("Full Ranks"),      TEXT("field 30 defenders at once"), 10, [](R_, I_, K_ K) { return K.bEnded && K.C.PeakDefenders >= 30; });
+		Add(TEXT("k.deep"),    TEXT("Beyond the Map"),  TEXT("reach wave 30 in Endless"),   20, [](R_, I_, K_ K) { return K.bEnded && K.Mode == 2 && K.Wave >= 30; });
+		Add(TEXT("k.wide"),    TEXT("Wide Horizon"),    TEXT("win a Frontier run"),         15, [](R_, I_, K_ K) { return K.bEnded && K.bWon && K.bFrontier; });
+		return T;
+	}
+
+	const FKeepDef* KeepsakeById(const FString& Id)
+	{
+		if (Id.IsEmpty()) return nullptr;
+		for (const FKeepDef& K : Keepsakes()) if (K.Id == Id) return &K;
+		return nullptr;
 	}
 
 	FString SerializeModes(const FModesSave& M)

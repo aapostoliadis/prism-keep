@@ -44,6 +44,8 @@ struct FDefender
 	float CalcifyCd = 0.f;     // > 0 until a Stillcrust may calcify this defender again (CalcifyInterval)
 	float PushTimer = 0.f;     // gustbell: seconds until its next toll
 	bool bRaftSunk = false;    // a Brinecrawler already sank this defender's raft (it stays in the water, once)
+	float DamageDealt = 0.f;   // this run: health it has taken off the Murk (shown by the field inspector; kept on Move and rank-up)
+	int32 KillCount = 0;       // this run: Murk it has finished off
 	APrismPiece* Piece = nullptr;
 };
 enum : uint8 { Mod_Lens = 1, Mod_Rind = 2, Mod_Quick = 4 };
@@ -168,6 +170,8 @@ struct FBolt
 	bool bBurst = false;        // bursts into small shells on its hit
 	const FUnitDef* Def = nullptr;   // the defender that fired it (for the small shells' look)
 	const APrismPiece* Skip = nullptr;   // bouncing: the enemy it just hit, which it does not hit again
+	int32 SrcRow = -1, SrcCol = -1;      // the cell that fired it: its hits credit that defender's run counters
+	const APrismPiece* SrcPiece = nullptr;   // ... only while the same defender still stands there
 	bool bDead = false;
 	APrismPiece* Piece = nullptr;
 };
@@ -216,6 +220,26 @@ struct FPendingSpawn
 	EEnemy Type = EEnemy::Murkling;
 	int32 Row = 0;
 	float Delay = 0.f;
+};
+
+// One foe the next-wave chip previews: what may come, and its lane when the wave rules fix it
+struct FWavePeek
+{
+	EEnemy Type = EEnemy::Murkling;
+	int32 Row = -1;            // >= 0: the wave always sends it down this lane (-1 = rolled)
+	bool bSure = false;        // the wave always brings it (a Flagbearer, a placed extra, the Colossus)
+	bool bNew = false;         // never met yet (not in the bestiary, not seen this run)
+};
+
+// The "what you got" card a first-time fusion opens beside its cell: the new defender
+// and how it compares with the one it replaced
+struct FFusionReveal
+{
+	EUnit Result = EUnit::None;
+	EUnit Prev = EUnit::None;  // the defender that stood in the cell before the fusion
+	int32 Row = -1, Col = -1;
+	bool bNewWay = false;      // a new recipe for a result already known
+	float Left = 0.f;          // real seconds the card stays up (0 = closed)
 };
 
 // A death-split child, queued during KillEnemy and spawned at a safe point after the
@@ -344,6 +368,19 @@ public:
 	bool bDailyRun = false;                     // this run is today's daily: force the seeded mutator, ignore saved choice
 	FString RunScoreDate() const;               // "YYYY-MM-DD" for a score row: a Daily's own start day, else today
 	int32 DailyDateOverride = 0;                // "--daily-date YYYYMMDD": pin the seed date so screenshots are reproducible
+	// batch C: the Daily draws its board, a 6-card loadout and one spotlight foe from the seed too
+	struct FDailyPlan { EBoard Board = EBoard::Day; TArray<int32> Loadout; EEnemy Foe = EEnemy::Count; };
+	FDailyPlan DailyPlanFor(int32 Seed) const;  // pure: the same seed always gives the same plan
+	FString DailyPillLabel() const;             // the title pill: "Daily Dec 29: Greyveil"
+	FString DailyPlanLine() const;              // its hover line: the twist, the guest foe, the live streak and the best score
+	TArray<int32> DailyLoadout;                 // this Daily's card indices (CardAllowed reads it)
+	EEnemy DailyFoe = EEnemy::Count;            // this Daily's spotlight foe, added to every wave pool
+	// the Daily streak (daily.* in Saved/Meta.txt) and its payout: the first win each day pays 8 + min(streak, 7)
+	int32 DailyLast = 0, DailyStreak = 0, DailyPeak = 0, DailyBest = 0, DailyBestDate = 0;
+	int32 LastDailyAward = 0;                   // Facets the Daily win that just ended paid (0: none or already won today)
+	TArray<FString> LastKeepNew;                // names of the Keepsakes the run that just ended earned (shown on the end screen)
+	int32 LastKeepPaid = 0;                     // and the Facets they paid
+	int32 DailyEnded(bool bWon, int32 Points);  // fold a finished Daily into the streak and best; returns the Facets paid
 
 	// ---- puzzle mode (own design; hand-authored boards picked from the title screen) ----
 	bool bPuzzle = false;            // puzzle picker open (title screen)
@@ -578,7 +615,19 @@ public:
 	// ---- Phase 4: skins (spec E; skin.owned / skin.sel.<EUnit> in Saved/Meta.txt). Cosmetic only: FUnitDef is never written
 	TArray<FString> SkinsOwned;      // Facet-bought skin ids (Feat and Geode skins are derived from the save, never stored)
 	TMap<EUnit, FString> SkinSel;    // the selected skin per unit; absent = the default look
-	FFeatInputs FeatInputs() const;  // the save-derived counts the four feats read
+	FFeatInputs FeatInputs() const;  // the save-derived counts the feats and Keepsakes read
+	// ---- batch C: the Keepsakes ledger (keep= in Saved/Meta.txt) and lifetime records (Saved/Records.txt)
+	TArray<FString> Keeps;           // Keepsake ids earned
+	FRecords Records;                // lifetime totals, folded in once per finished run
+	int32 RunKillsBy[(int32)EEnemy::Count] = {};   // this run's foes cleared by kind
+	int32 RunFuseTier[4] = {};       // this run's fusions by result tier
+	int32 RunGlowGained = 0;         // glow gathered from motes this run
+	FKeepRun KeepRunNow() const;     // this run as the Keepsake rules read it
+	void FoldRunRecords(const FKeepRun& K);   // add this run's tallies to Records
+	int32 CheckKeepsakes(const FKeepRun& K, TArray<FString>* OutNew = nullptr);   // earn and pay newly met Keepsakes; returns the Facets
+	void Toast(const FString& Text, const FLinearColor& Color);   // a key-moment banner that parks the live line
+	void LoadRecords();
+	void SaveRecords() const;
 	bool IsSkinOwned(const FSkinDef& S) const;   // the E2 rule (--p4-reveal: all)
 	const FSkinDef* ActiveSkin(EUnit U) const;   // the selected skin of U, or nullptr for the default look
 	void SkinColors(EUnit U, FLinearColor& C, FLinearColor& Ac) const;   // the def colours unless a skin is selected
@@ -602,6 +651,8 @@ public:
 	bool HandleWardrobeClick(const FVector2D& Screen);   // false if the click closed the panel
 	// ---- Phase 4 meta (kept in Saved/Meta.txt with the Facets)
 	TMap<int32, uint8> LevelMarks;   // level index -> difficulty bits cleared (bit d = EDifficulty d; lower bits set too)
+	TMap<int32, uint8> LevelCrests;  // level index -> Facet crests earned (bit i = PrismData::LevelCrests(level)[i])
+	TMap<int32, int32> LevelFails;   // level index -> losses since its last win
 	uint32 P4Bought = 0;             // P4 mask bits bought outright
 	bool bP4Reveal = false;          // --p4-reveal: every gated recipe open for this run (a dev flag; never saved)
 	uint32 ComputeP4Mask() const;    // RecipeGate bits of cleared levels | P4Bought, or 0xFF under --p4-reveal
@@ -661,6 +712,34 @@ public:
 	FBox2D HelpArrowRect(int32 Dir) const;   // -1 previous, +1 next
 	FBox2D HelpButtonRect() const;           // "How to play" on the title screen
 	int32 HoverCard() const;                 // card under the mouse, or -1 (card tips)
+	FBox2D HelpReplayRect() const;           // "Replay the First Light guide" on the last help page (title screen)
+
+	// ---- the First Light guide: a step-gated walkthrough of level 1 on a fresh profile ----
+	static constexpr int32 CoachSteps = 5;
+	static constexpr float CoachHoldMax = 90.f;   // a step left alone this long lets the waves go anyway
+	static constexpr float CoachPylonTime = 9.f;  // the ward pylon panel stays this long (or until that pylon fires)
+	int32 CoachStep = -1;        // -1 off; 0 Glowbud, 1 mote, 2 Spitter in the lane, 3 Twin Spitter, 4 ward pylon
+	float CoachAge = 0.f;        // seconds on the current step (paused with the sim)
+	int32 CoachRow = -1;         // the lane the first foe walks
+	int32 CoachMotes0 = 0;       // MotesCollected when the mote step began
+	bool bCoachPylon = false;    // step 4: shown once the first foe crosses mid-field
+	bool bTutorialDone = false;  // finished or skipped (Meta.txt "tutorial.done=1")
+	bool bCoachReplay = false;   // the next First Light start runs the guide even on a played profile
+	bool FreshProfile() const { return CampaignCleared == 0 && !bTutorialDone; }
+	bool TitleGuideHint() const { return FreshProfile() && !bTestRun; }   // the title's pulse + "press Enter" line (never in test or screenshot runs)
+	bool CoachWanted(int32 Level) const;
+	void StartCoach();
+	void TickCoach(float Dt);
+	void CoachAdvance();
+	void SkipCoach();            // K or the skip pill: end the guide and remember it
+	void FinishCoach(bool bSkipped);
+	bool CoachHoldsWaves() const { return CoachStep >= 0 && CoachStep < 4 && CoachAge < CoachHoldMax; }
+	bool CoachHoldsCallouts() const { return CoachStep >= 0 && (CoachStep < 4 || bCoachPylon); }
+	FString CoachText(int32 Step) const;
+	FBox2D CoachPanelRect() const;
+	FBox2D CoachSkipRect() const;
+	void ReplayTutorial();       // from the help guide on the title: First Light with the guide on
+	void TitleEnter();           // Enter on the title: a fresh profile goes straight into the guided First Light
 
 	// ---- Fusion Codex: three tabs grouped by the Tier of each recipe's result (1 Fusions, 2 Apex, 3 Ultimate) ----
 	static constexpr int32 BookTabs = 3;
@@ -678,13 +757,31 @@ public:
 	static int32 BookPages(int32 Tab);            // pages on a tab (at least 1)
 	void BookPageTurn(int32 Dir);                 // , / . or the arrow pills: change page within the tab
 	FBox2D BookPageArrowRect(int32 Dir) const;    // -1 previous page, +1 next page (footer pills)
-	FBox2D BookModeRect(int32 Pill) const;        // 0 Recipes, 1 Murk (the header pills)
-	void BookToggleMurk();                        // '/' or the pills: switch between the recipes and the Murk bestiary
+	FBox2D BookModeRect(int32 Pill) const;        // 0 Recipes, 1 Murk, 2 Keepsakes (the header pills)
+	void BookToggleMurk();                        // '/' or the pills: cycle the recipes, the Murk bestiary and the Keepsakes
+	void BookSetMode(int32 NewMode);              // 0 recipes, 1 Murk bestiary, 2 Keepsakes ledger
+	int32 BookMode() const { return bBookKeeps ? 2 : (bBookMurk ? 1 : 0); }
+	int32 KeepSel = -1;                           // the Keepsake picked in the ledger (-1 = the first)
+	int32 KeepFeatured() const;
 	int32 MurkSel = -1;                           // the Murk entry picked (-1 = the first seen)
 	int32 MurkFeatured() const;
 	bool MurkIsSeen(int32 E) const { return E >= 0 && E < 64 && (MurkSeen & (1ull << E)) != 0; }
 	uint64 MurkSeen = 0;                          // bit per EEnemy the player has met (kept in Saved/Meta.txt)
 	void NoteMurkSeen(EEnemy Type);               // first sight of a foe: set its bit and save (never on test runs)
+	// ---- first-sighting callout: a "New Murk" side card per foe never met before, one at a time ----
+	uint64 RunMurkSeen = 0;                       // bit per EEnemy already met this run (never saved, so it works on test runs too)
+	TArray<EEnemy> FoeCallouts;                   // queued cards; [0] is the one showing
+	float FoeCalloutLeft = 0.f;                   // seconds the showing card has left
+	float FoeCalloutAge = 0.f;                    // seconds the showing card has been up (slide-in)
+	static constexpr float FoeCalloutTime = 4.f;
+	bool MurkIsNew(int32 E) const { return E >= 0 && E < 64 && !MurkIsSeen(E) && (RunMurkSeen & (1ull << E)) == 0; }
+	void NoteFoeSighted(EEnemy Type);             // queues the card on a foe's first sighting in play
+	void TickFoeCallouts(float Dt);
+	// the card is on screen: queued, timed, in play, no overlay over it and the guide not holding it (the HUD also skips automated runs)
+	bool FoeCalloutVisible() const { return Phase == EPhase::Playing && FoeCallouts.Num() > 0 && FoeCalloutLeft > 0.f && !bBook && !bHelp && !bPaused && !CoachHoldsCallouts(); }
+	bool OpenFoeCallout();                        // Tab while a card shows: open the bestiary on that foe (true if one was showing)
+	// ---- next-wave preview (the countdown chip): up to Max foes, sure ones first, then the newest that can roll ----
+	void PeekNextWave(TArray<FWavePeek>& Out, int32 Max = 4) const;
 
 	// ---- options (shown in the footer) ----
 	// speed gears and the slow-motion scale (see MECHANICS.md, "Game speed")
@@ -699,6 +796,35 @@ public:
 	bool bMusicOn = true;
 	bool bSfxOn = true;
 	bool bAutoCollect = true;    // glow motes gather themselves (G turns it off)
+	// comfort options (own design; the Graphics panel's Comfort tab, kept in Toggles.txt).
+	// Test and screenshot runs never load them, so they always run on the defaults.
+	int32 OptionsTab = 0;        // the Graphics panel's open tab: 0 Graphics, 1 Comfort
+	int32 TextSizeIdx = 0;       // 0 = 100%, 1 = 115%, 2 = 130% HUD text
+	int32 ShakeMode = 0;         // 0 = full camera shake, 1 = low, 2 = off
+	int32 FlashMode = 0;         // 0 = full screen flashes, 1 = soft, 2 = off (the danger pulse holds steady)
+	bool bColourSafe = false;    // good/bad cues use blue/orange plus a shape, not only green/red
+	float TextScale() const { return TextSizeIdx == 2 ? 1.3f : (TextSizeIdx == 1 ? 1.15f : 1.f); }
+	float ShakeScale() const { return ShakeMode == 2 ? 0.f : (ShakeMode == 1 ? 0.4f : 1.f); }
+	float FlashScale() const { return FlashMode == 2 ? 0.f : (FlashMode == 1 ? 0.4f : 1.f); }
+	static constexpr int32 ComfortRows = 4;   // text size, screen shake, flashes, colour-safe cues
+	static int32 ComfortChoices(int32 Row) { return Row == 3 ? 2 : 3; }
+	int32 ComfortValue(int32 Row) const;
+	void SetComfort(int32 Row, int32 Opt);   // apply and remember (Toggles.txt)
+	void SetOptionsTab(int32 Tab);
+	FBox2D OptionsTabRect(int32 Tab) const;  // the Graphics panel's tabs: 0 Graphics, 1 Comfort
+	FBox2D ComfortRowRect(int32 Row) const;
+	FBox2D ComfortOptionRect(int32 Row, int32 Opt) const;   // one segmented pill of a Comfort row
+
+	// ---- fusion payoff (grows with the result's tier) and the first-time "what you got" card ----
+	FFusionReveal Reveal;
+	static constexpr float RevealTime = 2.5f;     // real seconds the card stays up
+	static constexpr float FusionDipTime = 0.35f; // real seconds an ultimate fusion slows the game
+	float FusionDipLeft = 0.f;
+	int32 LastFusionTier = 0;                     // tier of the latest fusion's result (1 basic, 2 apex, 3 ultimate)
+	float FusionDipFactor() const { return FusionDipLeft > 0.f ? 0.35f : 1.f; }
+	void OpenFusionReveal(EUnit Result, EUnit Prev, int32 Row, int32 Col);
+	void FusionRevealDeltas(float& OutDps, float& OutRate, float& OutHP) const;   // Result minus Prev
+	FBox2D FusionRevealRect() const;              // the card beside its cell (screen pixels); empty when closed
 
 	// ---- juice read by the HUD ----
 	TArray<FPop> Pops;
@@ -757,6 +883,7 @@ public:
 	bool bBook = false;
 	int32 BookPage = 0;              // Phase 4: the Codex page
 	bool bBookMurk = false;          // Phase 4: the Codex shows the Murk bestiary
+	bool bBookKeeps = false;         // batch C: the Codex shows the Keepsakes ledger (bBookMurk is false then)
 	int32 BookTab = 0, BookSel = -1;   // Codex tab shown, and the recipe picked on it (-1 = default featured entry)
 	FVector2D ViewSize = FVector2D(1280, 720);
 	float Glow = 0.f;
@@ -768,6 +895,15 @@ public:
 	int32 GloveFromRow = -1;        // tile the carried defender was lifted from (-1 = carrying nothing)
 	int32 GloveFromCol = -1;
 	bool bForceRankHeld = false;    // Shift held: a same-card drop ranks up even where a self-recipe would fuse
+	bool bInspectHeld = false;      // Alt held: the field inspector opens at once over a placed defender
+	int32 InspectRow = -1;          // placed defender the field inspector shows (-1 = none)
+	int32 InspectCol = -1;
+	float InspectHold = 0.f;        // seconds the empty-handed cursor has rested on that defender
+	static constexpr float InspectDelay = 0.35f;
+	void TickInspector(float Dt);
+	bool InspectorOpen() const { return InspectRow >= 0 && InspectCol >= 0 && (bInspectHeld || InspectHold >= InspectDelay); }
+	// tray cards that would fuse with the defender at (Row, Col) and the unit each makes (the same rules as a drop)
+	void InspectFusions(int32 Row, int32 Col, TArray<TPair<int32, EUnit>>& Out) const;
 	int32 HoverRow = -1;
 	int32 HoverCol = -1;
 	FVector2D Mouse = FVector2D::ZeroVector;
@@ -833,6 +969,25 @@ public:
 	int32 PeakCombo = 0;
 	int32 ComboScore = 0;        // points earned from the combo multiplier this run (folded into RunPoints)
 	uint8 LanesBreached = 0;     // bit per lane the Murk drove to the pylon line this run; lanes held = Rows - popcount
+	// ---- Facet crests and the defeat debrief (campaign runs)
+	int32 PeakDefenders = 0;     // most defenders on the field at once this run
+	int32 MaxDefCol = -1;        // furthest column a defender stood on this run (-1 = none yet)
+	int32 LossRow = -1;          // the lane the Murk broke through on (-1 until a loss)
+	EEnemy LossFoe = EEnemy::Count;
+	int32 LossWave = 0;
+	uint8 LastCrestBits = 0;     // crests the run that just ended met
+	uint8 LastCrestNew = 0;      // ...of those, the ones earned for the first time
+	int32 LastCrestAward = 0;    // Facets those new crests paid (paid by AwardCrests; the end screen adds it to LastFacetAward)
+	bool bRetryBoon = false;     // this run started with the retry boon (+RetryBoonGlow, earns no new Mark)
+	bool bBoonPending = false;   // the end screen's boon button was pressed; the next StartMode takes it
+	static constexpr int32 RetryBoonGlow = 100;
+	static constexpr int32 RetryBoonFails = 2;   // losses on a level before the end screen offers the boon
+	static constexpr int32 GlimmerHintFails = 3; // ...and before the debrief suggests the easiest difficulty
+	FCrestRun CrestRunNow() const;   // this run's numbers as the crests read them
+	void AwardCrests();              // a won campaign level: pay new crests, clear its fail count (before CompleteLevel)
+	void RecordCampaignLoss();       // a lost campaign level: count it toward the retry offer
+	bool BoonOffered() const;        // the end screen of a lost campaign level offers the boon retry
+	int32 CrestCount() const;        // crests earned across the campaign
 
 	// live combo state (HUD reads this to draw the in-match combo meter)
 	float ComboTimer = 0.f;
@@ -921,7 +1076,9 @@ private:
 	// what dropping the glove's carried defender on (Row,Col) does; OutRecipe is the ultimate recipe, OutFee its
 	// glow fee (or the raft cost for a Move). Shared by TryPlace and the hover hint.
 	EGloveDrop ResolveGloveDrop(int32 Row, int32 Col, int32& OutRecipe, int32& OutFee) const;
-	void CelebrateFusion(int32 Row, int32 Col, int32 RIdx);   // fusion juice + Codex discovery toast for a fresh result (RIdx: a Codex index)
+	// fusion juice that grows with the result's tier + Codex discovery toast and reveal card for a fresh result
+	// (RIdx: a Codex index; Replaced: the defender the result stood on, None = the recipe's placed one)
+	void CelebrateFusion(int32 Row, int32 Col, int32 RIdx, EUnit Replaced = EUnit::None);
 	// Phase 4 triad for Card dropped on (Row, Col): a Triads() index with the catalyst's column, or -1 (never under Mirrorglass)
 	int32 TriadAt(int32 Row, int32 Col, EUnit Card, int32& OutCatCol) const;
 	void PlaceUnit(int32 Row, int32 Col, EUnit Type);
@@ -950,6 +1107,14 @@ private:
 	void SpawnBeam(const FVector& At, const FLinearColor& Color, float Height, float Width, float Life);
 	void ScreenFlash(const FLinearColor& C, float Amount);
 	void SpawnWave(int32 W);
+	// the wave rules SpawnWave and the next-wave preview share (no RNG draw)
+	float WaveBudget(int32 W) const;                         // points wave W may spend (flag waves included)
+	void WavePool(int32 W, TArray<EEnemy>& Pool) const;      // foes wave W may roll before the FirstWave / Budget gates
+	EEnemy WaveExtra(int32 W) const;                         // the placed extra foe of wave W (EEnemy::Count = none)
+	bool WaveColossus(int32 W) const;                        // wave W sends the Murk Colossus
+	// damage and kill credit for the field inspector: the defender whose shot is being resolved (-1 = none)
+	int32 CreditRow = -1, CreditCol = -1;
+	FDefender* CreditDefender();
 	void SpawnBossRound(int32 R);
 	void FirePylon(int32 Row);
 	void TickSweeps(float Dt);

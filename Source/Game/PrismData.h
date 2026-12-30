@@ -492,6 +492,21 @@ struct FGeode
 	}
 };
 
+// Facet crests: what a campaign crest asks of a won run
+enum class ECrest : uint8 { NoBreach, MaxDefenders, Fusions, Combo, Under, Cards, BackClear, Count };
+struct FCrestDef { ECrest Kind = ECrest::NoBreach; int32 Value = 0; };
+// the run numbers a crest is judged on (filled by the Director, or by hand in the self-test)
+struct FCrestRun
+{
+	uint8 Breached = 0;        // lane bits a foe reached the pylon on
+	int32 PeakDefenders = 0;   // most defenders on the field at once
+	int32 Fusions = 0;
+	int32 PeakCombo = 0;
+	float RunTime = 0.f;       // game seconds
+	int32 CardsBrought = 0;
+	int32 MaxDefCol = -1;      // furthest column a defender stood on (-1 = none)
+};
+
 // Persistent meta progress (Saved/Meta.txt): the Facet currency and the upgrade item shop ranks
 struct FMeta
 {
@@ -504,9 +519,19 @@ struct FMeta
 	TMap<EUnit, FString> SkinSel;
 	TMap<int32, uint8> Marks;         // level index -> difficulty bits cleared (bit d = EDifficulty d, lower bits always set too)
 	FGeode Geode;
+	TMap<int32, uint8> Crests;        // level index -> Facet crests earned (bit i = PrismData::LevelCrests(level)[i], 0..7)
+	TMap<int32, int32> Fails;         // level index -> campaign losses since its last win (the defeat debrief's retry offer)
+	// ---- batch C: the Daily streak ("daily.*" keys) and the Keepsakes earned ("keep=<id>,<id>")
+	int32 DailyLast = 0;              // yyyymmdd of the last Daily won (its first win that day paid)
+	int32 DailyStreak = 0;            // consecutive calendar days with a Daily won, ending on DailyLast
+	int32 DailyPeak = 0;              // the longest streak ever (the Almanac skin reads it)
+	int32 DailyBest = 0;              // best Daily score, and the day it was set on
+	int32 DailyBestDate = 0;
+	TArray<FString> Keeps;            // Keepsake ids already earned and paid (PrismData::Keepsakes)
+	bool bTutorialDone = false;       // the First Light guide was finished or skipped ("tutorial.done=1")
 };
 
-// The save-derived counts the four skin feats read (PrismData::FeatMet); no achievement store
+// The save-derived counts the skin feats read (PrismData::FeatMet, which reads the Keepsakes table)
 struct FFeatInputs
 {
 	int32 Discovered = 0;            // recipes discovered
@@ -514,6 +539,62 @@ struct FFeatInputs
 	int32 UltTotal = 0;              // ultimate recipes in the table
 	int32 VigilBest = 0;             // best Vigil watch
 	uint8 LastLevelMarks = 0;        // difficulty bits cleared on the last campaign level
+	int32 DailyPeak = 0;             // longest Daily streak
+	int32 CrestsEarned = 0;          // Facet crests earned across the campaign
+};
+
+// Lifetime records (Saved/Records.txt), folded in once at each run's end; every count only grows
+struct FRecords
+{
+	static constexpr int32 Modes = 6;              // EMode order: Standard, BossRush, Endless, Puzzle, Survival, Trial
+	int32 Runs = 0;
+	int32 Wins[Modes] = {};
+	int32 DailyWins = 0;
+	int32 Kills[(int32)EEnemy::Count] = {};        // foes cleared, by kind
+	int32 Fuse[4] = {};                            // fusions by result tier (1 basic, 2 apex, 3 ultimate; 0 unused)
+	int32 Motes = 0;
+	int64 Glow = 0;                                // glow gathered from motes
+	int32 Pylons = 0;                              // ward pylons spent
+	int32 PlaySeconds = 0;
+	int32 BestCombo = 0;
+	int32 TotalWins() const { int32 N = 0; for (int32 W : Wins) N += W; return N; }
+	int32 TotalKills() const { int32 N = 0; for (int32 K : Kills) N += K; return N; }
+	int32 KillKinds() const { int32 N = 0; for (int32 K : Kills) N += K > 0; return N; }
+	bool operator==(const FRecords& O) const
+	{
+		if (Runs != O.Runs || DailyWins != O.DailyWins || Motes != O.Motes || Glow != O.Glow || Pylons != O.Pylons
+			|| PlaySeconds != O.PlaySeconds || BestCombo != O.BestCombo) return false;
+		for (int32 i = 0; i < Modes; ++i) if (Wins[i] != O.Wins[i]) return false;
+		for (int32 i = 0; i < (int32)EEnemy::Count; ++i) if (Kills[i] != O.Kills[i]) return false;
+		for (int32 i = 0; i < 4; ++i) if (Fuse[i] != O.Fuse[i]) return false;
+		return true;
+	}
+};
+
+// the run that just ended, as the Keepsake rules read it (filled by the Director, or by hand in the self-test)
+struct FKeepRun
+{
+	bool bEnded = false;      // false: no run (the feat-only check the skins use)
+	bool bWon = false;
+	uint8 Mode = 0;           // EMode as an int (FRecords::Modes order)
+	int32 Level = -1;         // campaign level index, -1 off the campaign
+	bool bDaily = false;
+	bool bFrontier = false;   // laid out on the wide field (as RecordScore ranks it), not just the title toggle
+	bool bBoon = false;       // a boon-assisted retry: earns no level Mark, so no hard-clear Keepsake either
+	int32 Watch = 0;          // Vigil watch reached
+	int32 Wave = 0;
+	int32 Pylons = 0;         // pylons spent this run
+	uint8 Diff = 1;           // EDifficulty as an int
+	FCrestRun C;
+};
+
+// one Keepsake: a lifetime goal with its own rule and a one-time Facet reward
+struct FKeepDef
+{
+	FString Id, Name, Text;   // Text is lower-case so it reads after "Feat: " too
+	int32 Reward = 0;         // Facets paid once, when first earned
+	int32 FeatKey = -1;       // 0..4: this entry is the rule of the Feat skin with that Key (PrismData::FeatMet)
+	TFunction<bool(const FRecords&, const FFeatInputs&, const FKeepRun&)> Met;
 };
 
 // Board rules for the campaign (and the --board test flag)
@@ -700,6 +781,20 @@ namespace PrismData
 	FString SerializeDiscovered(const TArray<bool>& Fused, const TArray<bool>& TriadFused);
 	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused);
 	int32 FacetsForClear(int32 LevelIdx, bool bFirst);
+	// ---- Facet crests: three optional goals per campaign level, each paid once (CrestFacets) the first time it is met.
+	// The table sits beside Levels() and is keyed by level index, so no level field changes.
+	constexpr int32 CrestsPerLevel = 3;
+	constexpr int32 CrestFacets = 3;                                 // Facets for each newly earned crest
+	constexpr int32 CrestMilestones[3] = { 9, 27, 54 };             // total crests that grow a Geode nodule ("C9", "C27", "C54")
+	const TArray<FCrestDef>& LevelCrests(int32 Level);             // empty past the table
+	int32 CrestTotal();                                              // crests across every level
+	bool CrestMet(const FCrestDef& C, const FCrestRun& R);         // judged at the win
+	bool CrestBroken(const FCrestDef& C, const FCrestRun& R);      // a hold-type crest already lost mid-run (the HUD dims it)
+	FString CrestText(const FCrestDef& C);                          // "Fuse 2 times"
+	FString CrestShort(const FCrestDef& C, const FCrestRun& R);    // the in-run pip label: "Fuse 1/2"
+	uint8 CrestBits(int32 Level, const FCrestRun& R);               // the crests this run meets
+	// the cards that answer a foe's trick (card indices into CardUnits), for the defeat debrief; empty when none does
+	TArray<int32> FoeCounters(EEnemy Type);
 	FString SerializeMeta(const FMeta& M);
 	bool ParseMeta(const FString& Text, FMeta& Out);   // true if any known key was read; unknown keys ignored, values clamped
 	// the mode lines of Meta.txt ("trials=<id>,<id>", "surv.best=", "surv.paid="); ParseMeta ignores them, and
@@ -744,16 +839,31 @@ namespace PrismData
 	bool GeodeSwap(FGeode& G, int32 Socket);
 	bool GeodeHueOwned(const FGeode& G, int32 Hue);   // the E2 rule for a Geode skin: its hue was harvested once
 	bool GeodeAnyCrown(const FGeode& G);
-	// ---- skins (spec E): 16 cosmetic looks on 13 defenders. They only recolour the art; FUnitDef is never written
+	// ---- skins (spec E): 17 cosmetic looks on 13 defenders. They only recolour the art; FUnitDef is never written
 	const TArray<FSkinDef>& Skins();
 	const FSkinDef* SkinById(const FString& Id);
 	const TArray<EUnit>& SkinUnits();              // the 14 units that have skins (the E1 table), in table order
 	void SkinsFor(EUnit U, TArray<const FSkinDef*>& Out);   // that unit's skins in table order (at most 2)
 	// feat 0: 20 recipes discovered; 1: Vigil best watch >= 20; 2: last campaign level cleared on Shatterpoint or
-	// higher; 3: every ultimate recipe discovered
+	// higher; 3: every ultimate recipe discovered; 4: a 30-day Daily streak. Each is the rule of the Keepsake with
+	// that FeatKey, so a skin and its Keepsake can never disagree
 	bool FeatMet(int32 Key, const FFeatInputs& In);
-	const TCHAR* FeatText(int32 Key);              // "discover 20 recipes" ...
+	const TCHAR* FeatText(int32 Key);              // "discover 20 recipes" ... (the Keepsake's Text)
 	// the E2 rule: Facet skins by purchase, Feat skins by FeatMet, Geode skins by a harvested hue (bReveal: all)
 	bool SkinOwned(const FSkinDef& S, const TArray<FString>& Bought, const FGeode& G, const FFeatInputs& In, bool bReveal = false);
 	void PruneSkinSel(FMeta& M, const FFeatInputs& In);   // drop every selection of a skin that is not owned
+	// ---- batch C: the Daily's streak and payout. A Daily's first win on a day pays DailyBaseFacets + min(streak, 7);
+	// the streak grows when the last win was the day before, else restarts at 1; at 3, 7, 14 and 30 days it grows a
+	// Geode nodule from source "D<yyyymmdd>" (each day grants once). Returns the Facets paid (0: already won today)
+	constexpr int32 DailyBaseFacets = 8;
+	constexpr int32 DailyStreakCap = 7;
+	constexpr int32 DailyMilestones[4] = { 3, 7, 14, 30 };
+	int32 DailyWin(FMeta& M, int32 Today, bool& bOutMilestone);
+	int32 DailyStreakNow(const FMeta& M, int32 Today);   // the streak still alive today (0 once a day was missed)
+	int32 DailyPrevDay(int32 Day);                        // the calendar day before yyyymmdd (0 when malformed)
+	// ---- batch C: lifetime records and the Keepsakes ledger
+	FString SerializeRecords(const FRecords& R);
+	bool ParseRecords(const FString& Text, FRecords& Out);   // true if any known key was read; values clamped, unknown keys ignored
+	const TArray<FKeepDef>& Keepsakes();                    // the ledger, in display order (30 entries)
+	const FKeepDef* KeepsakeById(const FString& Id);
 }

@@ -6,7 +6,7 @@ Prism Keep is an original work. All rights are reserved by the author (see [LICE
 
 Grow light, place crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
 
-**In this build:** 18 campaign levels, 16 cards, 89 fusion recipes, 4 three-way fusions, 36 Murk foes, 7 bosses, 16 skins.
+**In this build:** 18 campaign levels, 16 cards, 89 fusion recipes, 4 three-way fusions, 36 Murk foes, 7 bosses, 17 skins.
 
 ![Prism Keep — fusing defenders across the six lanes as the Murk advances](Docs/screenshot.png)
 
@@ -31,8 +31,13 @@ To get there, open File Explorer and go to the `Installer` folder inside the pro
 - Each lane has one ward pylon. If the Murk gets close, it fires once and runs down the lane, clearing everything it reaches. If anything gets past the pylon, the run is lost.
 - Remove a defender with the Remove card (or Q). Right-click cancels. P pauses, R restarts, M returns to the menu.
 - Runs start at 1.5x speed. F speeds the game up one step (0.1x, 0.2x, 0.5x, 0.75x, 1x, 1.5x, 2x, 3x, then back to 0.1x), and Shift+F slows it down one step, so one Shift+F gives normal 1x speed. The game remembers your speed for next time (`Saved/GameSpeed.txt`). Space calls the next wave early, but only once the current wave is worn down and not on the last wave; the chip under the wave bar shows the Space key when you can. In the second half of a Standard run the next wave comes on its own as soon as the current one is worn down. T turns slow motion (0.2x) on and off. G turns auto glow off (and on again); with it off you click motes to collect them. N turns the music on or off, and V does the same for sound effects. The chips at the bottom right show which options are on.
+- New to the game? On a fresh profile press Enter on the title screen for a guided First Light: it walks you through a Glowbud, a mote, a Shard Spitter, your first fusion and the ward pylon, holding the waves until each step is done. K skips it, and the last page of How to play replays it.
 - Press H (or F1, or "How to play" on the title screen) for a guide with real pictures of the game: a run under way, glow and recharging cards, a fusion, a ward pylon firing, and the key strip. Left/Right turns the pages, and Esc or H closes it. The game waits while the guide is open.
 - Point at a card to see its recharge time and HP, what it does, its cost, and every defender it fuses with.
+- With nothing in hand, rest the pointer on a placed defender (or hold Alt) to inspect it: rank, HP, items, freeze or calcify time, the tray cards that fuse with it, and its damage and kills this run. The first time you meet a new kind of Murk, a side card introduces it (Tab opens its bestiary page), and the next-wave chip previews the foes coming, with a gold ring on any you have not met.
+- Fusions pay off more the higher they go: an apex adds a second ring and chord, an ultimate sweeps its lane with light and briefly slows time. The first time you make a recipe, a small card beside it shows what you got and how its damage, fire rate and HP changed (click it to close).
+- The options panel (L) has a **Comfort** tab (click it or press Tab): text size 100/115/130 %, screen shake on/low/off, flashes on/soft/off, and colour-safe cues (blue and orange instead of green and red, tick and cross marks, quarter marks on foe health bars). The choices are saved.
+- Each campaign level has three **Facet crests**: optional goals shown in the level picker and tracked under the wave bar. Each pays Facets the first time you meet it. A lost level gets a short debrief with a counter card to bring, and after two losses you can retry with +100 glow (no new Mark).
 - Kills less than 1.5 s apart make a combo. From the third kill on, each kill gives +5 glow.
 - Every finished run scores points: 100 per wave reached (500 per Boss Rush round), 10 per Murk defeated, 25 per fusion, and 2000 for a win. Press S (or "High scores" on the title screen) to see the ten best runs. The table is saved in `Build/Windows/Game/Saved/HighScores.csv`.
 
@@ -73,7 +78,8 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Geode** (G on the title screen): six crystal sockets that grow while you are away and after won runs. In the panel, 1-6 pick a socket, H harvests a Crown for Facets, X swaps the picked socket with the next waiting nodule, and Esc or G closes it.
 - **Wardrobe** (A on the title screen): cosmetic skins for your defenders. W/S or Up/Down picks a defender, 1-3 equip a skin or buy it with Facets (press twice to buy), and Esc or A closes it. Skins never change a defender's stats.
 - **Difficulty** (D on the title screen): Glimmer, Steadfast, Shatterpoint and Blackglass. Each clear earns that tier's Mark on the campaign map.
-- **Fusion Codex** pages: , and . turn the page, and / swaps between the recipes and the Murk bestiary.
+- **Fusion Codex** pages: , and . turn the page, and / cycles the recipes, the Murk bestiary and the Keepsakes ledger (30 lifetime goals that pay Facets once, with your lifetime records below them).
+- **Daily** (C on the title screen): each day brings the same board, six-card hand and guest foe for everyone. Its first win of the day pays Facets, more for a longer streak, and 3, 7, 14 and 30-day streaks grow a Geode nodule.
 - **Bosses** (Wintermaw, Tidewrack, Gloamcrown and the Umbral Prism) change the board as they lose health. They freeze defenders, flood or seal tiles, reverse lanes, lock cards or darken the field. Hit a boss hard during its wind-up to interrupt the cast.
 - **World bosses** guard three campaign levels: **Hollowsun** on Hearth Gate eclipses rows (no sky glow, and Glowbuds there rest), **Lanternwyrm** on Moonless March strides into the busiest lane and seals the column it crosses, and **Greyshroud** on Blind Bastion pulls the fog bank nearer. All three also appear in Boss Rush and Vigil.
 

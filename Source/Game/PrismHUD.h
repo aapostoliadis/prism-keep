@@ -59,11 +59,17 @@ private:
 	// a rounded tile showing a unit's live 3D portrait, centred at (Cx,Cy); falls back to the orb chip
 	void BookPortrait(APrismDirector* D, EUnit Type, float Cx, float Cy, float Rad, const FLinearColor& Col, float s);
 	void DrawEnd(APrismDirector* D, float s);
+	void DrawEndCampaign(APrismDirector* D, float s, float Cx, float Y);   // crests after a campaign win, the debrief after a loss
 	void DrawAtmosphere(APrismDirector* D, float s);   // fireflies and slow sunbeams over the garden
 	void DrawHelp(APrismDirector* D, float s);         // how-to-play guide with real pictures of the game
 	void DrawCardTip(APrismDirector* D, float s);      // stats and fusions of the hovered card
+	void DrawFieldTip(APrismDirector* D, float s);     // the field inspector: a placed defender's state and tray fusions
+	void DrawFoeCallout(APrismDirector* D, float s);   // the New Murk side card under the progress panel
+	void DrawFusionReveal(APrismDirector* D, float s); // the "what you got" card beside a first-time fusion
+	void DrawCoach(APrismDirector* D, float s);        // the First Light guide: step card + a pulse on what it asks for
 	void DrawScores(APrismDirector* D, float s);       // the saved high-score table
 	void DrawGraphics(APrismDirector* D, float s);     // the Ultra / Medium / Low picker
+	void DrawComfort(APrismDirector* D, float s, float Y, float H, float Cx);   // its Comfort tab
 	void DrawDifficulty(APrismDirector* D, float s);   // the Glimmer / Steadfast / Shatterpoint / Blackglass picker
 	void DrawPuzzle(APrismDirector* D, float s);       // the hand-authored-board picker
 	void DrawCampaign(APrismDirector* D, float s);     // level map and pre-level card picker
@@ -86,6 +92,7 @@ private:
 	float SizePerPx = 0.f;   // font size that gives 1 pixel of line height
 	bool bCrisp = false;     // runtime font cache available
 	float Now = 0.f;         // real seconds, for gentle animation
+	float TextMul = 1.f;     // Comfort text size (1, 1.15 or 1.3), applied to every text size
 
 	// Centre-of-screen layout: every banner that sits on the middle column reserves its band here once per
 	// frame, in a fixed priority order, so two of them can never land on top of each other.
