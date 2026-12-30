@@ -1235,7 +1235,7 @@ void APrismHUD::DrawFooter(APrismDirector* D, float s)
 	VRect(Canvas, 0, Ht - 44 * s, Canvas->ClipX, 44 * s, Clear, FLinearColor(0.f, 0.f, 0.02f, 0.55f));
 	struct FKey { const TCHAR* Key; const TCHAR* What; };
 	const FKey Keys[] = {
-		{ TEXT("1-9 0 - = Bk"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
+		{ TEXT("1-9 0 - = Bk [ ] \\"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
 		{ TEXT("Tab"), TEXT("recipes") }, { TEXT("P"), TEXT("pause") }, { TEXT("R"), TEXT("restart") }, { TEXT("M"), TEXT("menu") },
 		{ TEXT("H"), TEXT("help") } };
 
@@ -2306,7 +2306,7 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 	{
 		struct FRow { const TCHAR* Key; const TCHAR* What; };
 		const FRow Rows2[] = {
-			{ TEXT("1-9 0 - = Bk"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
+			{ TEXT("1-9 0 - = Bk [ ] \\"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
 			{ TEXT("Tab"), TEXT("recipe book") }, { TEXT("P / Esc"), TEXT("pause") }, { TEXT("R"), TEXT("restart the run") },
 			{ TEXT("M"), TEXT("main menu") }, { TEXT("H / F1"), TEXT("this guide") },
 			{ TEXT("F"), TEXT("speed up a step") }, { TEXT("Shift+F"), TEXT("slow down a step") }, { TEXT("T"), TEXT("slow motion on/off") },
@@ -3085,12 +3085,13 @@ void APrismHUD::DrawShop(APrismDirector* D, float s)
 		Txt(bMax ? FString(TEXT("Maxed")) : (bCan ? FString(TEXT("Buy")) : FString(TEXT("Need more"))), Bx + Bw * 0.5f, My, 13 * s,
 			bCan ? (bHot ? FLinearColor::White : GoldHi) : Lit(Gray, 1.4f), 1, true);
 	}
-	// Phase 4: two one-time recipe gates (rows 4 and 5): buying one opens its recipes for good
+	// Phase 4: one-time recipe gates (rows 4 to 6): buying one opens its recipes for good
 	{
-		static const TCHAR* GateNames[APrismDirector::GateItems] = { TEXT("Ordered slag pair"), TEXT("Triad lattice") };
-		static const TCHAR* GateFx[APrismDirector::GateItems] = { TEXT("Opens the Slagcairn and Quarrystone recipes"), TEXT("Opens the three triad fusions") };
-		static const TCHAR* GateKeys[APrismDirector::GateItems] = { TEXT("4"), TEXT("5") };
-		const FLinearColor GateC[APrismDirector::GateItems] = { FLinearColor(1.f, 0.7f, 0.4f), FLinearColor(0.8f, 0.6f, 1.f) };
+		static const TCHAR* GateNames[APrismDirector::GateItems] = { TEXT("Ordered slag pair"), TEXT("Triad lattice"), TEXT("Counter weave") };
+		static const TCHAR* GateFx[APrismDirector::GateItems] = { TEXT("Opens the Slagcairn and Quarrystone recipes"), TEXT("Opens the three triad fusions"),
+			TEXT("Opens the six Tethervine and Tremor Stake fusions") };
+		static const TCHAR* GateKeys[APrismDirector::GateItems] = { TEXT("4"), TEXT("5"), TEXT("6") };
+		const FLinearColor GateC[APrismDirector::GateItems] = { FLinearColor(1.f, 0.7f, 0.4f), FLinearColor(0.8f, 0.6f, 1.f), FLinearColor(0.5f, 0.95f, 0.6f) };
 		for (int32 g = 0; g < APrismDirector::GateItems; ++g)
 		{
 			const int32 Cost = APrismDirector::GateItemCost(g);
@@ -3128,7 +3129,7 @@ void APrismHUD::DrawShop(APrismDirector* D, float s)
 	}
 	Txt(D->FacetPayLine(), Cx, Y + H - 42 * s, 10.5f * s, Dim, 1);
 	float Kw = 0.f;
-	const FString CloseTxt = TEXT("1 - 5 buy  -  click outside, Esc or K to close");
+	const FString CloseTxt = TEXT("1 - 6 buy  -  click outside, Esc or K to close");
 	const float Tw = TxtWidth(CloseTxt, 11 * s);
 	KeyCap(Cx - (Tw + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
 	Txt(CloseTxt, Cx - (Tw + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
@@ -3793,6 +3794,9 @@ void APrismHUD::DrawRuleTag(EBoardRule R, float Cx, float Cy, float Left, const 
 	case EBoardRule::Darken:  Word = TEXT("DARK");    break;
 	case EBoardRule::Reverse: Word = TEXT("REVERSE"); break;
 	case EBoardRule::Lock:    Word = TEXT("LOCK");    break;
+	case EBoardRule::Eclipse: Word = TEXT("ECLIPSE"); break;
+	case EBoardRule::Shroud:  Word = TEXT("SHROUD");  break;
+	case EBoardRule::Stride:  Word = TEXT("STRIDE");  break;
 	default: break;
 	}
 	const FString Sec = FString::Printf(TEXT("%ds"), FMath::Max(1, FMath::CeilToInt(Left)));
@@ -3837,6 +3841,28 @@ void APrismHUD::DrawRuleTag(EBoardRule R, float Cx, float Cy, float Left, const 
 	case EBoardRule::Lock:     // a padlock
 		Stroke(Canvas, Gx - g * 0.5f, Cy - g * 1.f, g, g * 1.3f, g * 0.5f, 1.6f * s, G, G);
 		RRect(Canvas, Gx - g * 0.8f, Cy - g * 0.15f, g * 1.6f, g * 1.1f, 1.5f * s, G, Lit(C, 1.1f));
+		break;
+	case EBoardRule::Eclipse:  // a sun with a dark disc sliding over its face
+		Disc(Canvas, Gx, Cy, g * 0.95f, G, G);
+		Flush(Canvas);
+		Disc(Canvas, Gx + g * 0.3f, Cy - g * 0.15f, g * 0.8f, WithA(Bg, 1.f), WithA(Bg, 1.f));
+		break;
+	case EBoardRule::Shroud:   // three wavy mist lines
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const float Oy = Cy + (k - 1) * g * 0.7f;
+			Seg(Canvas, FVector2D(Gx - g, Oy), FVector2D(Gx - g * 0.3f, Oy - g * 0.25f), 1.6f * s, G, G, false);
+			Seg(Canvas, FVector2D(Gx - g * 0.3f, Oy - g * 0.25f), FVector2D(Gx + g * 0.3f, Oy + g * 0.25f), 1.6f * s, G, G, false);
+			Seg(Canvas, FVector2D(Gx + g * 0.3f, Oy + g * 0.25f), FVector2D(Gx + g, Oy), 1.6f * s, G, G, false);
+		}
+		break;
+	case EBoardRule::Stride:   // two stacked chevrons: it steps across lanes
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const float Oy = Cy - g * 0.6f + k * g * 0.8f;
+			Seg(Canvas, FVector2D(Gx - g * 0.7f, Oy), FVector2D(Gx, Oy + g * 0.5f), 1.8f * s, G, G, false);
+			Seg(Canvas, FVector2D(Gx, Oy + g * 0.5f), FVector2D(Gx + g * 0.7f, Oy), 1.8f * s, G, G, false);
+		}
 		break;
 	default: break;
 	}
@@ -3884,6 +3910,9 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 		case EBoardRule::Lock:    return FLinearColor(1.f, 0.8f, 0.3f);
 		case EBoardRule::Darken:  return FLinearColor(0.45f, 0.3f, 0.8f);
 		case EBoardRule::Reverse: return FLinearColor(1.f, 0.55f, 0.2f);
+		case EBoardRule::Eclipse: return FLinearColor(1.f, 0.7f, 0.2f);
+		case EBoardRule::Shroud:  return FLinearColor(0.7f, 0.74f, 0.78f);
+		case EBoardRule::Stride:  return FLinearColor(0.3f, 0.95f, 0.85f);
 		default:                  return FLinearColor::White;
 		}
 	};
@@ -3898,6 +3927,7 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 	{
 		R0 = T.Row < 0 ? 0 : T.Row; R1 = T.Row < 0 ? Rows - 1 : T.Row;
 		C0 = T.Col < 0 ? 0 : T.Col; C1 = T.Col < 0 ? D->FieldCols - 1 : T.Col;
+		if (T.Rule == EBoardRule::Shroud) C1 = D->FieldCols - 1;   // a shroud covers from its edge to the board's end
 	};
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 9.f);
 
@@ -3905,8 +3935,25 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 	for (const FRuleTile& T : D->BoardRules)
 	{
 		if (T.Telegraph > 0.f || T.Rule == EBoardRule::Lock || T.Rule == EBoardRule::Darken || T.Rule == EBoardRule::None) continue;
+		if (T.Rule == EBoardRule::Shroud || T.Rule == EBoardRule::Stride) continue;   // the shroud is drawn as fog; a stride's seals draw as Seal
 		const FLinearColor C = RuleCol(T.Rule);
 		int32 R0, R1, C0, C1; Span(T, R0, R1, C0, C1);
+		if (T.Rule == EBoardRule::Eclipse)
+		{
+			// the sky goes dim over the eclipsed rows: a dusky band with an amber rim
+			const FLinearColor Dusk(0.05f, 0.03f, 0.08f, 1.f);
+			for (int32 r = R0; r <= R1; ++r)
+			{
+				FVector2D P[4];
+				if (!Corners(r, r, C0, C1, P)) continue;
+				Quad(P[0], P[1], P[2], P[3], WithA(Dusk, 0.3f), WithA(Dusk, 0.3f), WithA(Dusk, 0.3f), WithA(Dusk, 0.3f));
+				Flush(Canvas);
+				const FLinearColor Ce = WithA(C, 0.35f);
+				Seg(Canvas, P[0], P[1], 2.f * s, Ce, Ce, false);
+				Seg(Canvas, P[3], P[2], 2.f * s, Ce, Ce);
+			}
+			continue;
+		}
 		for (int32 r = R0; r <= R1; ++r)
 		{
 			if (T.Rule == EBoardRule::Flood && D->IsWater(r)) continue;   // a pool lane already reads as water
@@ -4072,8 +4119,9 @@ void APrismHUD::DrawFog(APrismDirector* D, float s)
 		Flush(Canvas);
 		return;
 	}
-	if (D->CurBoard != EBoard::Fog) return;
-	const float X0 = float(D->FieldCols - PrismConst::FogCols) * Tile, X1 = float(D->FieldCols) * Tile + 260.f;
+	const int32 FogEdge = D->FogEdgeCol();   // the Fog board's own bank, pulled nearer by a live Shroud
+	if (FogEdge >= D->FieldCols) return;
+	const float X0 = float(FogEdge) * Tile, X1 = float(D->FieldCols) * Tile + 260.f;
 	const float Y0 = -80.f, Y1 = Rows * Lane + 80.f, Z = 70.f;
 	FVector2D A, B, C, E;
 	if (!D->ProjectToScreen(FVector(X0 - 60.f, Y0, Z), A) || !D->ProjectToScreen(FVector(X1, Y0, Z), B)

@@ -6,7 +6,7 @@ Prism Keep is an original work. All rights are reserved by the author (see [LICE
 
 Grow light, place crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
 
-**In this build:** 18 campaign levels, 13 cards, 84 fusion recipes, 3 three-way fusions, 29 Murk foes, 4 bosses, 16 skins.
+**In this build:** 18 campaign levels, 16 cards, 89 fusion recipes, 4 three-way fusions, 36 Murk foes, 7 bosses, 16 skins.
 
 ![Prism Keep — fusing defenders across the six lanes as the Murk advances](Docs/screenshot.png)
 
@@ -24,7 +24,7 @@ To get there, open File Explorer and go to the `Installer` folder inside the pro
 
 ## How to play
 
-- Click a card at the top (or press 1-9, 0, -, = and Backspace), then click a tile to place that defender. Each card costs glow and needs time to recharge.
+- Click a card at the top (or press 1-9, 0, -, =, Backspace, [, ] and \), then click a tile to place that defender. Each card costs glow and needs time to recharge.
 - Drop a card onto a defender that is already placed to **fuse** them. Dropping a card on the same defender fuses it too when a recipe exists; hold Shift while dropping to rank it up instead. For some recipes the order matters. Pick up an apex with the Move tool (E) and drop it on a matching apex to make an ultimate, for a glow fee. Press Tab for the Fusion Codex: Fusions, Apex and Ultimate tabs, browsed with the arrow keys.
 - Campaign wins earn **Facets**. Spend them in the Facet Shop (K) on ranks of the Prism Lens, Quartz Rind and Quickglass. Each rank gives one charge per run; press Z, X or U (or click the button on the left) and then a defender to apply it.
 - Glowbuds make glow. Glow also falls from the sky. Golden motes never fade: once they land they fly to your glow counter by themselves.
@@ -75,6 +75,7 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Difficulty** (D on the title screen): Glimmer, Steadfast, Shatterpoint and Blackglass. Each clear earns that tier's Mark on the campaign map.
 - **Fusion Codex** pages: , and . turn the page, and / swaps between the recipes and the Murk bestiary.
 - **Bosses** (Wintermaw, Tidewrack, Gloamcrown and the Umbral Prism) change the board as they lose health. They freeze defenders, flood or seal tiles, reverse lanes, lock cards or darken the field. Hit a boss hard during its wind-up to interrupt the cast.
+- **World bosses** guard three campaign levels: **Hollowsun** on Hearth Gate eclipses rows (no sky glow, and Glowbuds there rest), **Lanternwyrm** on Moonless March strides into the busiest lane and seals the column it crosses, and **Greyshroud** on Blind Bastion pulls the fog bank nearer. All three also appear in Boss Rush and Vigil.
 
 ## Running it
 

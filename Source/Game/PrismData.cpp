@@ -128,6 +128,18 @@ namespace
 		  D.bSurfacesBurrowers = true;
 		  D.Color = FLinearColor(0.45f, 0.32f, 0.2f); D.Accent = FLinearColor(0.85f, 0.6f, 0.3f); D.Blurb = TEXT("Jolts a Burrower up to the surface, then blocks it"); }
 
+		// support base cards (own design): they make the defenders around them last longer, act sooner, or
+		// buy them time. None of them fires a shot.
+		{ FUnitDef& D = U(EUnit::Mendmoss); D.Name = TEXT("Mendmoss"); D.Cost = 75; D.Cooldown = 15; D.HP = 300;
+		  D.HealDps = 12.f; D.HealRadius = 1;
+		  D.Color = FLinearColor(0.32f, 0.7f, 0.42f); D.Accent = FLinearColor(0.85f, 1.0f, 0.7f); D.Blurb = TEXT("Mends the 8 defenders around it 12 HP/s"); }
+		{ FUnitDef& D = U(EUnit::Chordstone); D.Name = TEXT("Chordstone"); D.Cost = 125; D.Cooldown = 25; D.HP = 1200;
+		  D.CadenceAura = 0.85f;
+		  D.Color = FLinearColor(0.5f, 0.42f, 0.7f); D.Accent = FLinearColor(0.95f, 0.85f, 0.55f); D.Blurb = TEXT("Its 4 neighbours act 15% sooner"); }
+		{ FUnitDef& D = U(EUnit::Gustbell); D.Name = TEXT("Gustbell"); D.Cost = 100; D.Cooldown = 20; D.HP = 400;
+		  D.PushTiles = 1.2f; D.PushInterval = 9.f;
+		  D.Color = FLinearColor(0.72f, 0.82f, 0.9f); D.Accent = FLinearColor(0.85f, 0.65f, 0.3f); D.Blurb = TEXT("Every 9 s, pushes its lane back 1.2 tiles"); }
+
 		// tier-2 apex fusions (own design): fuse a tier-1 fusion (placed) with a base card (dropped) to push
 		// the thinnest branches of the tree one tier higher. Each reuses an already-wired field shape, scaled up.
 		{ FUnitDef& D = U(EUnit::Prismstorm); D.Name = TEXT("Prismstorm"); D.HP = 300;   // GatlingPrism + Spark
@@ -291,6 +303,27 @@ namespace
 		{ FUnitDef& D = U(EUnit::Cinderveil); D.Name = TEXT("Cinderveil"); D.HP = 300;   // Embermist + Flare; triad Flare + Gulpvine beside Mistcap
 		  D.FireInterval = 1.8f; D.SprayRange = 3.5f; D.SprayDamage = 55; D.SplashDamage = 20; D.SplashRadius = 0.6f;
 		  D.Color = FLinearColor(0.95f, 0.3f, 0.12f); D.Accent = FLinearColor(1.0f, 0.75f, 0.3f); D.Blurb = TEXT("Ember veil 55 dmg, 3.5 tiles, splashes 20"); }
+
+		// ---- counter fusions (gated by the third Facet-shop recipe row; Cost 0 like every other fusion). They carry
+		// the Tethervine's grounding and the Tremor Stake's surfacing past the counter's own tile.
+		{ FUnitDef& D = U(EUnit::Snarebolt); D.Name = TEXT("Snarebolt"); D.HP = 320;   // Tethervine + Spitter
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20; D.bBoltGrounds = true;
+		  D.Color = FLinearColor(0.28f, 0.68f, 0.34f); D.Accent = FLinearColor(0.75f, 0.95f, 0.4f); D.Blurb = TEXT("20 dmg bolts that hit fliers and pull them down"); }
+		{ FUnitDef& D = U(EUnit::Netwall); D.Name = TEXT("Netwall"); D.HP = 3600;   // Tethervine + Basalt
+		  D.bGroundsFliers = true; D.GroundRowReach = 1;
+		  D.Color = FLinearColor(0.3f, 0.42f, 0.3f); D.Accent = FLinearColor(0.7f, 0.92f, 0.45f); D.Blurb = TEXT("3600 HP, nets fliers over its lane and both beside it"); }
+		{ FUnitDef& D = U(EUnit::Quakesling); D.Name = TEXT("Quakesling"); D.HP = 320;   // Tremor Stake + Pebblesling
+		  D.FireInterval = 2.8f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.bLobSurfaces = true;
+		  D.Color = FLinearColor(0.55f, 0.4f, 0.24f); D.Accent = FLinearColor(0.85f, 0.6f, 0.3f); D.Blurb = TEXT("Lobs 40 dmg, jolts burrowers up across the 3x3"); }
+		{ FUnitDef& D = U(EUnit::Faultfang); D.Name = TEXT("Faultfang"); D.HP = 1200;   // Tremor Stake (placed) + Slamstone
+		  D.bSurfacesBurrowers = true; D.SurfaceSlam = 1700;
+		  D.Color = FLinearColor(0.42f, 0.36f, 0.24f); D.Accent = FLinearColor(0.9f, 0.55f, 0.25f); D.Blurb = TEXT("Surfaces a burrower and slams it for 1700"); }
+		{ FUnitDef& D = U(EUnit::Skyweave); D.Name = TEXT("Skyweave"); D.HP = 320;   // triad Netwall + Mistcap beside Spitter
+		  D.FireInterval = 1.6f; D.SprayRange = 4.f; D.SprayDamage = 35; D.bSprayGrounds = true;
+		  D.Color = FLinearColor(0.4f, 0.72f, 0.6f); D.Accent = FLinearColor(0.8f, 0.7f, 1.0f); D.Blurb = TEXT("Mist 35 dmg, 4 tiles, grounds fliers, through shields"); }
+		{ FUnitDef& D = U(EUnit::Riftmortar); D.Name = TEXT("Riftmortar"); D.HP = 320;   // Quakesling + Cinderpod
+		  D.FireInterval = 3.2f; D.Bolts = 1; D.BoltDamage = 80; D.bLobbed = true; D.bLobSurfaces = true; D.RiftSec = 8.f;
+		  D.Color = FLinearColor(0.88f, 0.34f, 0.12f); D.Accent = FLinearColor(0.45f, 0.32f, 0.2f); D.Blurb = TEXT("Lobs 80 dmg, opens a 2-tile crack burrowers can't pass"); }
 		return T;
 	}
 
@@ -406,6 +439,33 @@ namespace
 		  E.SummonInterval = 12.f; E.SummonInto = EEnemy::Veilshade;
 		  E.Points = 400; E.Weight = 0; E.FirstWave = 9999; E.Scale = 2.0f;   // placed by hand (level finales, the Vigil, deep Endless), never rolled
 		  E.Color = FLinearColor(0.14f, 0.06f, 0.2f); E.ShellColor = FLinearColor(0.62f, 0.5f, 0.85f); }
+		// ---- content batch: back-row and lane-tricking foes, plus the first water-only foe
+		{ FEnemyDef& E = T[(int32)EEnemy::Slingwretch]; E.Name = TEXT("Slingwretch"); E.HP = 220; E.Speed = 0.26f; E.BiteDps = 30;
+		  E.LobStopX = 7.5f; E.LobInterval = 4.f; E.LobDamage = 90.f;   // halts near column 7 and lobs a clot at the rearmost defender every 4 s
+		  E.Points = 90; E.Weight = 450; E.FirstWave = 4; E.Scale = 0.95f;
+		  E.Color = FLinearColor(0.3f, 0.14f, 0.1f); E.ShellColor = FLinearColor(0.75f, 0.42f, 0.2f); }   // rust-brown, with a sling of clots
+		{ FEnemyDef& E = T[(int32)EEnemy::Kitewing]; E.Name = TEXT("Kitewing"); E.HP = 300; E.Speed = 0.32f; E.BiteDps = 30;
+		  E.bFlies = true; E.CarryDrop = EEnemy::Murkling; E.DropAtX = 6.f; E.DropToX = 2.f;   // drops its Murkling at column 2 once it reaches column 6
+		  E.Points = 110; E.Weight = 400; E.FirstWave = 5; E.Scale = 0.9f;
+		  E.Color = FLinearColor(0.16f, 0.2f, 0.34f); E.ShellColor = FLinearColor(0.6f, 0.72f, 0.95f); }  // a slate kite of stretched membrane
+		{ FEnemyDef& E = T[(int32)EEnemy::Rootgnaw]; E.Name = TEXT("Rootgnaw"); E.HP = 450; E.Speed = 0.22f; E.BiteDps = 40;
+		  E.ChewSec = 3.f; E.SealSec = 20.f;   // left chewing its first defender for 3 s, it seals that tile for 20 s
+		  E.Points = 100; E.Weight = 400; E.FirstWave = 4; E.Scale = 1.05f;
+		  E.Color = FLinearColor(0.24f, 0.18f, 0.1f); E.ShellColor = FLinearColor(0.85f, 0.78f, 0.55f); }  // bark-dark hide over pale gnawing teeth
+		{ FEnemyDef& E = T[(int32)EEnemy::Brinecrawler]; E.Name = TEXT("Brinecrawler"); E.HP = 380; E.Speed = 0.27f; E.BiteDps = 45;
+		  E.bWaterOnly = true; E.RaftSinkFrac = 0.4f;   // water lanes only: sinks the first raft it meets (40% of max HP) unless a Tethervine holds it
+		  E.Points = 110; E.Weight = 500; E.FirstWave = 4; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.06f, 0.2f, 0.22f); E.ShellColor = FLinearColor(0.3f, 0.75f, 0.65f); }  // a brine-green crawler with a barnacled back
+		// ---- world boss bodies: never rolled into waves (Weight 0), spawned only through Bosses()
+		{ FEnemyDef& E = T[(int32)EEnemy::Hollowsun]; E.Name = TEXT("Hollowsun"); E.HP = 4500; E.Speed = 0.16f; E.BiteDps = 90;
+		  E.Points = 900; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.5f; E.bBoss = true;
+		  E.Color = FLinearColor(0.12f, 0.08f, 0.05f); E.ShellColor = FLinearColor(1.f, 0.72f, 0.25f); }  // a dark core inside a burning ring
+		{ FEnemyDef& E = T[(int32)EEnemy::Lanternwyrm]; E.Name = TEXT("Lanternwyrm"); E.HP = 7500; E.Speed = 0.18f; E.BiteDps = 110;
+		  E.Points = 1100; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.5f; E.bBoss = true;
+		  E.Color = FLinearColor(0.1f, 0.14f, 0.2f); E.ShellColor = FLinearColor(0.4f, 1.f, 0.85f); }  // night-blue coils hung with sea-green lanterns
+		{ FEnemyDef& E = T[(int32)EEnemy::Greyshroud]; E.Name = TEXT("Greyshroud"); E.HP = 10000; E.Speed = 0.15f; E.BiteDps = 120;
+		  E.Points = 1300; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.6f; E.bBoss = true;
+		  E.Color = FLinearColor(0.42f, 0.45f, 0.5f); E.ShellColor = FLinearColor(0.8f, 0.84f, 0.88f); }  // layered grey robes over nothing at all
 		// bestiary lines, one per foe in enum order (the Codex Murk page reads these)
 		{
 			const TCHAR* const Blurbs[] = {
@@ -438,6 +498,13 @@ namespace
 				TEXT("Swollen with Murk. It bursts on the defenders around it - freeze it first and it dies quietly."),
 				TEXT("Sinks when it falls and rises again at half strength. Splash it while it is down."),
 				TEXT("A crowned wall of a foe. Flank its shield, and watch for the Veilshades it sends ahead."),
+				TEXT("Stops short of your front and slings clots at your rearmost defender. Fragile - lobs and sprays end it early."),
+				TEXT("A kite of Murk with a Murkling on its back. It drops the rider deep in the lane unless a Tethervine pulls it down first."),
+				TEXT("Gnaws the first defender it reaches. Leave it chewing and that tile is sealed for a while."),
+				TEXT("Lives in the water lanes. It swims under a raft and sinks it - a Tethervine beside the raft holds it up."),
+				TEXT("A world boss. A hollow star that swallows the sky: while its eclipse holds, no glow falls and producers in its shadow rest."),
+				TEXT("A world boss. A serpent hung with lanterns that strides into the lane it wants, sealing every tile it crosses."),
+				TEXT("A world boss. A walking shroud that pulls the fog edge toward the Keep, then turns a lane against you."),
 			};
 			static_assert(UE_ARRAY_COUNT(Blurbs) == (int32)EEnemy::Count, "one bestiary line per foe");
 			for (int32 i = 0; i < UE_ARRAY_COUNT(Blurbs); ++i) T[i].Blurb = Blurbs[i];
@@ -545,6 +612,12 @@ namespace
 			{ EUnit::Slagcairn, EUnit::Basalt, EUnit::Infernowall, false, 6 },
 			{ EUnit::Quarrystone, EUnit::Slamstone, EUnit::SlamKeep, false, 6 },
 			{ EUnit::Hoarlight, EUnit::Permafrost, EUnit::Hoarveil, false, 5 },
+			// ---- counter fusions (appended): Tethervine and Tremor Stake lines, all behind shop gate 8
+			{ EUnit::Tethervine, EUnit::Spitter, EUnit::Snarebolt, false, 8 },
+			{ EUnit::Tethervine, EUnit::Basalt, EUnit::Netwall, false, 8 },
+			{ EUnit::TremorStake, EUnit::Pebblesling, EUnit::Quakesling, false, 8 },
+			{ EUnit::TremorStake, EUnit::Slamstone, EUnit::Faultfang, true, 8 },
+			{ EUnit::Quakesling, EUnit::Cinderpod, EUnit::Riftmortar, false, 8 },
 		};
 	}
 
@@ -597,7 +670,7 @@ namespace
 
 	// Loadout indices match CardUnits() order:
 	// 0 Glowbud 1 Spitter 2 Basalt 3 Spark 4 Rime 5 Flare 6 Gulpvine 7 Slamstone 8 Cinderpod 9 Mistcap 10 Pebblesling
-	// 11 Tethervine 12 TremorStake
+	// 11 Tethervine 12 TremorStake 13 Mendmoss 14 Chordstone 15 Gustbell
 	TArray<FPuzzleDef> BuildPuzzles()
 	{
 		// Hand-authored boards. Each one is a fixed problem: a set start economy, a
@@ -807,7 +880,7 @@ namespace PrismData
 	{
 		static const TArray<EUnit> C = { EUnit::Glowbud, EUnit::Spitter, EUnit::Basalt, EUnit::Spark, EUnit::Rime, EUnit::Flare,
 			EUnit::Gulpvine, EUnit::Slamstone, EUnit::Cinderpod, EUnit::Mistcap, EUnit::Pebblesling,
-			EUnit::Tethervine, EUnit::TremorStake };
+			EUnit::Tethervine, EUnit::TremorStake, EUnit::Mendmoss, EUnit::Chordstone, EUnit::Gustbell };
 		return C;
 	}
 
@@ -989,6 +1062,34 @@ namespace PrismData
 			D.Escort = { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden };
 			B.Add(D);
 		}
+		// ---- world bosses (4..6). Escort slot k spawns when phase k opens (slot 0 on arrival); EEnemy::Count = no escort.
+		{
+			FBossDef D; D.Name = TEXT("Hollowsun"); D.Body = EEnemy::Hollowsun; D.HP = 4500.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(1.f, 0.78f, 0.35f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Eclipse, 2, 12.f, TEXT("Hollowsun eclipses the sky: two lanes go still!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::None, 0, 0.f, TEXT("Hollowsun's glare flushes a Skitter into the lanes!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Eclipse, PrismConst::Rows, 10.f, TEXT("Hollowsun swallows the whole sky!")));
+			D.Escort = { EEnemy::Count, EEnemy::Count, EEnemy::Skitter };   // only foes Hearth Gate already fields
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Lanternwyrm"); D.Body = EEnemy::Lanternwyrm; D.HP = 7500.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.45f, 1.f, 0.85f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Stride, 1, 1.f, TEXT("Lanternwyrm uncoils and strides to a new lane!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::Darken, 1, 10.f, TEXT("Lanternwyrm hoods its lanterns!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Stride, 2, 1.f, TEXT("Lanternwyrm strides twice, sealing its trail!")));
+			D.Escort = { EEnemy::Shellback, EEnemy::Shellback, EEnemy::Shellback };   // only foes Moonless March already fields
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Greyshroud"); D.Body = EEnemy::Greyshroud; D.HP = 10000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.82f, 0.86f, 0.9f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Shroud, 2, 14.f, TEXT("Greyshroud drags the fog closer!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::None, 0, 0.f, TEXT("Greyshroud sends Veilshades through the murk!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Shroud, 3, 12.f, TEXT("Greyshroud folds the field into mist!"), EBoardRule::Reverse, 1, 10.f));
+			D.Escort = { EEnemy::Count, EEnemy::Count, EEnemy::Veilshade, EEnemy::Veilshade };
+			B.Add(D);
+		}
 		return B;
 	}
 
@@ -1035,9 +1136,9 @@ namespace PrismData
 			T.Add(Mk(TEXT("Floodmark"),      EBoard::Water, 14, 300.f, 7, 10, TEXT("High water, heavy waves.")));
 			T.Add(Mk(TEXT("Ashen Mist"),     EBoard::Fog,   12, 300.f, 8,  8, TEXT("You cannot see what is coming.")));
 			T.Add(Mk(TEXT("Veil Crossing"),  EBoard::Fog,   14, 300.f, 8, 12, TEXT("Listen for the march.")));
-			T.Add(Mk(TEXT("Blind Bastion"),  EBoard::Fog,   16, 300.f, 8, -1, TEXT("Hold the line in the murk.")));
-			T.Add(Mk(TEXT("Gutter Climb"),   EBoard::Roof,  14, 350.f, 8, -1, TEXT("Lob from the slates.")));
-			T.Add(Mk(TEXT("Chimney Row"),    EBoard::Roof,  16, 350.f, 8, -1, TEXT("Stack lobbers, wall the edge.")));
+			T.Add(Mk(TEXT("Blind Bastion"),  EBoard::Fog,   16, 300.f, 8, 13, TEXT("Hold the line in the murk.")));
+			T.Add(Mk(TEXT("Gutter Climb"),   EBoard::Roof,  14, 350.f, 8, 14, TEXT("Lob from the slates.")));
+			T.Add(Mk(TEXT("Chimney Row"),    EBoard::Roof,  16, 350.f, 8, 15, TEXT("Stack lobbers, wall the edge.")));
 			T.Add(Mk(TEXT("Crown of Slate"), EBoard::Roof,  20, 350.f, 8, -1, TEXT("The last stand of the Keep.")));
 			// ---- Ascent: appended after the fifteen, they open once Crown of Slate falls
 			FLevelDef Shard = Mk(TEXT("Shardfield"), EBoard::Day, 8, 300.f, 8, -1, TEXT("No glow here - the Shardstream deals your defenders."));
@@ -1060,6 +1161,17 @@ namespace PrismData
 			T[13].NewFoes.Add(EEnemy::Ebbrise);
 			T[14].NewFoes.Add(EEnemy::Broodmire);
 			T[16].NewFoes.Append({ EEnemy::Broodmire, EEnemy::Murkbloat, EEnemy::Veilshade });
+			// ---- content batch foes (appended to NewFoes only, so earlier foes keep their roll order)
+			T[7].NewFoes.Add(EEnemy::Brinecrawler);    // Silt Narrows: the first water-only foe
+			T[8].NewFoes.Add(EEnemy::Brinecrawler);
+			T[9].NewFoes.Add(EEnemy::Rootgnaw);        // Ashen Mist
+			T[12].NewFoes.Add(EEnemy::Kitewing);       // Gutter Climb
+			T[13].NewFoes.Add(EEnemy::Slingwretch);    // Chimney Row: stack lobbers
+			T[16].NewFoes.Add(EEnemy::Brinecrawler);   // The Drowned Gate
+			// world bosses on three boss-less campaign levels (each closes that level's last wave)
+			T[2].BossId = 4;    // Hearth Gate: Hollowsun
+			T[5].BossId = 5;    // Moonless March: Lanternwyrm
+			T[11].BossId = 6;   // Blind Bastion: Greyshroud
 			T[15].FinalWaveExtra = EEnemy::Gloomwright;   // Shardfield's last wave
 			T[17].FinalWaveExtra = EEnemy::Gloomwright;   // Crownfall's last (boss) wave
 			// Phase 4 recipe gates: clearing Day 6 / 9 / 12 / 15 / 18 opens P4 mask bits 0..4
@@ -1126,6 +1238,7 @@ namespace PrismData
 		if (U >= EUnit::Prismstorm && U <= EUnit::Sunhaven) return 2;
 		if (U >= EUnit::Lumenarch && U <= EUnit::Quakespire) return 3;
 		if (U == EUnit::Hoarlight || U == EUnit::Cinderveil) return 2;   // Phase 4 triad results
+		if (U == EUnit::Skyweave || U == EUnit::Riftmortar) return 2;   // counter-fusion triad and apex
 		return 1;
 	}
 
@@ -1217,6 +1330,7 @@ namespace PrismData
 			{ EUnit::Glowbud, EUnit::Mistcap, EUnit::Rime, EUnit::Hoarlight, 7 },
 			{ EUnit::Flare, EUnit::Gulpvine, EUnit::Mistcap, EUnit::Cinderveil, 7 },
 			{ EUnit::Spark, EUnit::Slamstone, EUnit::Basalt, EUnit::Voltbarrier, 7 },
+			{ EUnit::Netwall, EUnit::Mistcap, EUnit::Spitter, EUnit::Skyweave, 8 },   // counter fusions (shop gate 8)
 		};
 		return T;
 	}
@@ -1277,7 +1391,7 @@ namespace PrismData
 	const TCHAR* CardKeyLabel(int32 CardIdx)
 	{
 		static const TCHAR* Labels[] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"),
-			TEXT("8"), TEXT("9"), TEXT("0"), TEXT("-"), TEXT("="), TEXT("Bk") };
+			TEXT("8"), TEXT("9"), TEXT("0"), TEXT("-"), TEXT("="), TEXT("Bk"), TEXT("["), TEXT("]"), TEXT("\\") };
 		static_assert(UE_ARRAY_COUNT(Labels) == NumCardKeys, "one badge per card hotkey");
 		return (CardIdx >= 0 && CardIdx < (int32)UE_ARRAY_COUNT(Labels)) ? Labels[CardIdx] : TEXT("");
 	}
@@ -1354,7 +1468,7 @@ namespace PrismData
 		for (int32 L : Lv)
 			if (const uint8 Bits = M.Marks[L]) S += FString::Printf(TEXT("mark.%d=%d\n"), L, (int32)Bits);
 		if (M.P4Bought) S += FString::Printf(TEXT("p4.bought=%u\n"), M.P4Bought);
-		if (M.MurkSeen) S += FString::Printf(TEXT("murk.seen=%u\n"), M.MurkSeen);
+		if (M.MurkSeen) S += FString::Printf(TEXT("murk.seen=%llu\n"), (unsigned long long)M.MurkSeen);
 		// the Geode (only what is set, so a save that never touched it reads as before)
 		const FGeode& G = M.Geode;
 		if (G.HighWater > 0) S += FString::Printf(TEXT("geode.hw=%lld\n"), (long long)G.HighWater);
@@ -1485,8 +1599,8 @@ namespace PrismData
 			{
 				// unsigned bitmasks; a negative or fractional value is ignored
 				if (Val.Contains(TEXT("-")) || Val.Contains(TEXT("."))) continue;
-				const uint32 Bits = (uint32)FMath::Clamp<int64>(FCString::Atoi64(*Val), 0, 0xFFFFFFFFll);
-				if (Key == TEXT("p4.bought")) Out.P4Bought = Bits; else Out.MurkSeen = Bits;
+				if (Key == TEXT("p4.bought")) Out.P4Bought = (uint32)FMath::Clamp<int64>(FCString::Atoi64(*Val), 0, 0xFFFFFFFFll);
+				else Out.MurkSeen = FCString::Strtoui64(*Val, nullptr, 10);   // one bit per EEnemy, up to 64
 				bAny = true;
 				continue;
 			}
@@ -1786,7 +1900,7 @@ namespace PrismData
 		{
 		case 0: return U.Bolts > 0 || U.SprayDamage > 0.f || U.SlamDamage > 0.f || U.ContactDps > 0.f || U.BlastDamage > 0.f;
 		case 1: return true;
-		case 2: return U.FireInterval > 0.f || U.SlamInterval > 0.f || U.GlowInterval > 0.f;
+		case 2: return U.FireInterval > 0.f || U.SlamInterval > 0.f || U.GlowInterval > 0.f || U.PushInterval > 0.f;
 		default: return false;
 		}
 	}

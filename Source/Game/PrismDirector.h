@@ -42,6 +42,8 @@ struct FDefender
 	int32 FreezeClicks = 0;    // clicks spent cracking the current freeze (1 s each, at most 3)
 	float CalcifyLeft = 0.f;   // > 0 while a Stillcrust's bite has calcified this defender (no fire, no glow)
 	float CalcifyCd = 0.f;     // > 0 until a Stillcrust may calcify this defender again (CalcifyInterval)
+	float PushTimer = 0.f;     // gustbell: seconds until its next toll
+	bool bRaftSunk = false;    // a Brinecrawler already sank this defender's raft (it stays in the water, once)
 	APrismPiece* Piece = nullptr;
 };
 enum : uint8 { Mod_Lens = 1, Mod_Rind = 2, Mod_Quick = 4 };
@@ -106,6 +108,13 @@ struct FEnemy
 	float SinkLeft = 0.f;
 	bool bRevived = false;      // Ebbrise: has already risen once
 	bool bReviveCancelled = false;
+	// ---- content batch
+	float LobTimer = 0.f;       // Slingwretch: time to its next clot (runs while it holds at its stop line)
+	bool bDropped = false;      // Kitewing: its rider is gone (dropped, or lost when a Tethervine grounded it)
+	float ChewLeft = 0.f;       // Rootgnaw: > 0 while chewing its first defender; the tile seals when it runs out
+	int32 ChewRow = -1, ChewCol = -1;
+	bool bChewed = false;       // Rootgnaw: has spent its one chew
+	bool bSankRaft = false;     // Brinecrawler: has spent its one raft-sinking
 	APrismPiece* Piece = nullptr;
 };
 
@@ -395,11 +404,14 @@ public:
 	int32 TrialIndex = -1;           // PrismData::Trials() index of the trial being played (kept across a restart)
 	// is rule R in force on (Row, Col)? Col -1 asks about any cell in the row; telegraphing tiles don't count yet
 	bool HasRule(EBoardRule R, int32 Row, int32 Col = -1) const;
+	bool AnyRuleLive(EBoardRule R) const;   // any tile of rule R in force anywhere (telegraphs don't count)
+	int32 FogEdgeCol() const;              // first hidden column: FieldCols (no fog), the Fog board's edge, or a Shroud's nearer edge
 	const FTrialDef* CurTrial() const;   // the trial being played, or nullptr outside Trial mode
 	bool AnyTitleOverlay() const;        // any of the CloseTitleOverlays panels open
 	void ClearBoardRules();              // drop every rule tile and card lock
 	void LiftBossRules(int32 OwnerId);     // drop the tiles one boss laid
 	void TickRules(float Dt);            // run telegraphs down, apply tiles as they land, expire timed ones
+	void TickSky(float Dt);              // the sky's mote timer (no motes on Night boards or under an Eclipse)
 	void ApplyRule(FRuleTile& T);        // a telegraph just ran out: the rule takes hold
 	void UndoRuleTile(const FRuleTile& T);   // undo whatever ApplyRule did (thaw, unlock)
 	FEnemy* SpawnBoss(int32 BossIdx, int32 Row);   // a Bosses() body at the spawn edge; nullptr on a bad index
@@ -411,6 +423,8 @@ public:
 	TArray<FLight> Lights;               // this frame's light circles (empty while no Darken is in force)
 	struct FTempLight { int32 Row = 0; float X = 0.f; float Radius = 3.5f; float TimeLeft = 8.f; };
 	TArray<FTempLight> TempLights;       // a fired Flare keeps its patch lit for a while
+	struct FRift { int32 Row = 0; int32 Col = 0; float TimeLeft = 0.f; };
+	TArray<FRift> Rifts;                 // a Riftmortar's crack: no burrower stays underground on these tiles
 	int32 NextBossUid = 1;
 	int32 NextFoeId = 1;                 // FEnemy::FoeId source (every spawned body)
 	// ---- Phase 4 foe rules as pure helpers (the self-test drives them with plain inputs)
@@ -421,6 +435,18 @@ public:
 	static void MurkbloatBlastTiles(int32 Row, float X, int32 Radius, int32 Rows, int32 Cols, TArray<FIntPoint>& Out);
 	// Ebbrise: whether a fall sinks and rises again (once, and not after a piercing hit cancelled it)
 	static bool EbbriseShouldRevive(float ReviveFrac, bool bRevived, bool bCancelled);
+	// ---- content batch foe rules as pure helpers (the self-test drives them with plain inputs too)
+	// Slingwretch: the rearmost (lowest) column among the occupied ones, -1 when the lane is empty
+	static int32 SlingwretchTarget(const TArray<int32>& OccupiedCols);
+	// Kitewing: whether its rider drops this tick (it must still be flying and carrying, and have reached DropAtX)
+	static bool KitewingShouldDrop(float X, float DropAtX, bool bDropped, bool bFlying);
+	// Brinecrawler: the HP a sunk raft costs its defender (0 when a Tethervine on or beside it holds the raft up)
+	static float BrinecrawlerSinkDamage(float MaxHP, float Frac, bool bTetherBeside);
+	// water lanes (Tidewater rows and boss-flooded rows) the wave picker may send a water-only foe into
+	void WaterLanes(TArray<int32>& Out) const;
+	// a rolled row moved onto a water lane without a new random draw (Row itself when it is already water; -1 when none)
+	static int32 WaterLaneFor(int32 Row, const TArray<int32>& Lanes);
+	static constexpr int32 RootgnawSealOwner = -2;   // FRuleTile::Owner of a tile a Rootgnaw sealed (never a boss index, never a mode rule)
 	// Gloamer: Out[Row*Cols+Col] = true where some gloamer (Row, X) dims the tile (|dRow| <= 1, |col centre - X| <= R)
 	static void GloamerDimMask(const TArray<FVector2D>& Gloamers, int32 Rows, int32 Cols, float Radius, TArray<bool>& Out);
 	TArray<bool> DimMask;                // this frame's Gloamer mask (Rows*FieldCols), rebuilt in TickDefenders
@@ -575,10 +601,11 @@ public:
 	static int32 MarkBonus(uint8 OldBits, uint8 NewBits);   // FacetsOnce for new first marks: +2 Shatterpoint, +4 Blackglass
 	void ToggleShop();
 	bool BuyItem(int32 Item);        // spend Facets on the next rank; false (and an error blip) if maxed or short
-	// Phase 4 shop rows 4-5 (keys 4 / 5): buy a recipe gate outright (Row 0 = gate 6 for 60, Row 1 = gate 7 for 90)
-	static constexpr int32 GateItems = 2;
-	static int32 GateItemCost(int32 Row) { return Row == 0 ? 60 : 90; }
-	static uint8 GateItemGate(int32 Row) { return Row == 0 ? 6 : 7; }
+	// Phase 4 shop rows 4-6 (keys 4 / 5 / 6): buy a recipe gate outright
+	// (Row 0 = gate 6 for 60, Row 1 = gate 7 for 90, Row 2 = gate 8 - the counter fusions - for 120)
+	static constexpr int32 GateItems = 3;
+	static int32 GateItemCost(int32 Row) { return Row == 0 ? 60 : (Row == 1 ? 90 : 120); }
+	static uint8 GateItemGate(int32 Row) { return uint8(6 + Row); }
 	bool GateItemOwned(int32 Row) const { return (P4Bought & (1u << (GateItemGate(Row) - 1))) != 0; }
 	bool BuyRecipeGate(int32 Row);   // false (and an error blip) if owned or short
 	void LoadMeta();
@@ -589,7 +616,7 @@ public:
 	static const FString& SaveNotice();
 	FBox2D ShopButtonRect() const;              // "Facet Shop (K)" in the Campaign panel header
 	FBox2D ShopPanelRect() const;
-	FBox2D ShopBuyRect(int32 Item) const;       // a row's buy button (0..2 items, 3..4 the recipe gates)
+	FBox2D ShopBuyRect(int32 Item) const;       // a row's buy button (0..2 items, 3..5 the recipe gates)
 	// close every title overlay except *Keep (nullptr closes them all)
 	void CloseTitleOverlays(bool* Keep);
 
@@ -603,6 +630,9 @@ public:
 	float MaxHP(const FDefender& Df) const;     // base HP x rank x Rind
 	float DmgMult(const FDefender& Df) const;   // rank x Lens
 	float IntervalMult(const FDefender& Df) const;   // Quickglass shortens fire, slam and glow timers
+	float CadenceAt(int32 Row, int32 Col) const;      // a Chordstone beside this tile: its aura multiplier, else 1
+	float IntervalMult(const FDefender& Df, int32 Row, int32 Col) const;   // Quickglass or a Chordstone, the stronger (they do not stack)
+	bool IsPushable(const FEnemy& E) const;           // a Gustbell toll may shove this foe back (no bosses, wide bodies or mid-trick foes)
 
 	// ---- where the game lives on this PC (title screen line; O opens it) ----
 	static FString GameFolder();   // full Windows path of the folder holding Game.exe
@@ -640,8 +670,8 @@ public:
 	void BookToggleMurk();                        // '/' or the pills: switch between the recipes and the Murk bestiary
 	int32 MurkSel = -1;                           // the Murk entry picked (-1 = the first seen)
 	int32 MurkFeatured() const;
-	bool MurkIsSeen(int32 E) const { return E >= 0 && E < 32 && (MurkSeen & (1u << E)) != 0; }
-	uint32 MurkSeen = 0;                          // bit per EEnemy the player has met (kept in Saved/Meta.txt)
+	bool MurkIsSeen(int32 E) const { return E >= 0 && E < 64 && (MurkSeen & (1ull << E)) != 0; }
+	uint64 MurkSeen = 0;                          // bit per EEnemy the player has met (kept in Saved/Meta.txt)
 	void NoteMurkSeen(EEnemy Type);               // first sight of a foe: set its bit and save (never on test runs)
 
 	// ---- options (shown in the footer) ----
@@ -886,6 +916,10 @@ private:
 	float RemainingWaveHealth() const;
 	void Blast(int32 Row, float X, float RadiusTiles, int32 RowRadius, float Damage, float Freeze, const FLinearColor& Color, float Slow = 0.f);
 	void Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult = 1.f);
+	void GroundFlier(FEnemy& E);                       // nets a flier down (a Kitewing loses its rider), with the green burst
+	void SurfaceBurrower(FEnemy& E);                   // forces a burrower up, with the dust burst
+	void LobQuake(int32 Row, float X, const FUnitDef& D);   // a Quakesling / Riftmortar landing: surface the 3x3, open a rift
+	bool OnRift(int32 Row, float X) const;            // is this lane spot on an open Riftmortar crack?
 	void SpawnMote(const FVector& At, int32 Value, bool bFromSky);
 	int32 SpawnFx(const FVector& At, float Size, const FLinearColor& Color, float Life, float Grow);   // index into Fx, or INDEX_NONE if nothing spawned
 	void SpawnSparks(const FVector& At, const FLinearColor& Color, int32 Count, float Speed, float Size = 0.07f);

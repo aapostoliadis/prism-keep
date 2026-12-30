@@ -183,6 +183,17 @@ enum class EUnit : uint8
 	// ---- Phase 4 (appended; enums are append-only): six tier-1 fusions and two tier-2 triad results
 	Frostwick, Embermist, Rimejaw, Skipshard, Slagcairn, Quarrystone,
 	Hoarlight, Cinderveil,
+	// ---- support base cards (appended): they keep the line standing rather than hitting harder
+	Mendmoss,    // knits the eight defenders around it back together
+	Chordstone,  // its hum sets the four defenders beside it to a quicker beat
+	Gustbell,    // a slow toll that shoves the lane's walkers back a step
+	// ---- counter fusions (appended): Tethervine and Tremor Stake lines, gated by the third Facet-shop recipe row
+	Snarebolt,   // Tethervine + Spitter: its bolts snag a flier and pull it down
+	Netwall,     // Tethervine + Basalt: nets fliers over its own lane and the lane on each side
+	Quakesling,  // Tremor Stake + Pebblesling: each landing jolts burrowers up across the 3x3
+	Faultfang,   // Tremor Stake (placed) + Slamstone: slams a burrower the moment it surfaces on its tile
+	Skyweave,    // triad (Netwall + Mistcap, Spitter beside): a mist that pulls fliers down and stings them
+	Riftmortar,  // apex (Quakesling + Cinderpod): a lob that leaves a 2-tile crack no burrower can tunnel past
 	Count
 };
 // the tier ranges in PrismData::Tier() rely on this order
@@ -190,6 +201,9 @@ static_assert(EUnit::Sunhaven < EUnit::Glowcairn && EUnit::Glowcairn < EUnit::Lu
 	&& EUnit::Lumenarch < EUnit::Quakespire && EUnit::Quakespire < EUnit::Count, "EUnit tier ranges out of order");
 // the Phase 4 block sits after every older range (Tier() names Hoarlight and Cinderveil explicitly)
 static_assert(EUnit::Quakespire < EUnit::Frostwick && EUnit::Cinderveil < EUnit::Count, "EUnit Phase 4 block out of order");
+static_assert(EUnit::Cinderveil < EUnit::Mendmoss && EUnit::Gustbell < EUnit::Count, "EUnit support block out of order");
+// Tier() names Skyweave and Riftmortar explicitly as tier 2; the other four fall to tier 1
+static_assert(EUnit::Gustbell < EUnit::Snarebolt && EUnit::Riftmortar < EUnit::Count, "EUnit counter-fusion block out of order");
 
 enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colossus, Flagbearer, Pagehusk, Doorguard, Charger, Imp,
 	// movement archetypes - they change how a lane is threatened, not just how tanky it is
@@ -203,6 +217,15 @@ enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colos
 	Warden,    // holds a frontal shield that eats straight bolts head-on - flank it with back-bolts or go over it with lobs/sprays
 	// ---- Phase 4 (appended): ten Murk foes, each with one distinct mechanic (see BuildEnemies); Gloomwright is placed, never rolled
 	Gleamhoarder, Veilshade, Ashwraith, Skein, Gloamer, Stillcrust, Broodmire, Murkbloat, Ebbrise, Gloomwright,
+	// ---- content batch (appended): back-row and lane-tricking foes, plus the first water-only foe
+	Slingwretch,   // halts near the far end and lobs clots at the rearmost defender in its lane - reach it with lobs and sprays
+	Kitewing,      // a flier carrying a Murkling it drops deep in the lane - ground it with a Tethervine before the drop
+	Rootgnaw,      // chews the first defender it meets; left alive, it seals that tile so nothing can be placed there
+	Brinecrawler,  // water lanes only - swims under the first rafted defender and sinks its raft unless a Tethervine is beside it
+	// ---- world bosses (appended): bodies only the BossId table spawns
+	Hollowsun,     // a ringed sun-disc with a dark core: eclipses the sky and stills producers
+	Lanternwyrm,   // a long lantern-hung serpent: strides to the lane it likes and seals its trail
+	Greyshroud,    // a robed column of mist: drags the fog edge toward the Keep
 	Count };
 
 // Run difficulty - scales enemy durability, pace and wave size (menu-selectable)
@@ -268,6 +291,19 @@ struct FUnitDef
 	// archetype counters: a lane body that disarms a movement trick as the enemy passes over its tile
 	bool bGroundsFliers = false;      // tether/net: drops a Drifter to the ground (clears its flying)
 	bool bSurfacesBurrowers = false;  // tremor stake: forces a Burrower up early
+	// support (base cards): heal neighbours, quicken neighbours, push the lane back
+	float HealDps = 0.f;              // mendmoss: HP/s restored to each defender within HealRadius (never past max)
+	int32 HealRadius = 0;             // Chebyshev radius in tiles (1 = the eight around it)
+	float CadenceAura = 0.f;          // chordstone: orthogonal neighbours act at this interval multiplier (<1 = quicker)
+	float PushTiles = 0.f;            // gustbell: tiles every pushable foe in the lane is shoved back per toll
+	float PushInterval = 0.f;         // seconds between tolls
+	// counter fusions: the grounding and surfacing tricks carried by a shot, a wider net or a landing
+	bool bBoltGrounds = false;        // snarebolt: its straight bolts also strike fliers and ground whatever they hit
+	int32 GroundRowReach = 0;         // netwall: with bGroundsFliers, also nets fliers over lanes within this many rows
+	bool bLobSurfaces = false;        // quakesling: a landing forces every burrower in the 3x3 around it to the surface
+	float SurfaceSlam = 0.f;          // faultfang: with bSurfacesBurrowers, damage dealt to a burrower as it surfaces here
+	bool bSprayGrounds = false;       // skyweave: its spray grounds every flier it touches
+	float RiftSec = 0.f;              // riftmortar: a landing opens a 2-tile crack for this long; no burrower stays under on it
 	// looks
 	FLinearColor Color = FLinearColor::White;
 	FLinearColor Accent = FLinearColor::White;
@@ -329,6 +365,14 @@ struct FEnemyDef
 	int32 DeathBlastRadius = 0; // tiles
 	float ReviveFrac = 0.f, ReviveDelay = 0.f;       // >0: rises once with this HP fraction after this delay
 	bool bMiniBoss = false;
+	// ---- content batch
+	float LobStopX = 0.f;       // >0: halts at this column (if any defender stands in its lane) and lobs at the rearmost one
+	float LobInterval = 0.f, LobDamage = 0.f;
+	EEnemy CarryDrop = EEnemy::Count;   // != Count: carries one of these and drops it when it reaches DropAtX (while flying)
+	float DropAtX = 0.f, DropToX = 0.f; // the drop happens at DropAtX; the rider lands at column DropToX
+	float ChewSec = 0.f, SealSec = 0.f; // >0: chewing the first defender for ChewSec seals that tile for SealSec
+	bool bWaterOnly = false;    // only rolled into water lanes (Tidewater rows and boss-flooded rows)
+	float RaftSinkFrac = 0.f;   // >0: sinks the first rafted defender it meets for this fraction of its max HP
 };
 
 // A run difficulty: multipliers applied to every enemy and to wave size at spawn time.
@@ -455,7 +499,7 @@ struct FMeta
 	int32 Ranks[3] = { 0, 0, 0 };   // Prism Lens, Quartz Rind, Quickglass: 0..3
 	// ---- Phase 4
 	uint32 P4Bought = 0;              // P4 mask bits bought outright
-	uint32 MurkSeen = 0;              // bit e = EEnemy e met at least once (the Codex Murk page)
+	uint64 MurkSeen = 0;              // bit e = EEnemy e met at least once (the Codex Murk page)
 	TArray<FString> SkinsOwned;
 	TMap<EUnit, FString> SkinSel;
 	TMap<int32, uint8> Marks;         // level index -> difficulty bits cleared (bit d = EDifficulty d, lower bits always set too)
@@ -501,7 +545,10 @@ struct FLevelDef
 // ---- Phase 3: board rules, trials, belts and bosses (own design) ----
 
 // A temporary change a boss (or a trial) lays on the board
-enum class EBoardRule : uint8 { None, Flood, Seal, Freeze, Lock, Darken, Reverse };
+enum class EBoardRule : uint8 { None, Flood, Seal, Freeze, Lock, Darken, Reverse,
+	Eclipse,   // sky motes stop; producers in the ruled rows pause
+	Shroud,    // the fog edge moves to Col (whole field from there to the Keep side is hidden)
+	Stride };  // the owner boss moves to Row; the tiles it crosses get a 6 s Seal
 
 struct FRuleTile
 {
@@ -642,7 +689,7 @@ namespace PrismData
 	int32 GateLevel(uint8 Gate);                   // the level index whose RecipeGate is Gate, or -1 (a shop gate)
 	FString GateLockText(uint8 Gate);              // "Locked: clear Day 12" / "Locked: Facet shop"
 	const TCHAR* CardKeyLabel(int32 CardIdx);      // number-key badge for card i, "" past the end
-	constexpr int32 NumCardKeys = 13;              // card hotkeys 1-9 0 - = Backspace (labels and controller keys both assert it)
+	constexpr int32 NumCardKeys = 16;              // card hotkeys 1-9 0 - = Backspace [ ] \ (labels and controller keys both assert it)
 	// Saved/Discovered.csv: "#v2", then one RecipeKey per fused recipe. A legacy file (no header) lists result names
 	// and credits only the FIRST recipe for each, so alternate routes start unfused. Fused is resized to Recipes().Num().
 	FString SerializeDiscovered(const TArray<bool>& Fused);

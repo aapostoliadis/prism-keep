@@ -133,6 +133,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		else if (WasInputKeyJustPressed(EKeys::Three)) D->BuyItem(2);
 		else if (WasInputKeyJustPressed(EKeys::Four)) D->BuyRecipeGate(0);
 		else if (WasInputKeyJustPressed(EKeys::Five)) D->BuyRecipeGate(1);
+		else if (WasInputKeyJustPressed(EKeys::Six)) D->BuyRecipeGate(2);
 		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::K) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleShop();
 		return;
 	}
@@ -212,7 +213,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::SpaceBar)) D->CallNextWave();
 
 	const FKey Cards[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
-		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals, EKeys::BackSpace };
+		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals, EKeys::BackSpace,
+		EKeys::LeftBracket, EKeys::RightBracket, EKeys::Backslash };
 	static_assert(UE_ARRAY_COUNT(Cards) == PrismData::NumCardKeys, "card hotkeys must match PrismData::CardKeyLabel");
 	if (D->bRespite && D->Phase == EPhase::Playing && !D->bRespiteCount && !D->bPaused)
 	{

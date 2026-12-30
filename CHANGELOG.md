@@ -5,6 +5,84 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — World bosses
+
+- Three new bosses guard campaign levels, each with its own body, art, phases, warnings and bestiary entry:
+  - **Hollowsun** (Hearth Gate) casts **Eclipse**: the eclipsed rows get no glow from the sky and their
+    Glowbuds rest. At low health its glare flushes out a Skitter, then it eclipses the whole board.
+  - **Lanternwyrm** (Moonless March) casts **Stride**: it moves into the busiest other lane and seals the
+    column it crosses for 6 s. Between strides it darkens a row.
+  - **Greyshroud** (Blind Bastion) casts **Shroud**: the fog bank moves two or three columns nearer while
+    it lasts. Its last phase also reverses a row and sends Veilshades.
+- The new rules have their own glyph, word and colour on the board warning tag.
+- Boss Rush rounds 1 to 3 add a world boss alongside the round's giants. The Vigil boss pool now holds
+  all three world bosses. `--boss=` finds them by name.
+- The bestiary now holds 36 Murk foes.
+- Self-test step `world_bosses` checks the level placements, each boss's body and art, and the Eclipse,
+  Shroud and Stride rules on the board. `backrow_foes_registered` and `p4_names_clean` now expect the new counts.
+- Hollowsun and Lanternwyrm bring only foes their levels have already shown (a Skitter; three Shellbacks).
+  The level-select foe list now includes every boss escort. Self-test step `boss_escorts_introduced` checks this.
+
+### Added — Tethervine and Tremor Stake fusions
+
+- A third Facet Shop recipe row, **Counter weave** (120 Facets, key 6), opens six new fusions. The shop
+  panel is a little taller to fit it.
+- **Snarebolt** (Tethervine + Spitter) — a 20-damage shooter whose bolts hit a Drifter or Kitewing and pull
+  it down. A Kitewing caught before its drop loses its rider.
+- **Netwall** (Tethervine + Basalt) — a 3600 HP wall that grounds fliers passing over its own lane and the
+  lane on each side.
+- **Quakesling** (Tremor Stake + Pebblesling) — a lobber whose landing brings up every burrower in the 3x3
+  tiles around it.
+- **Faultfang** (Tremor Stake placed first, then Slamstone) — brings up a burrower on its tile and slams it
+  for 1700 as it comes up.
+- **Skyweave** (triad: Netwall placed, Mistcap dropped, with a Spitter beside it) — a mist that grounds and
+  damages fliers, through shields.
+- **Riftmortar** (apex: Quakesling + Cinderpod) — its landing also opens a 2-tile crack in the lane for 8 s.
+  A burrower that tunnels onto the crack is forced up.
+- Each has its own art and Codex entry. The recipe book now lists 89 pair recipes and 4 triads.
+- Self-test steps `counter_fusion_recipes`, `counter_fusion_gate_buy`, `counter_snarebolt_grounds`,
+  `counter_netwall_reach`, `counter_quakesling_surfaces`, `counter_faultfang_slam`,
+  `counter_skyweave_spray` and `counter_riftmortar_crack` check the recipes, the gate and each behaviour.
+
+### Added — Support defenders
+
+- **Mendmoss** (Cost 75, HP 300, 15s cooldown) — mends the eight defenders around it at 12 HP a second,
+  never past their own max HP. A Gloamer's dimming or a calcifying bite stops it. Won on the first clear of
+  campaign level 12.
+- **Chordstone** (Cost 125, HP 1200, 25s cooldown) — its four side-by-side neighbours act at 0.85x their
+  interval (glow, slams and shots). It does not stack with Quickglass (0.8x): the stronger one wins. Won on
+  the first clear of level 13.
+- **Gustbell** (Cost 100, HP 400, 20s cooldown) — every 9 s it shoves each foe in its lane back 1.2 tiles.
+  Bosses, mini-bosses and wide foes stand fast, and so do foes mid-trick (tunnelling, vaulting, sinking,
+  fleeing or shifting lanes). It tolls as soon as a foe is in its lane, then waits. Quickglass shortens its
+  wait. Won on the first clear of level 14.
+- The card picker now fits 16 cards: two rows of eight, slightly narrower.
+- Cards 14 to 16 have keys: [, ] and \. The `leftovers` self-test checks that the last card has a key.
+- A Gustbell shove breaks a Rootgnaw's chew, so the tile is not sealed. The Rootgnaw can chew again
+  when it next reaches a defender. Self-test step `rootgnaw_push_breaks_chew` checks this.
+- Self-test steps `support_mendmoss_heal`, `support_chordstone_cadence`, `support_gustbell_push` and
+  `support_unlocks` check the three cards and their unlocks.
+
+### Added — Back-row and lane-trick foes
+
+- **Slingwretch** (220 HP) — stops near column 7 and lobs a 90-damage clot every 4 s at the rearmost
+  defender in its lane. Counter: anything that reaches column 7, or a lane with no back-row defender.
+- **Kitewing** — a flier carrying a Murkling. At column 6 it drops the Murkling at column 2, behind your
+  front line. A Tethervine that grounds it first tangles the rider, so nothing is dropped.
+- **Rootgnaw** — chews the first defender it stops at. If it is not killed within 3 s, that tile is sealed
+  for 20 s (the same Seal rule the bosses use, with its own "Gnawed shut" warning).
+- **Brinecrawler** — appears only in water rows (Tidewater water rows and boss-flooded rows). It sinks the
+  raft of the first rafted defender it meets, costing that defender 40% of its max HP, unless a Tethervine
+  stands beside that defender in the same row.
+- Foes can now be marked water-only. The wave picker leaves them out when the board has no water lane and
+  moves them onto a water lane when it has one. A queued water-only foe checks again when it spawns: if a
+  boss Flood has run out by then and no water lane is left, a Murkling comes instead. Self-test step
+  `water_only_spawn_recheck` checks this.
+- The four foes have their own art and bestiary entries and join the campaign (levels 8, 9, 10, 13, 14
+  and 17), Vigil and Endless. The Murk-seen record is widened to 64 bits to fit them.
+- Self-test steps `slingwretch_lob`, `kitewing_drop`, `rootgnaw_seal`, `brinecrawler_raft`,
+  `water_only_filter` and `backrow_foes_registered` check the new foes.
+
 ### Fixed — fix-now pass
 
 1. **Installer won't empty a folder that has other files in it.** If the folder you pick already holds other
