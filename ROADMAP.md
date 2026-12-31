@@ -40,6 +40,23 @@ foes; mutators and the Daily; the run summary. The four phases below came after.
 - **Wardrobe**: 16 cosmetic skins, bought, earned or grown; they never change stats.
 - **Difficulties**: Glimmer, Steadfast, Shatterpoint and Blackglass, with Marks on the map.
 
+### Support defenders
+- **Mendmoss** mends its neighbours, **Chordstone** quickens the four beside it, and **Gustbell**
+  shoves its lane back; they are the rewards for campaign levels 12, 13 and 14.
+
+### Back-row and lane-trick foes
+- **Slingwretch** lobs at your rearmost defender, **Kitewing** flies a Murkling past your front line,
+  **Rootgnaw** seals the tile it chews, and **Brinecrawler** sinks rafts in water rows.
+
+### Counter fusions
+- Six defenders built on the **Tethervine** and **Tremor Stake**: **Snarebolt**, **Netwall**,
+  **Quakesling**, **Faultfang**, the triad **Skyweave** and the apex **Riftmortar**. A third Facet Shop
+  recipe row (120 Facets) opens them.
+
+### World bosses
+- **Hollowsun**, **Lanternwyrm** and **Greyshroud** guard Hearth Gate, Moonless March and Blind Bastion,
+  with three new board rules (**Eclipse**, **Stride** and **Shroud**). They also join Boss Rush and Vigil.
+
 ### Fix-first pass (1.26.x)
 Confirm prompts and a Pause menu, safer saves, picker and Codex fixes, banner stacking,
 clearer board-rule warnings, an originality pass with a provenance self-test and commit hook,
@@ -55,8 +72,7 @@ one shared version number, and this roadmap. See the `[Unreleased]` section of t
 - **Foes-ahead and first-sight cards**: show which foes a level holds before it starts, and a short
   card the first time each foe appears.
 - **New base defenders** to widen the opening choices.
-- **More fusions** built on the new defenders.
-- **Back-row threats**: foes that strike defenders far from the front, so the back columns matter.
+- **More fusions** built on the support defenders (Mendmoss, Chordstone, Gustbell).
 
 ### Later
 - **Murk Draft** — **M**: a run mode where you draft cards between waves.

@@ -6,7 +6,7 @@ Prism Keep is an original work. All rights are reserved by the author (see [LICE
 
 Grow light, place crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
 
-**In this build:** 18 campaign levels, 13 cards, 84 fusion recipes, 3 three-way fusions, 29 Murk foes, 4 bosses, 16 skins.
+**In this build:** 30 campaign levels, 19 cards, 101 fusion recipes, 4 three-way fusions, 46 Murk foes, 9 bosses, 17 skins.
 
 ![Prism Keep — fusing defenders across the six lanes as the Murk advances](Docs/screenshot.png)
 
@@ -24,15 +24,20 @@ To get there, open File Explorer and go to the `Installer` folder inside the pro
 
 ## How to play
 
-- Click a card at the top (or press 1-9, 0, -, = and Backspace), then click a tile to place that defender. Each card costs glow and needs time to recharge.
+- Click a card at the top (or press 1-9, 0, -, =, Backspace, [, ], \, ;, ' and ,), then click a tile to place that defender. Each card costs glow and needs time to recharge.
 - Drop a card onto a defender that is already placed to **fuse** them. Dropping a card on the same defender fuses it too when a recipe exists; hold Shift while dropping to rank it up instead. For some recipes the order matters. Pick up an apex with the Move tool (E) and drop it on a matching apex to make an ultimate, for a glow fee. Press Tab for the Fusion Codex: Fusions, Apex and Ultimate tabs, browsed with the arrow keys.
 - Campaign wins earn **Facets**. Spend them in the Facet Shop (K) on ranks of the Prism Lens, Quartz Rind and Quickglass. Each rank gives one charge per run; press Z, X or U (or click the button on the left) and then a defender to apply it.
 - Glowbuds make glow. Glow also falls from the sky. Golden motes never fade: once they land they fly to your glow counter by themselves.
 - Each lane has one ward pylon. If the Murk gets close, it fires once and runs down the lane, clearing everything it reaches. If anything gets past the pylon, the run is lost.
 - Remove a defender with the Remove card (or Q). Right-click cancels. P pauses, R restarts, M returns to the menu.
 - Runs start at 1.5x speed. F speeds the game up one step (0.1x, 0.2x, 0.5x, 0.75x, 1x, 1.5x, 2x, 3x, then back to 0.1x), and Shift+F slows it down one step, so one Shift+F gives normal 1x speed. The game remembers your speed for next time (`Saved/GameSpeed.txt`). Space calls the next wave early, but only once the current wave is worn down and not on the last wave; the chip under the wave bar shows the Space key when you can. In the second half of a Standard run the next wave comes on its own as soon as the current one is worn down. T turns slow motion (0.2x) on and off. G turns auto glow off (and on again); with it off you click motes to collect them. N turns the music on or off, and V does the same for sound effects. The chips at the bottom right show which options are on.
+- New to the game? On a fresh profile press Enter on the title screen for a guided First Light: it walks you through a Glowbud, a mote, a Shard Spitter, your first fusion and the ward pylon, holding the waves until each step is done. K skips it, and the last page of How to play replays it.
 - Press H (or F1, or "How to play" on the title screen) for a guide with real pictures of the game: a run under way, glow and recharging cards, a fusion, a ward pylon firing, and the key strip. Left/Right turns the pages, and Esc or H closes it. The game waits while the guide is open.
 - Point at a card to see its recharge time and HP, what it does, its cost, and every defender it fuses with.
+- With nothing in hand, rest the pointer on a placed defender (or hold Alt) to inspect it: rank, HP, items, freeze or calcify time, the tray cards that fuse with it, and its damage and kills this run. The first time you meet a new kind of Murk, a side card introduces it (Tab opens its bestiary page), and the next-wave chip previews the foes coming, with a gold ring on any you have not met.
+- Fusions pay off more the higher they go: an apex adds a second ring and chord, an ultimate sweeps its lane with light and briefly slows time. The first time you make a recipe, a small card beside it shows what you got and how its damage, fire rate and HP changed (click it to close).
+- The options panel (L) has a **Comfort** tab (click it or press Tab): text size 100/115/130 %, screen shake on/low/off, flashes on/soft/off, and colour-safe cues (blue and orange instead of green and red, tick and cross marks, quarter marks on foe health bars). The choices are saved.
+- Each campaign level has three **Facet crests**: optional goals shown in the level picker and tracked under the wave bar. Each pays Facets the first time you meet it. A lost level gets a short debrief with a counter card to bring, and after two losses you can retry with +100 glow (no new Mark).
 - Kills less than 1.5 s apart make a combo. From the third kill on, each kill gives +5 glow.
 - Every finished run scores points: 100 per wave reached (500 per Boss Rush round), 10 per Murk defeated, 25 per fusion, and 2000 for a win. Press S (or "High scores" on the title screen) to see the ten best runs. The table is saved in `Build/Windows/Game/Saved/HighScores.csv`.
 
@@ -64,17 +69,19 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Standard Run**: 20 waves. Waves 10 and 20 are big ones, and the last wave brings the Murk Colossus.
 - **Boss Rush**: four rounds of giants. You start with lots of glow.
 - **Endless Murk**: waves keep getting bigger. The game remembers your best wave while it stays open.
-- **Campaign** (W): 18 levels. The first 15 are in five worlds: Sunmeadow, Duskhollow (night: no glow from the sky), Tidewater (rows 2 and 3 need a raft, +25 glow), Greyveil (fog hides the right four columns) and Slatecrown (no straight shooters on bare slate). Before each level you pick a set number of cards. You start with two cards and win a new one for each level you clear the first time. Progress is saved in `Saved/Campaign.txt`, Facets and shop ranks in `Saved/Meta.txt`. Levels 16 to 18 add Shardstream belt levels, which deal free cards instead of giving glow, and boss fights.
+- **Campaign** (W): 30 levels. The first 15 are in five worlds: Sunmeadow, Duskhollow (night: no glow from the sky), Tidewater (rows 2 and 3 need a raft, +25 glow), Greyveil (fog hides the right four columns) and Slatecrown (no straight shooters on bare slate). Before each level you pick a set number of cards. You start with two cards and win a new one for each level you clear the first time. Progress is saved in `Saved/Campaign.txt`, Facets and shop ranks in `Saved/Meta.txt`. Levels 16 to 18 add Shardstream belt levels, which deal free cards instead of giving glow, and boss fights. Levels 19 to 30 are on the map's second page (the tabs under the tiles switch pages): Emberwaste, where vents flare on a timer and scorch whatever stands on them (the tile glows and counts down first), and Driftspan, where broken causeway columns hold no defender but foes walk straight across.
 - **Modes hub** (J): four tabs.
   - **The Vigil** (Y) is endless five-wave watches. Between watches comes a Respite, where you can swap up to two cards and mend a pylon for 150 glow (K).
-  - **Trials** are 10 set challenges that pay Facets on the first clear.
-  - **Curios** are four mini-games: Kilnwork, Shiftlight, Wispwalk and Mirrorglass.
-  - **Riddles** are the puzzle boards.
+  - **Trials** are 12 set challenges that pay Facets on the first clear.
+  - **Curios** are six mini-games: Kilnwork, Shiftlight, Wispwalk, Mirrorglass, Weavechain and Pylon Relay.
+  - **Riddles** are the puzzle boards, grouped by world in the picker.
 - **Geode** (G on the title screen): six crystal sockets that grow while you are away and after won runs. In the panel, 1-6 pick a socket, H harvests a Crown for Facets, X swaps the picked socket with the next waiting nodule, and Esc or G closes it.
 - **Wardrobe** (A on the title screen): cosmetic skins for your defenders. W/S or Up/Down picks a defender, 1-3 equip a skin or buy it with Facets (press twice to buy), and Esc or A closes it. Skins never change a defender's stats.
 - **Difficulty** (D on the title screen): Glimmer, Steadfast, Shatterpoint and Blackglass. Each clear earns that tier's Mark on the campaign map.
-- **Fusion Codex** pages: , and . turn the page, and / swaps between the recipes and the Murk bestiary.
+- **Fusion Codex** pages: , and . turn the page, and / cycles the recipes, the Murk bestiary and the Keepsakes ledger (30 lifetime goals that pay Facets once, with your lifetime records below them).
+- **Daily** (C on the title screen): each day brings the same board, six-card hand and guest foe for everyone. Its first win of the day pays Facets, more for a longer streak, and 3, 7, 14 and 30-day streaks grow a Geode nodule.
 - **Bosses** (Wintermaw, Tidewrack, Gloamcrown and the Umbral Prism) change the board as they lose health. They freeze defenders, flood or seal tiles, reverse lanes, lock cards or darken the field. Hit a boss hard during its wind-up to interrupt the cast.
+- **World bosses** guard three campaign levels: **Hollowsun** on Hearth Gate eclipses rows (no sky glow, and Glowbuds there rest), **Lanternwyrm** on Moonless March strides into the busiest lane and seals the column it crosses, and **Greyshroud** on Blind Bastion pulls the fog bank nearer. All three also appear in Boss Rush and Vigil. **Scoriarch** on Furnace Crown locks cards and eclipses rows, and **Spanbreaker** on The Last Span seals tiles in its lane, reverses a row and floods one.
 
 ## Running it
 
@@ -95,7 +102,7 @@ Test switches:
 - `Game.exe --screenshot shots/now.png` waits about 120 frames, saves a picture of the window, then closes.
 - `Game.exe --self-test result.json` plays a short scripted game. It starts a run from the menu, moves the cursor, places, fuses, fights and collects. It also checks that a Lavasling shell bursts over the 3 × 3 tiles and a Bouldersling shell bounces on to the next enemy. It writes a pass/fail report, then closes.
 - `Game.exe --screenshot shots/help.png --help-page 3` opens the how-to-play guide on that page (1-5) first, so the picture shows it.
-- `Game.exe --help-shots Saved/HelpShotsRaw` sets up four moments of a run (a busy board, placing with cards recharging, a fusion, a pylon firing), saves each as a full 1280 × 720 picture `raw1.png`-`raw4.png`, then closes.
+- `Game.exe --help-shots=<folder>` sets up four moments of a run (a busy board, placing with cards recharging, a fusion, a pylon firing), saves each as a full 1280 × 720 picture `raw1.png`-`raw4.png`, then closes. Pass an absolute folder (a relative one is taken from the folder the game starts in). The run uses a fixed profile held in memory, with every campaign card earned and every recipe fused, so the pictures are the same on any PC. It neither reads nor writes the real save.
 - `Game.exe --screenshot shots/tip.png --card-tip 2` starts a run with that card's tip (1-11) open, so the picture shows it.
 - `Game.exe --screenshot shots/scores.png --high-scores` opens the high-score table on the title screen first, so the picture shows it.
 - `Game.exe --graphics low` (or `medium`, `ultra`) runs at that graphics level for this start only, without changing the saved choice. Test runs (`--screenshot`, `--self-test`) never read or change the saved choice; they use the level suggested for the card.

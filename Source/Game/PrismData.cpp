@@ -128,6 +128,18 @@ namespace
 		  D.bSurfacesBurrowers = true;
 		  D.Color = FLinearColor(0.45f, 0.32f, 0.2f); D.Accent = FLinearColor(0.85f, 0.6f, 0.3f); D.Blurb = TEXT("Jolts a Burrower up to the surface, then blocks it"); }
 
+		// support base cards (own design): they make the defenders around them last longer, act sooner, or
+		// buy them time. None of them fires a shot.
+		{ FUnitDef& D = U(EUnit::Mendmoss); D.Name = TEXT("Mendmoss"); D.Cost = 75; D.Cooldown = 15; D.HP = 300;
+		  D.HealDps = 12.f; D.HealRadius = 1;
+		  D.Color = FLinearColor(0.32f, 0.7f, 0.42f); D.Accent = FLinearColor(0.85f, 1.0f, 0.7f); D.Blurb = TEXT("Mends the 8 defenders around it 12 HP/s"); }
+		{ FUnitDef& D = U(EUnit::Chordstone); D.Name = TEXT("Chordstone"); D.Cost = 125; D.Cooldown = 25; D.HP = 1200;
+		  D.CadenceAura = 0.85f;
+		  D.Color = FLinearColor(0.5f, 0.42f, 0.7f); D.Accent = FLinearColor(0.95f, 0.85f, 0.55f); D.Blurb = TEXT("Its 4 neighbours act 15% sooner"); }
+		{ FUnitDef& D = U(EUnit::Gustbell); D.Name = TEXT("Gustbell"); D.Cost = 100; D.Cooldown = 20; D.HP = 400;
+		  D.PushTiles = 1.2f; D.PushInterval = 9.f;
+		  D.Color = FLinearColor(0.72f, 0.82f, 0.9f); D.Accent = FLinearColor(0.85f, 0.65f, 0.3f); D.Blurb = TEXT("Every 9 s, pushes its lane back 1.2 tiles"); }
+
 		// tier-2 apex fusions (own design): fuse a tier-1 fusion (placed) with a base card (dropped) to push
 		// the thinnest branches of the tree one tier higher. Each reuses an already-wired field shape, scaled up.
 		{ FUnitDef& D = U(EUnit::Prismstorm); D.Name = TEXT("Prismstorm"); D.HP = 300;   // GatlingPrism + Spark
@@ -291,6 +303,49 @@ namespace
 		{ FUnitDef& D = U(EUnit::Cinderveil); D.Name = TEXT("Cinderveil"); D.HP = 300;   // Embermist + Flare; triad Flare + Gulpvine beside Mistcap
 		  D.FireInterval = 1.8f; D.SprayRange = 3.5f; D.SprayDamage = 55; D.SplashDamage = 20; D.SplashRadius = 0.6f;
 		  D.Color = FLinearColor(0.95f, 0.3f, 0.12f); D.Accent = FLinearColor(1.0f, 0.75f, 0.3f); D.Blurb = TEXT("Ember veil 55 dmg, 3.5 tiles, splashes 20"); }
+
+		// ---- counter fusions (gated by the third Facet-shop recipe row; Cost 0 like every other fusion). They carry
+		// the Tethervine's grounding and the Tremor Stake's surfacing past the counter's own tile.
+		{ FUnitDef& D = U(EUnit::Snarebolt); D.Name = TEXT("Snarebolt"); D.HP = 320;   // Tethervine + Spitter
+		  D.FireInterval = 1.4f; D.Bolts = 1; D.BoltDamage = 20; D.bBoltGrounds = true;
+		  D.Color = FLinearColor(0.28f, 0.68f, 0.34f); D.Accent = FLinearColor(0.75f, 0.95f, 0.4f); D.Blurb = TEXT("20 dmg bolts that hit fliers and pull them down"); }
+		{ FUnitDef& D = U(EUnit::Netwall); D.Name = TEXT("Netwall"); D.HP = 3600;   // Tethervine + Basalt
+		  D.bGroundsFliers = true; D.GroundRowReach = 1;
+		  D.Color = FLinearColor(0.3f, 0.42f, 0.3f); D.Accent = FLinearColor(0.7f, 0.92f, 0.45f); D.Blurb = TEXT("3600 HP, nets fliers over its lane and both beside it"); }
+		{ FUnitDef& D = U(EUnit::Quakesling); D.Name = TEXT("Quakesling"); D.HP = 320;   // Tremor Stake + Pebblesling
+		  D.FireInterval = 2.8f; D.Bolts = 1; D.BoltDamage = 40; D.bLobbed = true; D.bLobSurfaces = true;
+		  D.Color = FLinearColor(0.55f, 0.4f, 0.24f); D.Accent = FLinearColor(0.85f, 0.6f, 0.3f); D.Blurb = TEXT("Lobs 40 dmg, jolts burrowers up across the 3x3"); }
+		{ FUnitDef& D = U(EUnit::Faultfang); D.Name = TEXT("Faultfang"); D.HP = 1200;   // Tremor Stake (placed) + Slamstone
+		  D.bSurfacesBurrowers = true; D.SurfaceSlam = 1700;
+		  D.Color = FLinearColor(0.42f, 0.36f, 0.24f); D.Accent = FLinearColor(0.9f, 0.55f, 0.25f); D.Blurb = TEXT("Surfaces a burrower and slams it for 1700"); }
+		{ FUnitDef& D = U(EUnit::Skyweave); D.Name = TEXT("Skyweave"); D.HP = 320;   // triad Netwall + Mistcap beside Spitter
+		  D.FireInterval = 1.6f; D.SprayRange = 4.f; D.SprayDamage = 35; D.bSprayGrounds = true;
+		  D.Color = FLinearColor(0.4f, 0.72f, 0.6f); D.Accent = FLinearColor(0.8f, 0.7f, 1.0f); D.Blurb = TEXT("Mist 35 dmg, 4 tiles, grounds fliers, through shields"); }
+		{ FUnitDef& D = U(EUnit::Riftmortar); D.Name = TEXT("Riftmortar"); D.HP = 320;   // Quakesling + Cinderpod
+		  D.FireInterval = 3.2f; D.Bolts = 1; D.BoltDamage = 80; D.bLobbed = true; D.bLobSurfaces = true; D.RiftSec = 8.f;
+		  D.Color = FLinearColor(0.88f, 0.34f, 0.12f); D.Accent = FLinearColor(0.45f, 0.32f, 0.2f); D.Blurb = TEXT("Lobs 80 dmg, opens a 2-tile crack burrowers can't pass"); }
+
+		// ---- refractors (own design): base cards that fire nothing. A friendly straight bolt crossing the centre of
+		// their tile is reshaped, each effect at most once per bolt (TickBolts); lobs fly over them untouched.
+		{ FUnitDef& D = U(EUnit::Splitbend); D.Name = TEXT("Splitbend"); D.Cost = 125; D.Cooldown = 15; D.HP = 300;
+		  D.bBendSplit = true; D.BendSplitShare = 0.5f;
+		  D.Color = FLinearColor(0.55f, 0.85f, 0.95f); D.Accent = FLinearColor(0.95f, 0.75f, 1.0f); D.Blurb = TEXT("Fans passing bolts to the lanes beside it at half damage"); }
+		{ FUnitDef& D = U(EUnit::Ardentbend); D.Name = TEXT("Ardentbend"); D.Cost = 100; D.Cooldown = 15; D.HP = 300;
+		  D.BendDamageMult = 1.5f; D.BendBurnRadius = 0.5f; D.BendBurnShare = 0.25f;
+		  D.Color = FLinearColor(0.95f, 0.45f, 0.18f); D.Accent = FLinearColor(1.0f, 0.85f, 0.45f); D.Blurb = TEXT("Passing bolts hit 50% harder and scorch around the hit"); }
+		{ FUnitDef& D = U(EUnit::Slowbend); D.Name = TEXT("Slowbend"); D.Cost = 75; D.Cooldown = 15; D.HP = 300;
+		  D.BendSlowSec = PrismConst::SlowSeconds;
+		  D.Color = FLinearColor(0.5f, 0.75f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Passing bolts chill whatever they hit"); }
+		// ---- refractor fusions (tier 1, always open): each keeps its support's whole job and adds a refractor's bend
+		{ FUnitDef& D = U(EUnit::Mossfan); D.Name = TEXT("Mossfan"); D.HP = 600;   // Splitbend + Mendmoss
+		  D.HealDps = 12.f; D.HealRadius = 1; D.bBendSplit = true; D.BendSplitShare = 0.5f;
+		  D.Color = FLinearColor(0.4f, 0.8f, 0.62f); D.Accent = FLinearColor(0.85f, 0.8f, 1.0f); D.Blurb = TEXT("Mends the 8 around it 12 HP/s, fans passing bolts"); }
+		{ FUnitDef& D = U(EUnit::Kindlechord); D.Name = TEXT("Kindlechord"); D.HP = 1500;   // Ardentbend + Chordstone
+		  D.CadenceAura = 0.85f; D.BendDamageMult = 1.5f; D.BendBurnRadius = 0.5f; D.BendBurnShare = 0.25f;
+		  D.Color = FLinearColor(0.75f, 0.42f, 0.5f); D.Accent = FLinearColor(1.0f, 0.82f, 0.45f); D.Blurb = TEXT("Speeds neighbours 15%, passing bolts hit 50% harder"); }
+		{ FUnitDef& D = U(EUnit::Rimetoll); D.Name = TEXT("Rimetoll"); D.HP = 600;   // Slowbend + Gustbell
+		  D.PushTiles = 1.2f; D.PushInterval = 9.f; D.BendSlowSec = PrismConst::SlowSeconds;
+		  D.Color = FLinearColor(0.62f, 0.82f, 1.0f); D.Accent = FLinearColor(0.85f, 0.7f, 0.4f); D.Blurb = TEXT("Tolls its lane back 1.2 tiles every 9 s, chills bolts"); }
 		return T;
 	}
 
@@ -406,6 +461,77 @@ namespace
 		  E.SummonInterval = 12.f; E.SummonInto = EEnemy::Veilshade;
 		  E.Points = 400; E.Weight = 0; E.FirstWave = 9999; E.Scale = 2.0f;   // placed by hand (level finales, the Vigil, deep Endless), never rolled
 		  E.Color = FLinearColor(0.14f, 0.06f, 0.2f); E.ShellColor = FLinearColor(0.62f, 0.5f, 0.85f); }
+		// ---- content batch: back-row and lane-tricking foes, plus the first water-only foe
+		{ FEnemyDef& E = T[(int32)EEnemy::Slingwretch]; E.Name = TEXT("Slingwretch"); E.HP = 220; E.Speed = 0.26f; E.BiteDps = 30;
+		  E.LobStopX = 7.5f; E.LobInterval = 4.f; E.LobDamage = 90.f;   // halts near column 7 and lobs a clot at the rearmost defender every 4 s
+		  E.Points = 90; E.Weight = 450; E.FirstWave = 4; E.Scale = 0.95f;
+		  E.Color = FLinearColor(0.3f, 0.14f, 0.1f); E.ShellColor = FLinearColor(0.75f, 0.42f, 0.2f); }   // rust-brown, with a sling of clots
+		{ FEnemyDef& E = T[(int32)EEnemy::Kitewing]; E.Name = TEXT("Kitewing"); E.HP = 300; E.Speed = 0.32f; E.BiteDps = 30;
+		  E.bFlies = true; E.CarryDrop = EEnemy::Murkling; E.DropAtX = 6.f; E.DropToX = 2.f;   // drops its Murkling at column 2 once it reaches column 6
+		  E.Points = 110; E.Weight = 400; E.FirstWave = 5; E.Scale = 0.9f;
+		  E.Color = FLinearColor(0.16f, 0.2f, 0.34f); E.ShellColor = FLinearColor(0.6f, 0.72f, 0.95f); }  // a slate kite of stretched membrane
+		{ FEnemyDef& E = T[(int32)EEnemy::Rootgnaw]; E.Name = TEXT("Rootgnaw"); E.HP = 450; E.Speed = 0.22f; E.BiteDps = 40;
+		  E.ChewSec = 3.f; E.SealSec = 20.f;   // left chewing its first defender for 3 s, it seals that tile for 20 s
+		  E.Points = 100; E.Weight = 400; E.FirstWave = 4; E.Scale = 1.05f;
+		  E.Color = FLinearColor(0.24f, 0.18f, 0.1f); E.ShellColor = FLinearColor(0.85f, 0.78f, 0.55f); }  // bark-dark hide over pale gnawing teeth
+		{ FEnemyDef& E = T[(int32)EEnemy::Brinecrawler]; E.Name = TEXT("Brinecrawler"); E.HP = 380; E.Speed = 0.27f; E.BiteDps = 45;
+		  E.bWaterOnly = true; E.RaftSinkFrac = 0.4f;   // water lanes only: sinks the first raft it meets (40% of max HP) unless a Tethervine holds it
+		  E.Points = 110; E.Weight = 500; E.FirstWave = 4; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.06f, 0.2f, 0.22f); E.ShellColor = FLinearColor(0.3f, 0.75f, 0.65f); }  // a brine-green crawler with a barnacled back
+		// ---- world boss bodies: never rolled into waves (Weight 0), spawned only through Bosses()
+		{ FEnemyDef& E = T[(int32)EEnemy::Hollowsun]; E.Name = TEXT("Hollowsun"); E.HP = 4500; E.Speed = 0.16f; E.BiteDps = 90;
+		  E.Points = 900; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.5f; E.bBoss = true;
+		  E.Color = FLinearColor(0.12f, 0.08f, 0.05f); E.ShellColor = FLinearColor(1.f, 0.72f, 0.25f); }  // a dark core inside a burning ring
+		{ FEnemyDef& E = T[(int32)EEnemy::Lanternwyrm]; E.Name = TEXT("Lanternwyrm"); E.HP = 7500; E.Speed = 0.18f; E.BiteDps = 110;
+		  E.Points = 1100; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.5f; E.bBoss = true;
+		  E.Color = FLinearColor(0.1f, 0.14f, 0.2f); E.ShellColor = FLinearColor(0.4f, 1.f, 0.85f); }  // night-blue coils hung with sea-green lanterns
+		{ FEnemyDef& E = T[(int32)EEnemy::Greyshroud]; E.Name = TEXT("Greyshroud"); E.HP = 10000; E.Speed = 0.15f; E.BiteDps = 120;
+		  E.Points = 1300; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.6f; E.bBoss = true;
+		  E.Color = FLinearColor(0.42f, 0.45f, 0.5f); E.ShellColor = FLinearColor(0.8f, 0.84f, 0.88f); }  // layered grey robes over nothing at all
+		// ---- content breadth: one foe per new world (rolled only where a level's NewFoes names it), then the two world bosses
+		{ FEnemyDef& E = T[(int32)EEnemy::Slagmite]; E.Name = TEXT("Slagmite"); E.HP = 520; E.Speed = 0.22f; E.BiteDps = 40;
+		  E.VentMend = 0.35f;   // a vent flare under it mends 35% of its max HP and hastens it for a few seconds
+		  E.Points = 100; E.Weight = 450; E.FirstWave = 3; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.16f, 0.1f, 0.08f); E.ShellColor = FLinearColor(1.f, 0.45f, 0.15f); }  // a crust of cooling slag, cracked with glowing seams
+		{ FEnemyDef& E = T[(int32)EEnemy::Gulfskipper]; E.Name = TEXT("Gulfskipper"); E.HP = 300; E.Speed = 0.3f; E.BiteDps = 35;
+		  E.GapSpeedMult = 3.f;   // skips across a broken causeway column at three times its pace
+		  E.Points = 90; E.Weight = 450; E.FirstWave = 3; E.Scale = 0.9f;
+		  E.Color = FLinearColor(0.12f, 0.18f, 0.26f); E.ShellColor = FLinearColor(0.6f, 0.85f, 1.f); }  // a long-legged spray-blue skipper
+		{ FEnemyDef& E = T[(int32)EEnemy::Scoriarch]; E.Name = TEXT("Scoriarch"); E.HP = 9000; E.Speed = 0.15f; E.BiteDps = 110;
+		  E.Points = 1200; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.55f; E.bBoss = true;
+		  E.Color = FLinearColor(0.14f, 0.08f, 0.06f); E.ShellColor = FLinearColor(1.f, 0.5f, 0.18f); }  // a slag mound crowned with furnace light
+		{ FEnemyDef& E = T[(int32)EEnemy::Spanbreaker]; E.Name = TEXT("Spanbreaker"); E.HP = 11000; E.Speed = 0.14f; E.BiteDps = 120;
+		  E.Points = 1300; E.Weight = 0; E.FirstWave = 9999; E.Scale = 1.6f; E.bBoss = true;
+		  E.Color = FLinearColor(0.2f, 0.26f, 0.32f); E.ShellColor = FLinearColor(0.7f, 0.9f, 1.f); }  // a pier-legged hulk of wet stone
+		// ---- content breadth: the lane-weaving and walk-outward movement family (each with its own answer)
+		{ FEnemyDef& E = T[(int32)EEnemy::Braidwalker]; E.Name = TEXT("Braidwalker"); E.HP = 340; E.Speed = 0.26f; E.BiteDps = 45;
+		  E.BraidInterval = 3.f;   // every 3 s of walking it weaves to its partner lane and back again; a chill or a bite pins it
+		  E.Points = 80; E.Weight = 450; E.FirstWave = 3; E.Scale = 0.95f;
+		  E.Color = FLinearColor(0.18f, 0.16f, 0.3f); E.ShellColor = FLinearColor(0.75f, 0.6f, 1.f); }  // a lilac strider braided from two cords
+		{ FEnemyDef& E = T[(int32)EEnemy::KeepsideDelver]; E.Name = TEXT("Keepside Delver"); E.HP = 380; E.Speed = 0.24f; E.BiteDps = 50;
+		  E.bBurrows = true; E.SurfaceX = 0.f;   // surfaces where a Burrower does (PrismConst::BurrowSurfaceX) ...
+		  E.bWalksOutward = true;                 // ... then turns its back on the Keep and walks out toward the spawn side
+		  E.Points = 110; E.Weight = 350; E.FirstWave = 4; E.Scale = 0.95f;
+		  E.Color = FLinearColor(0.2f, 0.14f, 0.1f); E.ShellColor = FLinearColor(0.85f, 0.6f, 0.3f); }  // a digger with a lamp-amber brow
+		{ FEnemyDef& E = T[(int32)EEnemy::Ferrier]; E.Name = TEXT("Ferrier"); E.HP = 420; E.Speed = 0.24f; E.BiteDps = 40;
+		  E.FerryMaxHP = 2000.f;   // lifts anything lighter than a wall (every wall has 3600 HP or more)
+		  E.Points = 90; E.Weight = 450; E.FirstWave = 3; E.Scale = 1.05f;
+		  E.Color = FLinearColor(0.14f, 0.2f, 0.18f); E.ShellColor = FLinearColor(0.55f, 0.9f, 0.7f); }  // a long-armed porter with a cradle on its back
+		// ---- content breadth: the weave-breaking family - foes that attack fusions (each answered by a base card up front)
+		{ FEnemyDef& E = T[(int32)EEnemy::Unweaver]; E.Name = TEXT("Unweaver"); E.HP = 400; E.Speed = 0.24f; E.BiteDps = 40;
+		  E.UnweaveSec = 2.5f;   // 2.5 s of picking at a fused defender splits it into its cheapest ingredient (once)
+		  E.Points = 110; E.Weight = 400; E.FirstWave = 4; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.2f, 0.12f, 0.22f); E.ShellColor = FLinearColor(1.f, 0.75f, 0.4f); }  // a plum-dark picker trailing loose gold threads
+		{ FEnemyDef& E = T[(int32)EEnemy::Facetleech]; E.Name = TEXT("Facetleech"); E.HP = 300; E.Speed = 0.27f; E.BiteDps = 35;
+		  E.LeechSec = 1.5f;          // latched 1.5 s on the first defender it bites, it takes on that defender's tier (once)
+		  E.LeechPerTier = 0.5f;      // +50% max HP per tier copied (an ultimate's x2.5)
+		  E.LeechBitePerTier = 0.4f;  // +40% bite per tier copied (an ultimate's x2.2)
+		  E.Points = 100; E.Weight = 400; E.FirstWave = 4; E.Scale = 0.9f;
+		  E.Color = FLinearColor(0.12f, 0.16f, 0.14f); E.ShellColor = FLinearColor(0.6f, 1.f, 0.85f); }  // a pale-green leech with an empty facet socket
+		{ FEnemyDef& E = T[(int32)EEnemy::Shuntcaller]; E.Name = TEXT("Shuntcaller"); E.HP = 380; E.Speed = 0.24f; E.BiteDps = 40;
+		  E.ShuntSec = 2.f;      // 2 s of calling, then the defender it reached trades places with the next lane's (once)
+		  E.Points = 90; E.Weight = 400; E.FirstWave = 3; E.Scale = 1.0f;
+		  E.Color = FLinearColor(0.1f, 0.14f, 0.24f); E.ShellColor = FLinearColor(0.5f, 0.7f, 1.f); }  // a twin-horned caller in slate blue
 		// bestiary lines, one per foe in enum order (the Codex Murk page reads these)
 		{
 			const TCHAR* const Blurbs[] = {
@@ -438,6 +564,23 @@ namespace
 				TEXT("Swollen with Murk. It bursts on the defenders around it - freeze it first and it dies quietly."),
 				TEXT("Sinks when it falls and rises again at half strength. Splash it while it is down."),
 				TEXT("A crowned wall of a foe. Flank its shield, and watch for the Veilshades it sends ahead."),
+				TEXT("Stops short of your front and slings clots at your rearmost defender. Fragile - lobs and sprays end it early."),
+				TEXT("A kite of Murk with a Murkling on its back. It drops the rider deep in the lane unless a Tethervine pulls it down first."),
+				TEXT("Gnaws the first defender it reaches. Leave it chewing and that tile is sealed for a while."),
+				TEXT("Lives in the water lanes. It swims under a raft and sinks it - a Tethervine beside the raft holds it up."),
+				TEXT("A world boss. A hollow star that swallows the sky: while its eclipse holds, no glow falls and producers in its shadow rest."),
+				TEXT("A world boss. A serpent hung with lanterns that strides into the lane it wants, sealing every tile it crosses."),
+				TEXT("A world boss. A walking shroud that pulls the fog edge toward the Keep, then turns a lane against you."),
+				TEXT("A crawler of cooling slag. Vent fire mends it and drives it on faster - kill it away from the vents."),
+				TEXT("Skips across the broken causeway gaps at triple pace. Guard the near side of every gap."),
+				TEXT("A world boss. A furnace-crowned mound that welds your cards shut and fills two lanes with smoke."),
+				TEXT("A world boss. A pier-legged hulk that cracks the causeway under its lane and calls the tide over the span."),
+				TEXT("Weaves between two lanes on a steady beat. Chill it and it keeps to one lane."),
+				TEXT("Tunnels in, surfaces by the Keep, then walks outward and chews your back rank. A Tremor Stake brings it up dazed, facing the Keep."),
+				TEXT("Lifts the first defender it reaches and sets it one tile back. Walls are too heavy, and a filled tile behind leaves it nowhere to go."),
+				TEXT("Picks at the first fused defender it bites and, given time, leaves only that fusion's cheapest ingredient. A base card up front keeps your fusions whole."),
+				TEXT("Latches onto the first defender it bites and takes on its tier: the finer the fusion, the tougher it grows and the deeper it bites. Feed it a base card."),
+				TEXT("Calls out, then swaps the first defender it reaches with the one beside it in the next lane. Buried mines and shut tiles stay put."),
 			};
 			static_assert(UE_ARRAY_COUNT(Blurbs) == (int32)EEnemy::Count, "one bestiary line per foe");
 			for (int32 i = 0; i < UE_ARRAY_COUNT(Blurbs); ++i) T[i].Blurb = Blurbs[i];
@@ -545,6 +688,26 @@ namespace
 			{ EUnit::Slagcairn, EUnit::Basalt, EUnit::Infernowall, false, 6 },
 			{ EUnit::Quarrystone, EUnit::Slamstone, EUnit::SlamKeep, false, 6 },
 			{ EUnit::Hoarlight, EUnit::Permafrost, EUnit::Hoarveil, false, 5 },
+			// ---- counter fusions (appended): Tethervine and Tremor Stake lines, all behind shop gate 8
+			{ EUnit::Tethervine, EUnit::Spitter, EUnit::Snarebolt, false, 8 },
+			{ EUnit::Tethervine, EUnit::Basalt, EUnit::Netwall, false, 8 },
+			{ EUnit::TremorStake, EUnit::Pebblesling, EUnit::Quakesling, false, 8 },
+			{ EUnit::TremorStake, EUnit::Slamstone, EUnit::Faultfang, true, 8 },
+			{ EUnit::Quakesling, EUnit::Cinderpod, EUnit::Riftmortar, false, 8 },
+			// refractor fusions: the support cards' first recipes, open from the start
+			{ EUnit::Splitbend, EUnit::Mendmoss, EUnit::Mossfan, false, 0 },
+			{ EUnit::Ardentbend, EUnit::Chordstone, EUnit::Kindlechord, false, 0 },
+			{ EUnit::Slowbend, EUnit::Gustbell, EUnit::Rimetoll, false, 0 },
+			// Batch E (appended, never reorder): alternate routes through the refractors, each opened by one new-world first clear
+			{ EUnit::Splitbend,  EUnit::Spitter,     EUnit::ForkSpitter,  false, 9 },
+			{ EUnit::Splitbend,  EUnit::Pebblesling, EUnit::Bouldersling, false, 10 },
+			{ EUnit::Ardentbend, EUnit::Spitter,     EUnit::Emberspitter, false, 11 },
+			{ EUnit::Ardentbend, EUnit::Basalt,      EUnit::Magmawall,    false, 12 },
+			{ EUnit::Slowbend,   EUnit::Spitter,     EUnit::Hoarfang,     false, 13 },
+			{ EUnit::Slowbend,   EUnit::Basalt,      EUnit::GlacierWall,  false, 14 },
+			{ EUnit::Slowbend,   EUnit::Pebblesling, EUnit::Frostsling,   false, 15 },
+			{ EUnit::Slowbend,   EUnit::Mistcap,     EUnit::Frostcap,     false, 16 },
+			{ EUnit::Ardentbend, EUnit::Flare,       EUnit::EmberMortar,  false, 17 },
 		};
 	}
 
@@ -597,7 +760,7 @@ namespace
 
 	// Loadout indices match CardUnits() order:
 	// 0 Glowbud 1 Spitter 2 Basalt 3 Spark 4 Rime 5 Flare 6 Gulpvine 7 Slamstone 8 Cinderpod 9 Mistcap 10 Pebblesling
-	// 11 Tethervine 12 TremorStake
+	// 11 Tethervine 12 TremorStake 13 Mendmoss 14 Chordstone 15 Gustbell 16 Splitbend 17 Ardentbend 18 Slowbend
 	TArray<FPuzzleDef> BuildPuzzles()
 	{
 		// Hand-authored boards. Each one is a fixed problem: a set start economy, a
@@ -767,6 +930,261 @@ namespace
 			T.Add(P);
 		}
 
+		// ---- content breadth: twelve riddles that teach the newer foes, the refractors and their fusions.
+		// Each names its world (hazards are that world's defaults) and carries a known Answer in drop order;
+		// the self-test riddles_solvable plays every Answer with real drops and needs the board to clear.
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Vent Thirst");
+			P.Goal = TEXT("Keep the Slagmites off the vents");
+			P.Board = EBoard::Ember;
+			P.StartGlow = 450.f;
+			P.Tint = FLinearColor(1.f, 0.5f, 0.28f);
+			P.Blurb = TEXT("A flare mends a Slagmite. Stop it short of the vents and burn it there.");
+			P.Loadout = { 0, 1, 2 };                       // Glowbud, Spitter, Basalt
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {4, 7, EUnit::Basalt} };
+			P.Script = {
+				{ 3.f, 1, EEnemy::Slagmite }, { 8.f, 4, EEnemy::Slagmite },
+				{ 20.f, 1, EEnemy::Slagmite }, { 26.f, 4, EEnemy::Slagmite },
+			};
+			P.Answer = { {1, 0, EUnit::Spitter}, {4, 0, EUnit::Spitter}, {1, 6, EUnit::Basalt}, {1, 1, EUnit::Spitter}, {4, 1, EUnit::Spitter} };
+			// Balance (meet the fight before the vent): the vents sit at (1,3) and (4,5). A Slagmite (520 HP,
+			// 0.22 speed) that walks onto one is mended 35% and hastened, so each lane gets a wall up-field of
+			// its vent - (4,7) is down already, (1,6) is the player's - and two spitters (~28.6 dps) burn it
+			// out in ~18s against the wall. 450 glow seats the four spitters and the wall on cooldown.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Broken Span");
+			P.Goal = TEXT("Catch the Gulfskippers");
+			P.Board = EBoard::Drift;
+			P.StartGlow = 400.f;
+			P.Tint = FLinearColor(0.45f, 0.8f, 0.9f);
+			P.Blurb = TEXT("They sprint across the gap. Shoot from the near bank and let the walls hold.");
+			P.Loadout = { 0, 1, 2 };                       // Glowbud, Spitter, Basalt
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {2, 3, EUnit::Basalt}, {3, 3, EUnit::Basalt} };
+			P.Script = {
+				{ 2.f, 2, EEnemy::Gulfskipper }, { 6.f, 3, EEnemy::Gulfskipper }, { 14.f, 1, EEnemy::Gulfskipper },
+				{ 20.f, 4, EEnemy::Gulfskipper }, { 26.f, 2, EEnemy::Gulfskipper },
+			};
+			P.Answer = { {2, 0, EUnit::Spitter}, {3, 0, EUnit::Spitter}, {1, 0, EUnit::Spitter}, {4, 0, EUnit::Spitter} };
+			// Balance (the gap is a sprint, not a wall): column 4 takes no defender and a Gulfskipper (300 HP)
+			// crosses it at triple pace, so nothing stands there; the walls at column 3 catch rows 2-3 on the
+			// near bank, and a lone spitter (~14.3 dps, 21s) per lane drops each one before it reaches column 1.
+			// Spitters come on a 7s cooldown, one ahead of each lane's first skipper.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Pinned Braid");
+			P.Goal = TEXT("Hold the Braidwalkers to one lane");
+			P.Board = EBoard::Day;
+			P.StartGlow = 500.f;
+			P.Tint = FLinearColor(0.75f, 0.6f, 1.f);
+			P.Blurb = TEXT("They weave between two lanes. A chilled bolt pins the stride; cover both lanes anyway.");
+			P.Loadout = { 0, 1, 2, 18 };                   // Glowbud, Spitter, Basalt, Slowbend
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {1, 5, EUnit::Basalt}, {3, 5, EUnit::Basalt} };
+			P.Script = {
+				{ 3.f, 1, EEnemy::Braidwalker }, { 8.f, 3, EEnemy::Braidwalker },
+				{ 18.f, 1, EEnemy::Braidwalker }, { 24.f, 3, EEnemy::Braidwalker },
+			};
+			P.Answer = { {1, 0, EUnit::Spitter}, {1, 2, EUnit::Slowbend}, {3, 0, EUnit::Spitter}, {3, 2, EUnit::Slowbend},
+				{2, 0, EUnit::Spitter}, {4, 0, EUnit::Spitter} };
+			// Balance (both lanes of the braid): a Braidwalker (340 HP) weaves between its lane and the one below
+			// (1<->2, 3<->4), so a spitter in all four of rows 1-4 means it is always under fire, and the Slowbends
+			// in front of the row 1 and row 3 spitters chill its bolts so the weave timer stalls. One spitter
+			// alone needs ~24s; the chill and the walls at column 5 give it that.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Keepside");
+			P.Goal = TEXT("Meet the Delvers at the Keep");
+			P.Board = EBoard::Night;
+			P.StartGlow = 500.f;
+			P.Tint = FLinearColor(0.6f, 0.5f, 0.95f);
+			P.Blurb = TEXT("They come up by the Keep and walk outward. Leave them room to rise and shoot from the back.");
+			P.Loadout = { 0, 1, 12 };                      // Glowbud, Spitter, Tremor Stake
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {2, 3, EUnit::Basalt}, {3, 3, EUnit::Basalt} };
+			P.Script = {
+				{ 2.f, 2, EEnemy::KeepsideDelver }, { 6.f, 3, EEnemy::KeepsideDelver }, { 16.f, 2, EEnemy::KeepsideDelver },
+			};
+			P.Answer = { {2, 0, EUnit::Spitter}, {3, 0, EUnit::Spitter} };
+			// Balance (the back row faces the right way): a Keepside Delver (380 HP) passes under the board,
+			// surfaces at column 1 facing the spawn side and bites outward, so a spitter at column 0 shoots it
+			// in the back while it chews the Basalt at column 3 (3600 HP, far beyond two delvers' 50 bite).
+			// A spitter at column 1 would stand on its rising tile. No sky glow on the night board: 500 covers it.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Too Heavy");
+			P.Goal = TEXT("Give the Ferriers nothing to lift");
+			P.Board = EBoard::Day;
+			P.StartGlow = 300.f;
+			P.Tint = FLinearColor(0.85f, 0.75f, 0.55f);
+			P.Blurb = TEXT("A Ferrier carries a defender back a tile. A wall is too heavy for it.");
+			P.Loadout = { 0, 1, 2 };                       // Glowbud, Spitter, Basalt
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {1, 3, EUnit::Spitter}, {4, 3, EUnit::Spitter} };
+			P.Script = {
+				{ 2.f, 1, EEnemy::Ferrier }, { 6.f, 4, EEnemy::Ferrier }, { 10.f, 2, EEnemy::Murkling },
+				{ 16.f, 1, EEnemy::Ferrier }, { 22.f, 4, EEnemy::Ferrier },
+			};
+			P.Answer = { {1, 5, EUnit::Basalt}, {1, 1, EUnit::Spitter}, {4, 1, EUnit::Spitter}, {2, 0, EUnit::Spitter} };
+			// Balance (a wall in front, a pair behind): a Ferrier (420 HP) cannot lift a Basalt, so the row 1 wall
+			// holds it while the two spitters (~28.6 dps) finish it in ~15s; row 4's pair drops its Ferrier before
+			// it reaches column 3, and a lifted spitter still shoots from one tile back. The lone Murkling needs one
+			// spitter. 300 glow plus the meadow's sky and two Glowbuds pays for 350 on cooldown.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Loose Threads");
+			P.Goal = TEXT("Keep the Unweavers off your fusions");
+			P.Board = EBoard::Day;
+			P.StartGlow = 350.f;
+			P.Tint = FLinearColor(0.95f, 0.6f, 0.75f);
+			P.Blurb = TEXT("An Unweaver picks a fusion apart. A plain wall in front has nothing to unpick.");
+			P.Loadout = { 0, 1, 2 };                       // Glowbud, Spitter, Basalt
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {2, 1, EUnit::Sunlance}, {3, 1, EUnit::Sunlance} };
+			P.Script = {
+				{ 2.f, 2, EEnemy::Unweaver }, { 6.f, 3, EEnemy::Unweaver },
+				{ 18.f, 2, EEnemy::Unweaver }, { 24.f, 3, EEnemy::Unweaver },
+			};
+			P.Answer = { {2, 4, EUnit::Basalt}, {2, 0, EUnit::Spitter}, {3, 0, EUnit::Spitter}, {3, 4, EUnit::Basalt} };
+			// Balance (shield the weave): a Basalt is a base card, so an Unweaver (400 HP) that bites it unpicks
+			// nothing. Each lane's Sunlance and spitter (~35.7 dps) clear an Unweaver in ~11s, before it reaches
+			// column 4 at all; the walls are the insurance for the second pair. 350 covers 300 on cooldown.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Borrowed Facets");
+			P.Goal = TEXT("Feed the Facetleeches only plain stone");
+			P.Board = EBoard::Night;
+			P.StartGlow = 450.f;
+			P.Tint = FLinearColor(0.55f, 0.95f, 0.8f);
+			P.Blurb = TEXT("A Facetleech takes the tier of what it bites. Let it bite a base card and it stays weak.");
+			P.Loadout = { 0, 1, 2 };                       // Glowbud, Spitter, Basalt
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {1, 2, EUnit::Sunlance}, {4, 2, EUnit::Sunlance} };
+			P.Script = {
+				{ 2.f, 1, EEnemy::Facetleech }, { 10.f, 4, EEnemy::Facetleech },
+				{ 20.f, 1, EEnemy::Facetleech }, { 30.f, 4, EEnemy::Facetleech },
+			};
+			P.Answer = { {1, 5, EUnit::Basalt}, {1, 0, EUnit::Spitter}, {4, 0, EUnit::Spitter}, {4, 5, EUnit::Basalt} };
+			// Balance (the first bite decides): a Facetleech (300 HP) that bites a tier-0 Basalt gains nothing,
+			// and a Sunlance plus a spitter (~35.7 dps) clears it in ~9s. The row 4 wall comes off the 28s
+			// cooldown before the third leech; the first row 4 leech dies to the pair before it reaches column 5.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Matched Lanes");
+			P.Goal = TEXT("Make the Shuntcallers' swaps harmless");
+			P.Board = EBoard::Day;
+			P.StartGlow = 450.f;
+			P.Tint = FLinearColor(0.95f, 0.85f, 0.45f);
+			P.Blurb = TEXT("A Shuntcaller swaps a defender with its neighbour's. Build the lanes alike and nothing moves.");
+			P.Loadout = { 0, 1, 2 };                       // Glowbud, Spitter, Basalt
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {1, 5, EUnit::Basalt}, {2, 5, EUnit::Basalt},
+				{3, 5, EUnit::Basalt}, {4, 5, EUnit::Basalt} };
+			P.Script = {
+				{ 2.f, 2, EEnemy::Shuntcaller }, { 8.f, 3, EEnemy::Shuntcaller }, { 20.f, 2, EEnemy::Shuntcaller },
+			};
+			P.Answer = { {2, 0, EUnit::Spitter}, {3, 0, EUnit::Spitter}, {1, 0, EUnit::Spitter}, {4, 0, EUnit::Spitter} };
+			// Balance (symmetry is the answer): every lane from 1 to 4 holds a wall at column 5 and a spitter at
+			// column 0, so a Shuntcaller (380 HP) that swaps the wall it meets with the next lane's trades like for
+			// like. One spitter (~14.3 dps) finishes it against the wall in ~27s; 3600 HP outlasts the bite.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Fanlight");
+			P.Goal = TEXT("Cover three lanes from one");
+			P.Board = EBoard::Day;
+			P.StartGlow = 325.f;
+			P.Tint = FLinearColor(0.6f, 0.9f, 1.f);
+			P.Blurb = TEXT("A Splitbend fans a bolt into the lanes above and below. One line of shooters, three lanes.");
+			P.Loadout = { 0, 1, 16 };                      // Glowbud, Spitter, Splitbend
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {1, 5, EUnit::Basalt}, {2, 5, EUnit::Basalt}, {3, 5, EUnit::Basalt} };
+			P.Script = {
+				{ 2.f, 1, EEnemy::Murkling }, { 4.f, 3, EEnemy::Murkling }, { 8.f, 2, EEnemy::Skitter },
+				{ 14.f, 1, EEnemy::Murkling }, { 16.f, 3, EEnemy::Murkling },
+			};
+			P.Answer = { {2, 0, EUnit::Spitter}, {2, 2, EUnit::Splitbend}, {2, 1, EUnit::Spitter} };
+			// Balance (one lane feeds three): the bolt that crosses the Splitbend keeps its full damage in row 2
+			// and sends half-damage copies into rows 1 and 3, so two spitters behind it put ~14.3 dps on each
+			// Murkling (250 HP, ~17s) held at the column 5 walls, and ~28.6 dps on the Skitter (720 HP, ~25s).
+			// 325 glow is exactly the two spitters and the Splitbend.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Kindled Chord");
+			P.Goal = TEXT("Fuse an Ardentbend into a Kindlechord");
+			P.Board = EBoard::Ember;
+			P.StartGlow = 500.f;
+			P.Tint = FLinearColor(1.f, 0.7f, 0.35f);
+			P.Blurb = TEXT("Ardentbend fires up a crossing bolt. Fuse a Chordstone onto it and its neighbours shoot quicker too.");
+			P.Loadout = { 0, 1, 14, 17 };                  // Glowbud, Spitter, Chordstone, Ardentbend
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {2, 0, EUnit::Spitter}, {3, 0, EUnit::Spitter} };
+			P.Script = {
+				{ 3.f, 2, EEnemy::Slagmite }, { 6.f, 3, EEnemy::Skitter },
+				{ 14.f, 2, EEnemy::Slagmite }, { 18.f, 3, EEnemy::Skitter },
+			};
+			P.Answer = { {2, 2, EUnit::Ardentbend}, {2, 2, EUnit::Chordstone}, {3, 1, EUnit::Spitter}, {3, 3, EUnit::Ardentbend},
+				{2, 1, EUnit::Spitter} };
+			// Balance (burn it before the vent): row 2's vent is at column 6. The Kindlechord at (2,2) lifts its
+			// lane's bolts by half and quickens the spitter beside it, so the pair puts ~45 dps on a Slagmite
+			// (520 HP) and drops it near column 7, short of the vent. Row 3's Skitters (720 HP) meet two spitters
+			// through a second Ardentbend once its 15s cooldown is up.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Mending Fan");
+			P.Goal = TEXT("Raise a Mossfan behind the near bank");
+			P.Board = EBoard::Drift;
+			P.StartGlow = 425.f;
+			P.Tint = FLinearColor(0.5f, 0.95f, 0.6f);
+			P.Blurb = TEXT("Fuse Mendmoss onto a Splitbend: it fans your bolts and mends the walls around it.");
+			P.Loadout = { 0, 1, 13, 16 };                  // Glowbud, Spitter, Mendmoss, Splitbend
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {1, 3, EUnit::Basalt}, {2, 3, EUnit::Basalt}, {3, 3, EUnit::Basalt} };
+			P.Script = {
+				{ 2.f, 1, EEnemy::Gulfskipper }, { 5.f, 2, EEnemy::Gulfskipper }, { 8.f, 3, EEnemy::Gulfskipper },
+				{ 14.f, 2, EEnemy::Skitter }, { 18.f, 1, EEnemy::Gulfskipper }, { 20.f, 3, EEnemy::Gulfskipper },
+			};
+			P.Answer = { {2, 0, EUnit::Spitter}, {2, 2, EUnit::Splitbend}, {2, 2, EUnit::Mendmoss}, {2, 1, EUnit::Spitter} };
+			// Balance (one fan, three walls): the Mossfan at (2,2) fans row 2's bolts into rows 1 and 3 and mends
+			// the walls at column 3 (rows 1-3, all within one tile). Two spitters put ~14.3 dps into each side lane,
+			// enough for a Gulfskipper (300 HP) held at its wall, and ~28.6 dps on the Skitter in row 2. The broken
+			// column 4 sits up-field of the walls, so the skippers' sprint ends at them.
+			T.Add(P);
+		}
+		{
+			FPuzzleDef P;
+			P.Name = TEXT("Cold Bell");
+			P.Goal = TEXT("Toll the lane back with a Rimetoll");
+			P.Board = EBoard::Night;
+			P.StartGlow = 500.f;
+			P.Tint = FLinearColor(0.6f, 0.85f, 1.f);
+			P.Blurb = TEXT("Fuse a Gustbell onto a Slowbend: it chills crossing bolts and tolls the whole lane back.");
+			P.Loadout = { 0, 1, 15, 18 };                  // Glowbud, Spitter, Gustbell, Slowbend
+			P.Preplaced = { {0, 0, EUnit::Glowbud}, {5, 0, EUnit::Glowbud}, {2, 0, EUnit::Spitter}, {3, 0, EUnit::Spitter} };
+			P.Script = {
+				{ 3.f, 2, EEnemy::Braidwalker }, { 6.f, 3, EEnemy::Murkling },
+				{ 14.f, 2, EEnemy::Braidwalker }, { 20.f, 3, EEnemy::Ferrier },
+			};
+			P.Answer = { {2, 3, EUnit::Slowbend}, {2, 3, EUnit::Gustbell}, {2, 1, EUnit::Spitter}, {3, 3, EUnit::Slowbend},
+				{3, 1, EUnit::Spitter} };
+			// Balance (cold holds the braid): the Braidwalkers (340 HP) weave rows 2 and 3, so both rows carry a
+			// spitter pair; the Rimetoll at (2,3) chills row 2's bolts and pushes the lane back every 9s, and the
+			// row 3 Slowbend chills the other half of the braid. ~28.6 dps per lane clears each walker in ~12s and
+			// the Ferrier (420 HP) in ~15s. No sky glow at night: 500 covers 450 of drops.
+			T.Add(P);
+		}
+
 		return T;
 	}
 }
@@ -807,7 +1225,8 @@ namespace PrismData
 	{
 		static const TArray<EUnit> C = { EUnit::Glowbud, EUnit::Spitter, EUnit::Basalt, EUnit::Spark, EUnit::Rime, EUnit::Flare,
 			EUnit::Gulpvine, EUnit::Slamstone, EUnit::Cinderpod, EUnit::Mistcap, EUnit::Pebblesling,
-			EUnit::Tethervine, EUnit::TremorStake };
+			EUnit::Tethervine, EUnit::TremorStake, EUnit::Mendmoss, EUnit::Chordstone, EUnit::Gustbell,
+			EUnit::Splitbend, EUnit::Ardentbend, EUnit::Slowbend };
 		return C;
 	}
 
@@ -879,6 +1298,17 @@ namespace PrismData
 			D.Loadout = { 8, 2, 3, 9, 4 };
 			T.Add(D);
 		}
+		// Batch E: one trial for each new world, both on their own hazards
+		{
+			FTrialDef D = Mk(TEXT("t.cinderwake"), TEXT("Cinderwake"), TEXT("The Emberwaste vents run hot and the Slagmites come in twos. 12 waves."),
+				EBoard::Ember, ETrialWin::Waves, 12, { EEnemy::Slagmite, EEnemy::Braidwalker, EEnemy::Facetleech }, 30, FLinearColor(1.f, 0.4f, 0.15f));
+			T.Add(D);
+		}
+		{
+			FTrialDef D = Mk(TEXT("t.brokenspan"), TEXT("Broken Span"), TEXT("The Driftspan is missing columns and Gulfskippers jump the gaps. 12 waves."),
+				EBoard::Drift, ETrialWin::Waves, 12, { EEnemy::Gulfskipper, EEnemy::Ferrier, EEnemy::Shuntcaller }, 30, FLinearColor(0.55f, 0.8f, 1.f));
+			T.Add(D);
+		}
 		{
 			FTrialDef D = Mk(TEXT("t.prismfall"), TEXT("Prismfall"), TEXT("The Umbral Prism and its whole court. Opens after six trials."),
 				EBoard::Roof, ETrialWin::BossDown, 5, { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden, EEnemy::Stillcrust, EEnemy::Murkbloat }, 40, FLinearColor(0.6f, 0.4f, 0.9f));
@@ -910,6 +1340,24 @@ namespace PrismData
 			FTrialDef D = Mk(TEXT("c.mirrorglass"), TEXT("Mirrorglass"), TEXT("Every defender you set appears in the mirrored lane too - but the foes are not symmetric. 8 waves."),
 				EBoard::Day, ETrialWin::Waves, 8, {}, 20, FLinearColor(0.85f, 0.95f, 1.f));
 			D.Kind = ETrialKind::Curio; D.Curio = ECurio::Mirrorglass;
+			T.Add(D);
+		}
+		{
+			// Weavechain: one set ultimate, raised in as few card drops as the chain allows (the shortest
+			// chain is 6 drops and a glove fuse; 12 leaves room for one misstep and the glow it costs)
+			FTrialDef D = Mk(TEXT("c.weavechain"), TEXT("Weavechain"), TEXT("Raise a Lumenarch in 12 card drops or fewer before the clock runs out."),
+				EBoard::Day, ETrialWin::Timer, 300, {}, 20, FLinearColor(1.f, 0.9f, 0.55f));
+			D.Kind = ETrialKind::Curio; D.Curio = ECurio::Weavechain; D.StartGlow = 500; D.bNoItems = true;
+			D.Target = EUnit::Lumenarch; D.Par = 12;
+			D.Pool = { EEnemy::Murkling, EEnemy::Murkling, EEnemy::Shellback };
+			T.Add(D);
+		}
+		{
+			// Pylon Relay: a spark runs every lane in turn, snaking edge to edge; foes in its lane stall it
+			FTrialDef D = Mk(TEXT("c.pylonrelay"), TEXT("Pylon Relay"), TEXT("Walk a relay spark down every lane in turn. Foes in its lane stall it and drain it."),
+				EBoard::Day, ETrialWin::Timer, 300, {}, 20, FLinearColor(0.55f, 0.85f, 1.f));
+			D.Kind = ETrialKind::Curio; D.Curio = ECurio::PylonRelay;
+			D.Pool = { EEnemy::Murkling, EEnemy::Murkling, EEnemy::Shellback, EEnemy::Skitter };
 			T.Add(D);
 		}
 		return T;
@@ -989,6 +1437,53 @@ namespace PrismData
 			D.Escort = { EEnemy::Splitter, EEnemy::Chanter, EEnemy::Siphon, EEnemy::Surge, EEnemy::Warden };
 			B.Add(D);
 		}
+		// ---- world bosses (4..6). Escort slot k spawns when phase k opens (slot 0 on arrival); EEnemy::Count = no escort.
+		{
+			FBossDef D; D.Name = TEXT("Hollowsun"); D.Body = EEnemy::Hollowsun; D.HP = 4500.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(1.f, 0.78f, 0.35f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Eclipse, 2, 12.f, TEXT("Hollowsun eclipses the sky: two lanes go still!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::None, 0, 0.f, TEXT("Hollowsun's glare flushes a Skitter into the lanes!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Eclipse, PrismConst::Rows, 10.f, TEXT("Hollowsun swallows the whole sky!")));
+			D.Escort = { EEnemy::Count, EEnemy::Count, EEnemy::Skitter };   // only foes Hearth Gate already fields
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Lanternwyrm"); D.Body = EEnemy::Lanternwyrm; D.HP = 7500.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.45f, 1.f, 0.85f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Stride, 1, 1.f, TEXT("Lanternwyrm uncoils and strides to a new lane!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::Darken, 1, 10.f, TEXT("Lanternwyrm hoods its lanterns!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Stride, 2, 1.f, TEXT("Lanternwyrm strides twice, sealing its trail!")));
+			D.Escort = { EEnemy::Shellback, EEnemy::Shellback, EEnemy::Shellback };   // only foes Moonless March already fields
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Greyshroud"); D.Body = EEnemy::Greyshroud; D.HP = 10000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.82f, 0.86f, 0.9f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Shroud, 2, 14.f, TEXT("Greyshroud drags the fog closer!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::None, 0, 0.f, TEXT("Greyshroud sends Veilshades through the murk!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Shroud, 3, 12.f, TEXT("Greyshroud folds the field into mist!"), EBoardRule::Reverse, 1, 10.f));
+			D.Escort = { EEnemy::Count, EEnemy::Count, EEnemy::Veilshade, EEnemy::Veilshade };
+			B.Add(D);
+		}
+		// ---- content breadth world bosses (7, 8): each closes its world's last level
+		{
+			FBossDef D; D.Name = TEXT("Scoriarch"); D.Body = EEnemy::Scoriarch; D.HP = 9000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(1.f, 0.55f, 0.22f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Lock, 2, 10.f, TEXT("Scoriarch's heat welds two cards shut!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::None, 0, 0.f, TEXT("Scoriarch splits the crust: Slagmites crawl out!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Eclipse, 2, 10.f, TEXT("Scoriarch belches smoke over two lanes!")));
+			D.Escort = { EEnemy::Count, EEnemy::Count, EEnemy::Slagmite, EEnemy::Slagmite };   // only foes Furnace Crown already fields
+			B.Add(D);
+		}
+		{
+			FBossDef D; D.Name = TEXT("Spanbreaker"); D.Body = EEnemy::Spanbreaker; D.HP = 11000.f; D.Speed = 1.f;
+			D.Tint = FLinearColor(0.7f, 0.9f, 1.f); D.Scale = 1.f;
+			D.Phases.Add(Ph(0.70f, EBoardRule::Seal, 3, -1.f, TEXT("Spanbreaker cracks the causeway in its lane!")));
+			D.Phases.Add(Ph(0.45f, EBoardRule::Reverse, 1, 10.f, TEXT("Spanbreaker turns the current against a lane!")));
+			D.Phases.Add(Ph(0.20f, EBoardRule::Flood, 1, 15.f, TEXT("Spanbreaker calls the tide over the span!")));
+			D.Escort = { EEnemy::Count, EEnemy::Gulfskipper, EEnemy::Count, EEnemy::Gulfskipper };   // only foes The Last Span already fields
+			B.Add(D);
+		}
 		return B;
 	}
 
@@ -1004,6 +1499,19 @@ namespace PrismData
 		return P;
 	}
 
+	const TArray<int32>& PuzzleOrder()
+	{
+		// the pickers list riddles world by world; within a world they keep their authored order
+		static const TArray<int32> O = []()
+		{
+			TArray<int32> T;
+			for (int32 i = 0; i < Puzzles().Num(); ++i) T.Add(i);
+			T.StableSort([](int32 A, int32 B) { return (int32)Puzzles()[A].Board < (int32)Puzzles()[B].Board; });
+			return T;
+		}();
+		return O;
+	}
+
 	const FBoardDef& Board(EBoard B)
 	{
 		static const FBoardDef Defs[] = {
@@ -1012,6 +1520,8 @@ namespace PrismData
 			{ TEXT("Tidewater"),  TEXT("Flooded lanes need a raft (+25 glow)"), FLinearColor(0.3f, 0.75f, 1.f) },
 			{ TEXT("Greyveil"),   TEXT("Fog hides the far side of the field"),          FLinearColor(0.75f, 0.8f, 0.85f) },
 			{ TEXT("Slatecrown"), TEXT("Roof: no straight shooters on bare slate"), FLinearColor(0.95f, 0.5f, 0.35f) },
+			{ TEXT("Emberwaste"), TEXT("Vents flare on a timer and scorch what stands on them"), FLinearColor(1.f, 0.5f, 0.2f) },
+			{ TEXT("Driftspan"),  TEXT("Broken columns: no building there, but foes walk across"), FLinearColor(0.6f, 0.82f, 0.95f) },
 		};
 		const int32 I = FMath::Clamp((int32)B, 0, (int32)EBoard::Count - 1);
 		return Defs[I];
@@ -1035,9 +1545,9 @@ namespace PrismData
 			T.Add(Mk(TEXT("Floodmark"),      EBoard::Water, 14, 300.f, 7, 10, TEXT("High water, heavy waves.")));
 			T.Add(Mk(TEXT("Ashen Mist"),     EBoard::Fog,   12, 300.f, 8,  8, TEXT("You cannot see what is coming.")));
 			T.Add(Mk(TEXT("Veil Crossing"),  EBoard::Fog,   14, 300.f, 8, 12, TEXT("Listen for the march.")));
-			T.Add(Mk(TEXT("Blind Bastion"),  EBoard::Fog,   16, 300.f, 8, -1, TEXT("Hold the line in the murk.")));
-			T.Add(Mk(TEXT("Gutter Climb"),   EBoard::Roof,  14, 350.f, 8, -1, TEXT("Lob from the slates.")));
-			T.Add(Mk(TEXT("Chimney Row"),    EBoard::Roof,  16, 350.f, 8, -1, TEXT("Stack lobbers, wall the edge.")));
+			T.Add(Mk(TEXT("Blind Bastion"),  EBoard::Fog,   16, 300.f, 8, 13, TEXT("Hold the line in the murk.")));
+			T.Add(Mk(TEXT("Gutter Climb"),   EBoard::Roof,  14, 350.f, 8, 14, TEXT("Lob from the slates.")));
+			T.Add(Mk(TEXT("Chimney Row"),    EBoard::Roof,  16, 350.f, 8, 15, TEXT("Stack lobbers, wall the edge.")));
 			T.Add(Mk(TEXT("Crown of Slate"), EBoard::Roof,  20, 350.f, 8, -1, TEXT("The last stand of the Keep.")));
 			// ---- Ascent: appended after the fifteen, they open once Crown of Slate falls
 			FLevelDef Shard = Mk(TEXT("Shardfield"), EBoard::Day, 8, 300.f, 8, -1, TEXT("No glow here - the Shardstream deals your defenders."));
@@ -1060,10 +1570,92 @@ namespace PrismData
 			T[13].NewFoes.Add(EEnemy::Ebbrise);
 			T[14].NewFoes.Add(EEnemy::Broodmire);
 			T[16].NewFoes.Append({ EEnemy::Broodmire, EEnemy::Murkbloat, EEnemy::Veilshade });
+			// ---- content batch foes (appended to NewFoes only, so earlier foes keep their roll order)
+			T[7].NewFoes.Add(EEnemy::Brinecrawler);    // Silt Narrows: the first water-only foe
+			T[8].NewFoes.Add(EEnemy::Brinecrawler);
+			T[9].NewFoes.Add(EEnemy::Rootgnaw);        // Ashen Mist
+			T[12].NewFoes.Add(EEnemy::Kitewing);       // Gutter Climb
+			T[13].NewFoes.Add(EEnemy::Slingwretch);    // Chimney Row: stack lobbers
+			T[16].NewFoes.Add(EEnemy::Brinecrawler);   // The Drowned Gate
+			// world bosses on three boss-less campaign levels (each closes that level's last wave)
+			T[2].BossId = 4;    // Hearth Gate: Hollowsun
+			T[5].BossId = 5;    // Moonless March: Lanternwyrm
+			T[11].BossId = 6;   // Blind Bastion: Greyshroud
 			T[15].FinalWaveExtra = EEnemy::Gloomwright;   // Shardfield's last wave
 			T[17].FinalWaveExtra = EEnemy::Gloomwright;   // Crownfall's last (boss) wave
 			// Phase 4 recipe gates: clearing Day 6 / 9 / 12 / 15 / 18 opens P4 mask bits 0..4
 			T[5].RecipeGate = 1; T[8].RecipeGate = 2; T[11].RecipeGate = 3; T[14].RecipeGate = 4; T[17].RecipeGate = 5;
+			// ---- content breadth: two new worlds, appended after Crownfall (indices 18..29), opening in order
+			// Batch E: start glow is per level so the curve rises gently (each level adds at most one new foe or goal)
+			auto World = [&T, &Mk](const TCHAR* N, EBoard B, int32 W, float G, const TCHAR* Bl, EEnemy Foe)
+			{ FLevelDef D = Mk(N, B, W, G, 8, -1, Bl); D.NewFoes = { Foe }; T.Add(D); return T.Num() - 1; };
+			int32 I = World(TEXT("Cinder Steps"), EBoard::Ember, 10, 450.f, TEXT("Vents breathe fire on a timer. Build beside them, not on them."), EEnemy::Slagmite);
+			T[I].Vents = { FIntPoint(1, 3), FIntPoint(4, 5) };
+			T[I].Unlock = 16;   // Splitbend: the first refractor
+			I = World(TEXT("Ashvent Reach"), EBoard::Ember, 12, 300.f, TEXT("Three vents, three lanes. Watch for the glow before the flare."), EEnemy::Slagmite);
+			T[I].Vents = { FIntPoint(0, 4), FIntPoint(2, 2), FIntPoint(5, 4) };
+			I = World(TEXT("Kilnmouth"), EBoard::Ember, 12, 400.f, TEXT("Slagmites love the fire. Catch them between the vents."), EEnemy::Slagmite);
+			T[I].Vents = { FIntPoint(1, 2), FIntPoint(1, 6), FIntPoint(4, 2), FIntPoint(4, 6) };
+			T[I].NewFoes.Add(EEnemy::Braidwalker);   // content breadth: movement family (appended after the world foe)
+			I = World(TEXT("Slagfall Terrace"), EBoard::Ember, 14, 375.f, TEXT("The terrace smokes. Leave the vent cells bare."), EEnemy::Slagmite);
+			T[I].Vents = { FIntPoint(0, 3), FIntPoint(2, 5), FIntPoint(4, 3), FIntPoint(5, 1) };
+			T[I].NewFoes.Add(EEnemy::Braidwalker);   // repeat from Kilnmouth
+			T[I].NewFoes.Add(EEnemy::Facetleech);   // content breadth: weave-breaking family
+			T[I].Unlock = 17;   // Ardentbend
+			I = World(TEXT("Scorch Furrows"), EBoard::Ember, 14, 350.f, TEXT("Fire runs in furrows across the field."), EEnemy::Slagmite);
+			T[I].Vents = { FIntPoint(0, 5), FIntPoint(1, 2), FIntPoint(3, 4), FIntPoint(4, 1), FIntPoint(5, 6) };
+			T[I].NewFoes.Add(EEnemy::Unweaver);   // content breadth: weave-breaking family
+			T[I].NewFoes.Add(EEnemy::Facetleech);   // repeat
+			I = World(TEXT("Furnace Crown"), EBoard::Ember, 16, 400.f, TEXT("The furnace wakes. Something crowned in slag climbs out."), EEnemy::Slagmite);
+			T[I].Vents = { FIntPoint(0, 2), FIntPoint(1, 5), FIntPoint(2, 3), FIntPoint(3, 6), FIntPoint(4, 2), FIntPoint(5, 5) };
+			T[I].NewFoes.Add(EEnemy::Braidwalker);   // repeat: the finale mixes the world's cast
+			T[I].BossId = 7;   // Scoriarch
+			I = World(TEXT("Broken Pier"), EBoard::Drift, 10, 450.f, TEXT("The causeway is broken. Nothing stands on the gap, but the Murk walks over it."), EEnemy::Gulfskipper);
+			T[I].Broken = { 4 };
+			T[I].Unlock = 18;   // Slowbend
+			I = World(TEXT("Saltwind Span"), EBoard::Drift, 12, 400.f, TEXT("Two gaps split every lane in three."), EEnemy::Gulfskipper);
+			T[I].Broken = { 3, 6 };
+			T[I].NewFoes.Add(EEnemy::Ferrier);   // content breadth: movement family (appended after the world foe)
+			I = World(TEXT("Gullwrack Causeway"), EBoard::Drift, 12, 375.f, TEXT("Gulfskippers race the gaps. Hold the near side."), EEnemy::Gulfskipper);
+			T[I].Broken = { 5 };
+			T[I].NewFoes.Add(EEnemy::Braidwalker);   // content breadth: movement family (appended after the world foe)
+			T[I].NewFoes.Add(EEnemy::Shuntcaller);   // content breadth: weave-breaking family
+			I = World(TEXT("Tidebreak Arches"), EBoard::Drift, 14, 350.f, TEXT("A gap at the front and one at the back. Choose your halves."), EEnemy::Gulfskipper);
+			T[I].Broken = { 2, 6 };
+			T[I].NewFoes.Add(EEnemy::KeepsideDelver);   // content breadth: movement family (appended after the world foe)
+			T[I].NewFoes.Add(EEnemy::Facetleech);       // content breadth: weave-breaking family
+			T[I].NewFoes.Add(EEnemy::Ferrier);          // repeat
+			I = World(TEXT("Hollow Spans"), EBoard::Drift, 14, 250.f, TEXT("The middle of the span is gone. Hold both banks."), EEnemy::Gulfskipper);
+			T[I].Broken = { 3, 5 };
+			T[I].NewFoes.Add(EEnemy::Unweaver);   // content breadth: weave-breaking family
+			T[I].NewFoes.Add(EEnemy::Shuntcaller);      // repeat
+			T[I].NewFoes.Add(EEnemy::KeepsideDelver);   // repeat
+			I = World(TEXT("The Last Span"), EBoard::Drift, 16, 425.f, TEXT("The last whole span. Its breaker is coming to finish it."), EEnemy::Gulfskipper);
+			T[I].Broken = { 4, 6 };
+			T[I].BossId = 8;   // Spanbreaker
+			// Batch E: every new-world level without a card opens one alternate fusion route (gates 9..17; 6..8 stay shop-only).
+			// Each route's refractor card is won on or before the level that opens it (Splitbend 18, Ardentbend 21, Slowbend 24).
+			T[19].RecipeGate = 9;  T[20].RecipeGate = 10; T[22].RecipeGate = 11; T[23].RecipeGate = 12; T[25].RecipeGate = 13;
+			T[26].RecipeGate = 14; T[27].RecipeGate = 15; T[28].RecipeGate = 16; T[29].RecipeGate = 17;
+			// ---- content breadth: level objectives (two or three per world; never on the first level or a Shardstream level,
+			// and never doubling a Facet crest the level already asks for)
+			auto Goal = [&T](int32 Lv, ELevelGoal G, int32 V, FIntPoint Tile = FIntPoint(-1, -1)) { T[Lv].Goal = G; T[Lv].GoalValue = V; T[Lv].GoalTile = Tile; };
+			Goal(1,  ELevelGoal::Reliquary, 0, FIntPoint(2, 2));   // Clover Rise
+			Goal(2,  ELevelGoal::Cap, 14);                         // Hearth Gate
+			Goal(3,  ELevelGoal::Fusions, 2);                      // Lantern Moss
+			Goal(4,  ELevelGoal::Keep, 0);                         // Owl Hollow
+			Goal(6,  ELevelGoal::Fusions, 3);                      // Reed Ferry
+			Goal(7,  ELevelGoal::Keep, 0);                         // Silt Narrows
+			Goal(9,  ELevelGoal::Cap, 15);                         // Ashen Mist
+			Goal(10, ELevelGoal::Reliquary, 0, FIntPoint(1, 2));   // Veil Crossing
+			Goal(12, ELevelGoal::Fusions, 3);                      // Gutter Climb
+			Goal(13, ELevelGoal::Reliquary, 0, FIntPoint(3, 2));   // Chimney Row
+			Goal(19, ELevelGoal::NoProducers, 500);                // Ashvent Reach
+			Goal(20, ELevelGoal::Keep, 0);                         // Kilnmouth
+			Goal(22, ELevelGoal::Reliquary, 0, FIntPoint(2, 2));   // Scorch Furrows (clear of its vents)
+			Goal(25, ELevelGoal::Fusions, 3);                      // Saltwind Span
+			Goal(26, ELevelGoal::Keep, 0);                         // Gullwrack Causeway
+			Goal(28, ELevelGoal::NoProducers, 500);                // Hollow Spans
 			return T;
 		}();
 		return L;
@@ -1074,6 +1666,36 @@ namespace PrismData
 		static const TArray<int32> S = { 0, 1 };
 		return S;
 	}
+
+	FString GoalName(ELevelGoal G)
+	{
+		switch (G)
+		{
+		case ELevelGoal::Keep:        return TEXT("Unbroken Keep");
+		case ELevelGoal::Fusions:     return TEXT("Fusion quota");
+		case ELevelGoal::Reliquary:   return TEXT("Guard the Reliquary");
+		case ELevelGoal::Cap:         return TEXT("Defender cap");
+		case ELevelGoal::NoProducers: return TEXT("Lean stores");
+		default:                      return TEXT("Hold the waves");
+		}
+	}
+
+	FString GoalText(const FLevelDef& L)
+	{
+		switch (L.Goal)
+		{
+		case ELevelGoal::Keep:        return TEXT("No foe may reach the pylons");
+		case ELevelGoal::Fusions:     return FString::Printf(TEXT("Weave %d fusions before the last wave falls"), L.GoalValue);
+		case ELevelGoal::Reliquary:   return FString::Printf(TEXT("Guard the Reliquary in lane %d: no foe on foot may reach it"), L.GoalTile.X + 1);
+		case ELevelGoal::Cap:         return FString::Printf(TEXT("Field at most %d defenders at once"), L.GoalValue);
+		case ELevelGoal::NoProducers: return FString::Printf(TEXT("No glow producers: sky motes only, +%d starting glow"), L.GoalValue);
+		default:                      return FString::Printf(TEXT("Hold all %d waves"), L.Waves);
+		}
+	}
+
+	bool IsProducer(EUnit U) { return U != EUnit::None && Unit(U).GlowInterval > 0.f; }
+
+	bool GoalBarsUnit(const FLevelDef& L, EUnit U) { return L.Goal == ELevelGoal::NoProducers && IsProducer(U); }
 
 	// the P4 mask: file-static, set by the Director (0 until it does, so tests see only ungated recipes)
 	static uint32 GP4Mask = 0;
@@ -1126,6 +1748,7 @@ namespace PrismData
 		if (U >= EUnit::Prismstorm && U <= EUnit::Sunhaven) return 2;
 		if (U >= EUnit::Lumenarch && U <= EUnit::Quakespire) return 3;
 		if (U == EUnit::Hoarlight || U == EUnit::Cinderveil) return 2;   // Phase 4 triad results
+		if (U == EUnit::Skyweave || U == EUnit::Riftmortar) return 2;   // counter-fusion triad and apex
 		return 1;
 	}
 
@@ -1145,6 +1768,28 @@ namespace PrismData
 	}
 
 	int32 EffectiveCost(EUnit U) { return EffectiveCostDepth(U, 0); }
+
+	EUnit UnweaveInput(EUnit U)
+	{
+		// content breadth: an Unweaver leaves the cheapest ingredient of the route EffectiveCostDepth prices
+		if (U == EUnit::None || Tier(U) < 1) return EUnit::None;
+		EUnit In[3] = { EUnit::None, EUnit::None, EUnit::None };
+		bool bFound = false;
+		for (const FRecipe& R : Recipes())
+			if (R.Result == U && R.A != U && R.B != U) { In[0] = R.A; In[1] = R.B; bFound = true; break; }
+		if (!bFound)
+			for (const FTriad& T : Triads())
+				if (T.Result == U) { In[0] = T.A; In[1] = T.B; In[2] = T.Cat; bFound = true; break; }
+		EUnit Best = EUnit::None;
+		for (EUnit I : In)
+		{
+			if (I == EUnit::None || I == U) continue;
+			if (Best == EUnit::None) { Best = I; continue; }
+			const int32 Ci = EffectiveCost(I), Cb = EffectiveCost(Best);
+			if (Ci < Cb || (Ci == Cb && Unit(I).HP < Unit(Best).HP)) Best = I;
+		}
+		return Best;
+	}
 
 	int32 CodexEffectiveCost(int32 Idx, int32& OutA, int32& OutB, int32& OutCat, int32& OutFee)
 	{
@@ -1217,6 +1862,7 @@ namespace PrismData
 			{ EUnit::Glowbud, EUnit::Mistcap, EUnit::Rime, EUnit::Hoarlight, 7 },
 			{ EUnit::Flare, EUnit::Gulpvine, EUnit::Mistcap, EUnit::Cinderveil, 7 },
 			{ EUnit::Spark, EUnit::Slamstone, EUnit::Basalt, EUnit::Voltbarrier, 7 },
+			{ EUnit::Netwall, EUnit::Mistcap, EUnit::Spitter, EUnit::Skyweave, 8 },   // counter fusions (shop gate 8)
 		};
 		return T;
 	}
@@ -1277,7 +1923,8 @@ namespace PrismData
 	const TCHAR* CardKeyLabel(int32 CardIdx)
 	{
 		static const TCHAR* Labels[] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"),
-			TEXT("8"), TEXT("9"), TEXT("0"), TEXT("-"), TEXT("="), TEXT("Bk") };
+			TEXT("8"), TEXT("9"), TEXT("0"), TEXT("-"), TEXT("="), TEXT("Bk"), TEXT("["), TEXT("]"), TEXT("\\"),
+			TEXT(";"), TEXT("'"), TEXT(",") };
 		static_assert(UE_ARRAY_COUNT(Labels) == NumCardKeys, "one badge per card hotkey");
 		return (CardIdx >= 0 && CardIdx < (int32)UE_ARRAY_COUNT(Labels)) ? Labels[CardIdx] : TEXT("");
 	}
@@ -1341,11 +1988,168 @@ namespace PrismData
 		return bFirst ? 10 + 2 * LevelIdx : 3 + LevelIdx / 3;
 	}
 
+	// ---- Facet crests
+	const TArray<FCrestDef>& LevelCrests(int32 Level)
+	{
+		static const TArray<TArray<FCrestDef>> T = []
+		{
+			// Swift crests are sized from the wave clock: about when the last wave would land at the natural
+			// pace, plus a little, so a win inside it means calling a few waves early
+			auto Swift = [](int32 Lv) { const int32 W = Levels()[Lv].Waves; return ((16 + 30 * (W - 1) + 15 + 9) / 10) * 10; };
+			auto C = [](ECrest K, int32 V) { FCrestDef D; D.Kind = K; D.Value = V; return D; };
+			TArray<TArray<FCrestDef>> L;
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 8),  C(ECrest::Fusions, 1) });        // First Light
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 4),         C(ECrest::Cards, 3) });          // Clover Rise
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Fusions, 2),       C(ECrest::Combo, 5) });          // Hearth Gate (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 10), C(ECrest::Cards, 4) });          // Lantern Moss
+			L.Add({ C(ECrest::Combo, 5),    C(ECrest::Fusions, 2),       C(ECrest::Under, Swift(4)) });   // Owl Hollow
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 14), C(ECrest::Fusions, 3) });        // Moonless March (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Cards, 5),         C(ECrest::Combo, 5) });          // Reed Ferry
+			L.Add({ C(ECrest::MaxDefenders, 14), C(ECrest::Fusions, 3),  C(ECrest::Under, Swift(7)) });   // Silt Narrows
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 6),         C(ECrest::Cards, 5) });          // Floodmark
+			L.Add({ C(ECrest::BackClear, 5), C(ECrest::NoBreach, 0),     C(ECrest::Fusions, 3) });        // Ashen Mist (fog: stay back)
+			L.Add({ C(ECrest::BackClear, 6), C(ECrest::Combo, 6),        C(ECrest::Under, Swift(10)) });  // Veil Crossing
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::BackClear, 6),     C(ECrest::Fusions, 4) });        // Blind Bastion (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 16), C(ECrest::Cards, 6) });          // Gutter Climb
+			L.Add({ C(ECrest::Fusions, 4),  C(ECrest::Combo, 7),         C(ECrest::Under, Swift(13)) });  // Chimney Row
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 18), C(ECrest::Fusions, 5) });        // Crown of Slate
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Fusions, 3),       C(ECrest::Under, Swift(15)) });  // Shardfield (belt: no card pick)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Cards, 5),         C(ECrest::Fusions, 3) });        // The Drowned Gate (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 14), C(ECrest::Combo, 6) });          // Crownfall (belt, boss)
+			// ---- content breadth: Emberwaste (18..23), then Driftspan (24..29)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Fusions, 2),       C(ECrest::Cards, 5) });          // Cinder Steps
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 5),         C(ECrest::Under, Swift(19)) });  // Ashvent Reach
+			L.Add({ C(ECrest::MaxDefenders, 14), C(ECrest::Fusions, 3),  C(ECrest::Combo, 6) });          // Kilnmouth
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Cards, 5),         C(ECrest::Fusions, 3) });        // Slagfall Terrace
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 6),         C(ECrest::Under, Swift(22)) });  // Scorch Furrows
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 16), C(ECrest::Fusions, 4) });        // Furnace Crown (boss)
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Fusions, 2),       C(ECrest::Cards, 5) });          // Broken Pier
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 5),         C(ECrest::Under, Swift(25)) });  // Saltwind Span
+			L.Add({ C(ECrest::MaxDefenders, 14), C(ECrest::Fusions, 3),  C(ECrest::Combo, 6) });          // Gullwrack Causeway
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Cards, 5),         C(ECrest::Fusions, 3) });        // Tidebreak Arches
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::Combo, 6),         C(ECrest::Under, Swift(28)) });  // Hollow Spans
+			L.Add({ C(ECrest::NoBreach, 0), C(ECrest::MaxDefenders, 16), C(ECrest::Fusions, 4) });        // The Last Span (boss)
+			check(L.Num() == Levels().Num());
+			return L;
+		}();
+		static const TArray<FCrestDef> None;
+		return T.IsValidIndex(Level) ? T[Level] : None;
+	}
+
+	void BoardHazards(EBoard B, const FLevelDef* Level, int32 FieldCols, TArray<FIntPoint>& OutVents, TArray<int32>& OutBroken)
+	{
+		OutVents.Reset();
+		OutBroken.Reset();
+		const bool bOwn = Level && Level->Board == B;
+		auto ColOk = [FieldCols](int32 C) { return C >= 1 && C <= FieldCols - 2; };
+		if (B == EBoard::Ember)
+		{
+			// vents are (row, col); a board with no level layout (the --board flag) gets three
+			const TArray<FIntPoint> Def = { FIntPoint(1, 3), FIntPoint(4, 5), FIntPoint(2, 6) };
+			for (const FIntPoint& V : (bOwn && Level->Vents.Num() > 0) ? Level->Vents : Def)
+				if (V.X >= 0 && V.X < PrismConst::Rows && ColOk(V.Y)) OutVents.AddUnique(V);
+		}
+		else if (B == EBoard::Drift)
+		{
+			const TArray<int32> Def = { 4 };
+			for (int32 C : (bOwn && Level->Broken.Num() > 0) ? Level->Broken : Def)
+				if (ColOk(C)) OutBroken.AddUnique(C);
+			OutBroken.Sort();
+		}
+	}
+
+	int32 CrestTotal()
+	{
+		int32 N = 0;
+		for (int32 i = 0; i < Levels().Num(); ++i) N += LevelCrests(i).Num();
+		return N;
+	}
+
+	bool CrestMet(const FCrestDef& C, const FCrestRun& R)
+	{
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach:     return R.Breached == 0;
+		case ECrest::MaxDefenders: return R.PeakDefenders <= C.Value;
+		case ECrest::Fusions:      return R.Fusions >= C.Value;
+		case ECrest::Combo:        return R.PeakCombo >= C.Value;
+		case ECrest::Under:        return R.RunTime <= (float)C.Value;
+		case ECrest::Cards:        return R.CardsBrought > 0 && R.CardsBrought <= C.Value;
+		case ECrest::BackClear:    return R.MaxDefCol < C.Value;
+		default:                   return false;
+		}
+	}
+
+	bool CrestBroken(const FCrestDef& C, const FCrestRun& R)
+	{
+		// only the hold-type crests can be lost before the win; the reach-type ones stay open until it
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach: case ECrest::MaxDefenders: case ECrest::Under: case ECrest::Cards: case ECrest::BackClear:
+			return !CrestMet(C, R);
+		default: return false;
+		}
+	}
+
+	FString CrestText(const FCrestDef& C)
+	{
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach:     return TEXT("Untouched: no foe reaches a pylon");
+		case ECrest::MaxDefenders: return FString::Printf(TEXT("Lean keep: never more than %d defenders"), C.Value);
+		case ECrest::Fusions:      return FString::Printf(TEXT("Fuse %d time%s"), C.Value, C.Value == 1 ? TEXT("") : TEXT("s"));
+		case ECrest::Combo:        return FString::Printf(TEXT("Chain a %d-kill combo"), C.Value);
+		case ECrest::Under:        return FString::Printf(TEXT("Swift: win within %d:%02d"), C.Value / 60, C.Value % 60);
+		case ECrest::Cards:        return FString::Printf(TEXT("Travel light: bring %d cards or fewer"), C.Value);
+		case ECrest::BackClear:    return FString::Printf(TEXT("Hold back: no defender past column %d"), C.Value);
+		default:                   return FString();
+		}
+	}
+
+	FString CrestShort(const FCrestDef& C, const FCrestRun& R)
+	{
+		switch (C.Kind)
+		{
+		case ECrest::NoBreach:     return TEXT("Untouched");
+		case ECrest::MaxDefenders: return FString::Printf(TEXT("Lean %d/%d"), R.PeakDefenders, C.Value);
+		case ECrest::Fusions:      return FString::Printf(TEXT("Fuse %d/%d"), FMath::Min(R.Fusions, C.Value), C.Value);
+		case ECrest::Combo:        return FString::Printf(TEXT("Combo %d/%d"), FMath::Min(R.PeakCombo, C.Value), C.Value);
+		case ECrest::Under:        return FString::Printf(TEXT("Swift %d:%02d"), C.Value / 60, C.Value % 60);
+		case ECrest::Cards:        return FString::Printf(TEXT("Light %d/%d"), R.CardsBrought, C.Value);
+		case ECrest::BackClear:    return FString::Printf(TEXT("Back %d"), C.Value);
+		default:                   return FString();
+		}
+	}
+
+	uint8 CrestBits(int32 Level, const FCrestRun& R)
+	{
+		const TArray<FCrestDef>& Cs = LevelCrests(Level);
+		uint8 Bits = 0;
+		for (int32 i = 0; i < Cs.Num() && i < 8; ++i) if (CrestMet(Cs[i], R)) Bits |= (uint8)(1u << i);
+		return Bits;
+	}
+
+	TArray<int32> FoeCounters(EEnemy Type)
+	{
+		TArray<EUnit> Us;
+		switch (Type)
+		{
+		case EEnemy::Drifter: case EEnemy::Kitewing: case EEnemy::Brinecrawler: Us = { EUnit::Tethervine }; break;
+		case EEnemy::Burrower:                     Us = { EUnit::TremorStake }; break;
+		case EEnemy::Warden: case EEnemy::Slingwretch: Us = { EUnit::Pebblesling, EUnit::Mistcap }; break;
+		case EEnemy::Vaulter:                      Us = { EUnit::Basalt }; break;
+		default: break;
+		}
+		TArray<int32> Out;
+		for (EUnit U : Us) { const int32 Ci = CardUnits().Find(U); if (Ci != INDEX_NONE) Out.Add(Ci); }
+		return Out;
+	}
+
 	static const TCHAR* const MetaItemKeys[3] = { TEXT("item.lens"), TEXT("item.rind"), TEXT("item.quick") };
 
 	FString SerializeMeta(const FMeta& M)
 	{
-		FString S = FString::Printf(TEXT("version=1\nfacets=%d\n"), M.Facets);
+		FString S = FString::Printf(TEXT("version=2\nfacets=%d\n"), M.Facets);   // 2: SaveMeta ends the file with "end=1"
 		for (int32 k = 0; k < 3; ++k) S += FString::Printf(TEXT("%s=%d\n"), MetaItemKeys[k], M.Ranks[k]);
 		// Phase 4 difficulty marks, one line per marked level in level order ("mark.<idx>=<bits>")
 		TArray<int32> Lv;
@@ -1353,8 +2157,19 @@ namespace PrismData
 		Lv.Sort();
 		for (int32 L : Lv)
 			if (const uint8 Bits = M.Marks[L]) S += FString::Printf(TEXT("mark.%d=%d\n"), L, (int32)Bits);
+		// Facet crests and the defeat counts, one line per level in level order (only what is set)
+		TArray<int32> Cl;
+		M.Crests.GetKeys(Cl);
+		Cl.Sort();
+		for (int32 L : Cl)
+			if (const uint8 Bits = M.Crests[L]) S += FString::Printf(TEXT("crest.%d=%d\n"), L, (int32)Bits);
+		TArray<int32> Fl;
+		M.Fails.GetKeys(Fl);
+		Fl.Sort();
+		for (int32 L : Fl)
+			if (const int32 N = M.Fails[L]) S += FString::Printf(TEXT("fails.%d=%d\n"), L, N);
 		if (M.P4Bought) S += FString::Printf(TEXT("p4.bought=%u\n"), M.P4Bought);
-		if (M.MurkSeen) S += FString::Printf(TEXT("murk.seen=%u\n"), M.MurkSeen);
+		if (M.MurkSeen) S += FString::Printf(TEXT("murk.seen=%llu\n"), (unsigned long long)M.MurkSeen);
 		// the Geode (only what is set, so a save that never touched it reads as before)
 		const FGeode& G = M.Geode;
 		if (G.HighWater > 0) S += FString::Printf(TEXT("geode.hw=%lld\n"), (long long)G.HighWater);
@@ -1376,6 +2191,14 @@ namespace PrismData
 		Su.Sort([](EUnit A, EUnit B) { return (int32)A < (int32)B; });
 		for (EUnit U : Su)
 			if (!M.SkinSel[U].IsEmpty()) S += FString::Printf(TEXT("skin.sel.%d=%s\n"), (int32)U, *M.SkinSel[U]);
+		// batch C: the Daily streak and the Keepsakes earned (only what is set, so an older save reads as before)
+		if (M.DailyLast) S += FString::Printf(TEXT("daily.last=%d\n"), M.DailyLast);
+		if (M.DailyStreak) S += FString::Printf(TEXT("daily.streak=%d\n"), M.DailyStreak);
+		if (M.DailyPeak) S += FString::Printf(TEXT("daily.peak=%d\n"), M.DailyPeak);
+		if (M.DailyBest) S += FString::Printf(TEXT("daily.best=%d\n"), M.DailyBest);
+		if (M.DailyBestDate) S += FString::Printf(TEXT("daily.bestdate=%d\n"), M.DailyBestDate);
+		if (M.Keeps.Num()) S += FString::Printf(TEXT("keep=%s\n"), *FString::Join(M.Keeps, TEXT(",")));
+		if (M.bTutorialDone) S += TEXT("tutorial.done=1\n");   // the First Light guide: absent on an older save, which reads as not done
 		return S;
 	}
 
@@ -1478,15 +2301,45 @@ namespace PrismData
 				bAny = true;
 				continue;
 			}
+			if (Key == TEXT("keep"))
+			{
+				// earned Keepsake ids; an id no longer in the ledger is dropped
+				TArray<FString> Parts;
+				Val.ParseIntoArray(Parts, TEXT(","), true);
+				Out.Keeps.Reset();
+				for (FString& P : Parts)
+				{
+					P.TrimStartAndEndInline();
+					if (KeepsakeById(P)) Out.Keeps.AddUnique(P);
+				}
+				bAny = true;
+				continue;
+			}
+			if (Key.StartsWith(TEXT("daily."), ESearchCase::CaseSensitive))
+			{
+				// plain non-negative ints; a malformed value leaves the default
+				int64 N = 0;
+				if (!GeodeInt(Val, N)) continue;
+				const int32 C = (int32)FMath::Min<int64>(N, 99999999);
+				if (Key == TEXT("daily.last")) Out.DailyLast = C;
+				else if (Key == TEXT("daily.streak")) Out.DailyStreak = FMath::Min(C, 100000);
+				else if (Key == TEXT("daily.peak")) Out.DailyPeak = FMath::Min(C, 100000);
+				else if (Key == TEXT("daily.best")) Out.DailyBest = C;
+				else if (Key == TEXT("daily.bestdate")) Out.DailyBestDate = C;
+				else continue;
+				bAny = true;
+				continue;
+			}
 			if (Val.IsEmpty() || !Val.IsNumeric()) continue;
 			const int32 V = FCString::Atoi(*Val);
+			if (Key == TEXT("tutorial.done")) { Out.bTutorialDone = V > 0; bAny = true; continue; }
 			if (Key == TEXT("facets")) { Out.Facets = FMath::Max(0, V); bAny = true; continue; }
 			if (Key == TEXT("p4.bought") || Key == TEXT("murk.seen"))
 			{
 				// unsigned bitmasks; a negative or fractional value is ignored
 				if (Val.Contains(TEXT("-")) || Val.Contains(TEXT("."))) continue;
-				const uint32 Bits = (uint32)FMath::Clamp<int64>(FCString::Atoi64(*Val), 0, 0xFFFFFFFFll);
-				if (Key == TEXT("p4.bought")) Out.P4Bought = Bits; else Out.MurkSeen = Bits;
+				if (Key == TEXT("p4.bought")) Out.P4Bought = (uint32)FMath::Clamp<int64>(FCString::Atoi64(*Val), 0, 0xFFFFFFFFll);
+				else Out.MurkSeen = FCString::Strtoui64(*Val, nullptr, 10);   // one bit per EEnemy, up to 64
 				bAny = true;
 				continue;
 			}
@@ -1501,6 +2354,26 @@ namespace PrismData
 				// keep the full 4-bit value: bits 2 and 3 are the Shatterpoint and Blackglass marks
 				const uint8 Bits = (uint8)FMath::Clamp(V, 0, (1 << (int32)EDifficulty::Count) - 1);
 				if (Bits) Out.Marks.Add((int32)Li, Bits);
+				bAny = true;
+				continue;
+			}
+			if (Key.StartsWith(TEXT("crest."), ESearchCase::CaseSensitive) || Key.StartsWith(TEXT("fails."), ESearchCase::CaseSensitive))
+			{
+				// "crest.<idx>=<bits>" (three crests, so 0..7) and "fails.<idx>=<n>" (losses since the last win, 0..999)
+				const FString Idx = Key.Mid(6);
+				if (Idx.IsEmpty() || !Idx.IsNumeric() || Idx.Contains(TEXT("-")) || Idx.Contains(TEXT("."))) continue;
+				const int64 Li = FCString::Atoi64(*Idx);
+				if (Li < 0 || Li >= Levels().Num()) continue;
+				if (Key[0] == TEXT('c'))
+				{
+					const uint8 Bits = (uint8)FMath::Clamp(V, 0, (1 << CrestsPerLevel) - 1);
+					if (Bits) Out.Crests.Add((int32)Li, Bits);
+				}
+				else
+				{
+					const int32 N = FMath::Clamp(V, 0, 999);
+					if (N) Out.Fails.Add((int32)Li, N);
+				}
 				bAny = true;
 				continue;
 			}
@@ -1639,6 +2512,7 @@ namespace PrismData
 		Add(TEXT("s.bud.dawn"),   EUnit::Glowbud,      TEXT("Dawnquartz Bud"),     L(1.00f, 0.55f, 0.62f), L(0.55f, 0.35f, 0.18f), L(1.f, 0.75f, 0.8f),   2, ESkinSrc::Geode,  0,  0);
 		Add(TEXT("s.bud.moon"),   EUnit::Glowbud,      TEXT("Moonstone Bud"),      L(0.78f, 0.84f, 0.98f), L(0.22f, 0.30f, 0.45f), L(0.85f, 0.9f, 1.f),   1, ESkinSrc::Facets, 40, 0);
 		Add(TEXT("s.bas.jade"),   EUnit::Basalt,       TEXT("Jadeback"),           L(0.12f, 0.42f, 0.28f), L(0.55f, 0.85f, 0.62f), L(0.4f, 0.9f, 0.6f),   2, ESkinSrc::Geode,  0,  4);
+		Add(TEXT("s.bas.alm"),    EUnit::Basalt,       TEXT("Almanac Basalt"),     L(0.86f, 0.80f, 0.66f), L(0.98f, 0.82f, 0.35f), L(1.f, 0.9f, 0.55f),   3, ESkinSrc::Feat,   0,  4);
 		Add(TEXT("s.spk.vio"),    EUnit::Spark,        TEXT("Violet Arc"),         L(0.48f, 0.22f, 1.00f), L(0.20f, 0.12f, 0.35f), L(0.6f, 0.4f, 1.f),    1, ESkinSrc::Geode,  0,  3);
 		Add(TEXT("s.rime.opal"),  EUnit::Rime,         TEXT("Glacier Opal"),       L(0.70f, 0.98f, 0.92f), L(0.55f, 0.35f, 0.70f), L(0.75f, 1.f, 0.95f),  2, ESkinSrc::Geode,  0,  2);
 		Add(TEXT("s.flr.garnet"), EUnit::Flare,        TEXT("Garnet Flare"),       L(0.62f, 0.04f, 0.14f), L(1.00f, 0.45f, 0.35f), L(0.9f, 0.2f, 0.3f),   1, ESkinSrc::Geode,  0,  1);
@@ -1673,28 +2547,24 @@ namespace PrismData
 		for (const FSkinDef& S : Skins()) if (S.Unit == U) Out.Add(&S);
 	}
 
+	// a feat is the rule of the Keepsake that carries its key, read with no run and no lifetime records
+	static const FKeepDef* FeatKeep(int32 Key)
+	{
+		if (Key < 0) return nullptr;
+		for (const FKeepDef& K : Keepsakes()) if (K.FeatKey == Key) return &K;
+		return nullptr;
+	}
+
 	bool FeatMet(int32 Key, const FFeatInputs& In)
 	{
-		switch (Key)
-		{
-		case 0: return In.Discovered >= 20;
-		case 1: return In.VigilBest >= 20;
-		case 2: return (In.LastLevelMarks & ((1u << (int32)EDifficulty::Veteran) | (1u << (int32)EDifficulty::Merciless))) != 0;
-		case 3: return In.UltTotal > 0 && In.UltDiscovered >= In.UltTotal;
-		default: return false;
-		}
+		const FKeepDef* K = FeatKeep(Key);
+		return K && K->Met(FRecords(), In, FKeepRun());
 	}
 
 	const TCHAR* FeatText(int32 Key)
 	{
-		switch (Key)
-		{
-		case 0: return TEXT("discover 20 recipes");
-		case 1: return TEXT("reach watch 20 in the Vigil");
-		case 2: return TEXT("clear the last level on Shatterpoint");
-		case 3: return TEXT("discover every ultimate recipe");
-		default: return TEXT("");
-		}
+		const FKeepDef* K = FeatKeep(Key);
+		return K ? *K->Text : TEXT("");
 	}
 
 	bool SkinOwned(const FSkinDef& S, const TArray<FString>& Bought, const FGeode& G, const FFeatInputs& In, bool bReveal)
@@ -1716,6 +2586,159 @@ namespace PrismData
 			const FSkinDef* S = SkinById(It->Value);
 			if (!S || S->Unit != It->Key || !SkinOwned(*S, M.SkinsOwned, M.Geode, In)) It.RemoveCurrent();
 		}
+	}
+
+	// ---- batch C: the Daily streak
+	static bool DayParts(int32 Day, int32& Y, int32& Mo, int32& D)
+	{
+		Y = Day / 10000; Mo = (Day / 100) % 100; D = Day % 100;
+		return Y >= 1 && Y <= 9999 && Mo >= 1 && Mo <= 12 && D >= 1 && D <= FDateTime::DaysInMonth(Y, Mo);
+	}
+
+	int32 DailyPrevDay(int32 Day)
+	{
+		int32 Y, Mo, D;
+		if (!DayParts(Day, Y, Mo, D) || (Y == 1 && Mo == 1 && D == 1)) return 0;
+		const FDateTime P = FDateTime(Y, Mo, D) - FTimespan::FromDays(1);
+		return P.GetYear() * 10000 + P.GetMonth() * 100 + P.GetDay();
+	}
+
+	int32 DailyStreakNow(const FMeta& M, int32 Today)
+	{
+		if (M.DailyLast <= 0) return 0;
+		return (M.DailyLast == Today || M.DailyLast == DailyPrevDay(Today)) ? M.DailyStreak : 0;
+	}
+
+	int32 DailyWin(FMeta& M, int32 Today, bool& bOutMilestone)
+	{
+		bOutMilestone = false;
+		int32 Y, Mo, D;
+		if (!DayParts(Today, Y, Mo, D) || M.DailyLast >= Today) return 0;   // the same day, or a day older than the last win, pays nothing
+		M.DailyStreak = (M.DailyLast > 0 && M.DailyLast == DailyPrevDay(Today)) ? M.DailyStreak + 1 : 1;
+		M.DailyLast = Today;
+		M.DailyPeak = FMath::Max(M.DailyPeak, M.DailyStreak);
+		for (int32 Ms : DailyMilestones)
+			if (M.DailyStreak == Ms && GeodeAddNodule(M.Geode, Today % GeodeHues, FString::Printf(TEXT("D%d"), Today))) bOutMilestone = true;
+		return DailyBaseFacets + FMath::Min(M.DailyStreak, DailyStreakCap);
+	}
+
+	// ---- batch C: lifetime records
+	FString SerializeRecords(const FRecords& R)
+	{
+		FString S = FString::Printf(TEXT("records=1\nruns=%d\n"), R.Runs);
+		for (int32 i = 0; i < FRecords::Modes; ++i) if (R.Wins[i]) S += FString::Printf(TEXT("wins.%d=%d\n"), i, R.Wins[i]);
+		if (R.DailyWins) S += FString::Printf(TEXT("dailywins=%d\n"), R.DailyWins);
+		for (int32 i = 0; i < (int32)EEnemy::Count; ++i) if (R.Kills[i]) S += FString::Printf(TEXT("kills.%d=%d\n"), i, R.Kills[i]);
+		for (int32 i = 0; i < 4; ++i) if (R.Fuse[i]) S += FString::Printf(TEXT("fuse.%d=%d\n"), i, R.Fuse[i]);
+		if (R.Motes) S += FString::Printf(TEXT("motes=%d\n"), R.Motes);
+		if (R.Glow) S += FString::Printf(TEXT("glow=%lld\n"), (long long)R.Glow);
+		if (R.Pylons) S += FString::Printf(TEXT("pylons=%d\n"), R.Pylons);
+		if (R.PlaySeconds) S += FString::Printf(TEXT("playsec=%d\n"), R.PlaySeconds);
+		if (R.BestCombo) S += FString::Printf(TEXT("combo=%d\n"), R.BestCombo);
+		return S;
+	}
+
+	bool ParseRecords(const FString& Text, FRecords& Out)
+	{
+		bool bAny = false;
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		constexpr int64 Cap = 2000000000;
+		for (const FString& Raw : Lines)
+		{
+			FString Key, Val;
+			if (!Raw.TrimStartAndEnd().Split(TEXT("="), &Key, &Val)) continue;
+			Key.TrimStartAndEndInline(); Val.TrimStartAndEndInline();
+			int64 N = 0;
+			if (!GeodeInt(Val, N)) continue;   // negative, fractional or junk: the default stays
+			const int32 C = (int32)FMath::Min(N, Cap);
+			// "<prefix><index>" keys, the index a plain int below Max
+			auto Indexed = [&Key](const TCHAR* Prefix, int32 Max, int32& OutI)
+			{
+				const FString P(Prefix);
+				if (!Key.StartsWith(P, ESearchCase::CaseSensitive)) return false;
+				int64 I = 0;
+				if (!GeodeInt(Key.Mid(P.Len()), I) || I >= Max) { OutI = -1; return true; }
+				OutI = (int32)I;
+				return true;
+			};
+			int32 Ix = -1;
+			if (Key == TEXT("records")) continue;
+			else if (Key == TEXT("runs")) Out.Runs = C;
+			else if (Key == TEXT("dailywins")) Out.DailyWins = C;
+			else if (Key == TEXT("motes")) Out.Motes = C;
+			else if (Key == TEXT("glow")) Out.Glow = FMath::Min<int64>(N, 1000000000000000ll);
+			else if (Key == TEXT("pylons")) Out.Pylons = C;
+			else if (Key == TEXT("playsec")) Out.PlaySeconds = C;
+			else if (Key == TEXT("combo")) Out.BestCombo = C;
+			else if (Indexed(TEXT("wins."), FRecords::Modes, Ix)) { if (Ix < 0) continue; Out.Wins[Ix] = C; }
+			else if (Indexed(TEXT("kills."), (int32)EEnemy::Count, Ix)) { if (Ix < 0) continue; Out.Kills[Ix] = C; }
+			else if (Indexed(TEXT("fuse."), 4, Ix)) { if (Ix < 0) continue; Out.Fuse[Ix] = C; }
+			else continue;
+			bAny = true;
+		}
+		return bAny;
+	}
+
+	// ---- batch C: the Keepsakes ledger. FKeepRun.Mode follows EMode: 0 Standard, 1 BossRush, 2 Endless, 3 Puzzle,
+	// 4 Survival (the Vigil), 5 Trial
+	const TArray<FKeepDef>& Keepsakes()
+	{
+		static TArray<FKeepDef> T;
+		if (T.Num()) return T;
+		using FRule = TFunction<bool(const FRecords&, const FFeatInputs&, const FKeepRun&)>;
+		auto Add = [&](const TCHAR* Id, const TCHAR* Name, const TCHAR* Text, int32 Reward, FRule Met, int32 FeatKey = -1)
+		{
+			FKeepDef K; K.Id = Id; K.Name = Name; K.Text = Text; K.Reward = Reward; K.FeatKey = FeatKey; K.Met = MoveTemp(Met);
+			T.Add(MoveTemp(K));
+		};
+		using R_ = const FRecords&; using I_ = const FFeatInputs&; using K_ = const FKeepRun&;
+		// lifetime totals
+		Add(TEXT("k.first"),   TEXT("First Light"),     TEXT("win any run"),                5,  [](R_ R, I_, K_) { return R.TotalWins() >= 1; });
+		Add(TEXT("k.runs"),    TEXT("Old Hand"),        TEXT("finish 50 runs"),             10, [](R_ R, I_, K_) { return R.Runs >= 50; });
+		Add(TEXT("k.wins"),    TEXT("Steady Keeper"),   TEXT("win 25 runs"),                15, [](R_ R, I_, K_) { return R.TotalWins() >= 25; });
+		Add(TEXT("k.kill1"),   TEXT("Murkbane"),        TEXT("clear 1,000 foes"),           10, [](R_ R, I_, K_) { return R.TotalKills() >= 1000; });
+		Add(TEXT("k.kill2"),   TEXT("Tide Breaker"),    TEXT("clear 10,000 foes"),          25, [](R_ R, I_, K_) { return R.TotalKills() >= 10000; });
+		Add(TEXT("k.kinds"),   TEXT("Many Shades"),     TEXT("clear 15 kinds of foe"),      15, [](R_ R, I_, K_) { return R.KillKinds() >= 15; });
+		Add(TEXT("k.fuse"),    TEXT("Joiner"),          TEXT("fuse 50 times"),              10, [](R_ R, I_, K_) { return R.Fuse[1] + R.Fuse[2] + R.Fuse[3] >= 50; });
+		Add(TEXT("k.apex"),    TEXT("Prismwright"),     TEXT("fuse 25 apex defenders"),     15, [](R_ R, I_, K_) { return R.Fuse[2] >= 25; });
+		Add(TEXT("k.ult"),     TEXT("Crownsmith"),      TEXT("fuse 10 ultimates"),          20, [](R_ R, I_, K_) { return R.Fuse[3] >= 10; });
+		Add(TEXT("k.motes"),   TEXT("Mote Gatherer"),   TEXT("collect 500 glow motes"),     10, [](R_ R, I_, K_) { return R.Motes >= 500; });
+		Add(TEXT("k.time"),    TEXT("Long Watch"),      TEXT("play for 10 hours"),          20, [](R_ R, I_, K_) { return R.PlaySeconds >= 36000; });
+		Add(TEXT("k.combo"),   TEXT("Chain Song"),      TEXT("reach a 30 combo"),           10, [](R_ R, I_, K_) { return R.BestCombo >= 30; });
+		Add(TEXT("k.trials"),  TEXT("Trial Proven"),    TEXT("win 5 trial runs"),           15, [](R_ R, I_, K_) { return R.Wins[5] >= 5; });
+		Add(TEXT("k.riddle"),  TEXT("Riddle Cutter"),   TEXT("solve 10 puzzle boards"),     15, [](R_ R, I_, K_) { return R.Wins[3] >= 10; });
+		// the Daily
+		Add(TEXT("k.dawn"),    TEXT("Dawn Caller"),     TEXT("win a Daily"),                5,  [](R_ R, I_, K_) { return R.DailyWins >= 1; });
+		Add(TEXT("k.seven"),   TEXT("Sevenfold"),       TEXT("reach a 7-day Daily streak"), 15, [](R_, I_ In, K_) { return In.DailyPeak >= 7; });
+		// the skin feats (each Feat skin's Key names one of these)
+		Add(TEXT("k.recipes"), TEXT("Recipe Keeper"),   TEXT("discover 20 recipes"),        10, [](R_, I_ In, K_) { return In.Discovered >= 20; }, 0);
+		Add(TEXT("k.watch"),   TEXT("Watchfire"),       TEXT("reach watch 20 in the Vigil"), 15, [](R_, I_ In, K_) { return In.VigilBest >= 20; }, 1);
+		Add(TEXT("k.shatter"), TEXT("Shatterproof"),    TEXT("clear Crownfall on Shatterpoint"), 20, [](R_, I_ In, K_)
+			{ return (In.LastLevelMarks & ((1u << (int32)EDifficulty::Veteran) | (1u << (int32)EDifficulty::Merciless))) != 0; }, 2);
+		Add(TEXT("k.spectrum"),TEXT("Full Spectrum"),   TEXT("discover every ultimate recipe"), 25, [](R_, I_ In, K_) { return In.UltTotal > 0 && In.UltDiscovered >= In.UltTotal; }, 3);
+		Add(TEXT("k.almanac"), TEXT("Almanac Keeper"),  TEXT("reach a 30-day Daily streak"), 30, [](R_, I_ In, K_) { return In.DailyPeak >= 30; }, 4);
+		Add(TEXT("k.crests"),  TEXT("Crest Collector"), TEXT("earn 27 Facet crests"),       20, [](R_, I_ In, K_) { return In.CrestsEarned >= 27; });
+		// a single run
+		Add(TEXT("k.hearth"),  TEXT("Hearthwarden"),    TEXT("win a standard run with every pylon standing"), 10, [](R_, I_, K_ K)
+			{ return K.bEnded && K.bWon && K.Mode == 0 && K.Pylons == 0; });
+		Add(TEXT("k.vigil"),   TEXT("Unbroken Watch"),  TEXT("reach watch 10 in the Vigil"), 10, [](R_, I_, K_ K) { return K.bEnded && K.Mode == 4 && K.Watch >= 10; });
+		Add(TEXT("k.lean"),    TEXT("Lean Kit"),        TEXT("win a campaign level with 4 or fewer cards"), 15, [](R_, I_, K_ K)
+			{ return K.bEnded && K.bWon && !K.bBoon && K.Level >= 0 && K.C.CardsBrought > 0 && K.C.CardsBrought <= 4; });
+		Add(TEXT("k.black"),   TEXT("Blackglass Nerve"), TEXT("win a campaign level on Blackglass"), 25, [](R_, I_, K_ K)
+			{ return K.bEnded && K.bWon && !K.bBoon && K.Level >= 0 && K.Diff == (uint8)EDifficulty::Merciless; });
+		Add(TEXT("k.kiln"),    TEXT("Kiln Rush"),       TEXT("fuse 8 times in one run"),    10, [](R_, I_, K_ K) { return K.bEnded && K.C.Fusions >= 8; });
+		Add(TEXT("k.ranks"),   TEXT("Full Ranks"),      TEXT("field 30 defenders at once"), 10, [](R_, I_, K_ K) { return K.bEnded && K.C.PeakDefenders >= 30; });
+		Add(TEXT("k.deep"),    TEXT("Beyond the Map"),  TEXT("reach wave 30 in Endless"),   20, [](R_, I_, K_ K) { return K.bEnded && K.Mode == 2 && K.Wave >= 30; });
+		Add(TEXT("k.wide"),    TEXT("Wide Horizon"),    TEXT("win a Frontier run"),         15, [](R_, I_, K_ K) { return K.bEnded && K.bWon && K.bFrontier; });
+		return T;
+	}
+
+	const FKeepDef* KeepsakeById(const FString& Id)
+	{
+		if (Id.IsEmpty()) return nullptr;
+		for (const FKeepDef& K : Keepsakes()) if (K.Id == Id) return &K;
+		return nullptr;
 	}
 
 	FString SerializeModes(const FModesSave& M)
@@ -1786,7 +2809,7 @@ namespace PrismData
 		{
 		case 0: return U.Bolts > 0 || U.SprayDamage > 0.f || U.SlamDamage > 0.f || U.ContactDps > 0.f || U.BlastDamage > 0.f;
 		case 1: return true;
-		case 2: return U.FireInterval > 0.f || U.SlamInterval > 0.f || U.GlowInterval > 0.f;
+		case 2: return U.FireInterval > 0.f || U.SlamInterval > 0.f || U.GlowInterval > 0.f || U.PushInterval > 0.f;
 		default: return false;
 		}
 	}

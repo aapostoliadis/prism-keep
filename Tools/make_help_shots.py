@@ -1,8 +1,11 @@
 """Make the how-to-play pictures from real frames of the game.
 
 1. The game stages four moments of a run and saves full 1280x720 frames:
-       Build/Windows/Game.exe --help-shots Saved/HelpShotsRaw
-   (pass --capture to this script to run that step for you; it exits by itself)
+       Build/Windows/Game.exe --help-shots=<app>/Saved/HelpShotsRaw
+   (pass --capture to this script to run that step for you; it exits by itself).
+   The folder is always passed as an absolute path, so the frames land in this app's
+   Saved/HelpShotsRaw whatever folder the game starts in, and the game captures from a
+   fixed, fully unlocked profile held in memory (it neither reads nor writes the real save).
 2. This script crops each frame to the part the guide page talks about and writes
    Content/HelpShots/<name>_1x.png (sized for a 1280x720 screen) and _2x.png
    (the crop at full captured resolution, used on larger screens).
@@ -12,6 +15,7 @@ Run from the app folder:  python -X utf8 Tools/make_help_shots.py [--capture]
 import os
 import subprocess
 import sys
+import time
 
 from PIL import Image
 
@@ -49,7 +53,21 @@ def save(img, name):
 def main():
     if "--capture" in sys.argv:
         exe = os.path.join(APP, "Build", "Windows", "Game.exe")
-        subprocess.run([exe, "--help-shots", RAW, "-stdout"], check=True, timeout=600)
+        started = time.time()
+        game = subprocess.Popen([exe, f"--help-shots={RAW}", "-stdout"], cwd=APP)
+        try:
+            code = game.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            # Game.exe is a launcher: the real game runs as its child, so end the whole tree
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(game.pid)], capture_output=True)
+            sys.exit("help-shots: the game did not finish within 10 minutes and was stopped")
+        if code != 0:
+            sys.exit(f"help-shots: the game exited with code {code}")
+        stale = [i for i in range(1, 5)
+                 if not os.path.exists(os.path.join(RAW, f"raw{i}.png"))
+                 or os.path.getmtime(os.path.join(RAW, f"raw{i}.png")) < started - 1]
+        if stale:
+            sys.exit(f"the game did not write fresh frames {stale} to {RAW}")
     os.makedirs(OUT, exist_ok=True)
     frames = {}
     for i in range(1, 5):

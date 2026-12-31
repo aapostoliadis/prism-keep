@@ -39,6 +39,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	const FVector2D M(X, Y);
 	// Shift+drop forces a rank-up where a same-card drop would otherwise fuse (sampled before hover and click)
 	D->bForceRankHeld = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+	D->bInspectHeld = IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt);   // Alt opens the field inspector at once
 	if (bMouse) D->HandleHover(M);
 	if (bMouse && WasInputKeyJustPressed(EKeys::LeftMouseButton)) D->HandleClick(M);
 
@@ -86,6 +87,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P)) D->TogglePause();
 		if (WasInputKeyJustPressed(EKeys::N)) D->ToggleMusic();
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
+		// the last page on the title: Enter replays the First Light guide
+		if (WasInputKeyJustPressed(EKeys::Enter) && D->Phase == EPhase::Title && D->HelpPage == APrismDirector::HelpPages - 1) D->ReplayTutorial();
 		return;
 	}
 	if (D->bScores)
@@ -96,8 +99,9 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (D->bGraphics)
 	{
-		// the graphics picker: 1 Ultra, 2 Medium, 3 Low, or close it
-		const int32 Pick = WasInputKeyJustPressed(EKeys::One) ? APrismDirector::GfxUltra
+		// the graphics picker: 1 Ultra, 2 Medium, 3 Low (on its Graphics tab), Tab flips Graphics / Comfort, or close it
+		if (WasInputKeyJustPressed(EKeys::Tab)) { D->SetOptionsTab(1 - D->OptionsTab); return; }
+		const int32 Pick = D->OptionsTab != 0 ? -1 : WasInputKeyJustPressed(EKeys::One) ? APrismDirector::GfxUltra
 			: WasInputKeyJustPressed(EKeys::Two) ? APrismDirector::GfxMedium
 			: WasInputKeyJustPressed(EKeys::Three) ? APrismDirector::GfxLow : -1;
 		if (Pick >= 0) { D->SetGraphics(Pick); D->bGraphics = false; }
@@ -117,11 +121,14 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (D->bPuzzle)
 	{
-		// the board picker: number keys 1..N start that board, or close it
+		// the board picker: the wheel (or Up / Down) scrolls the list, number keys 1..N start a visible row, or close it
+		if (WasInputKeyJustPressed(EKeys::MouseScrollUp) || WasInputKeyJustPressed(EKeys::Up)) D->ScrollPuzzles(-1);
+		if (WasInputKeyJustPressed(EKeys::MouseScrollDown) || WasInputKeyJustPressed(EKeys::Down)) D->ScrollPuzzles(+1);
 		const FKey Nums[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
-		const int32 N = FMath::Min((int32)UE_ARRAY_COUNT(Nums), PrismData::Puzzles().Num());
+		const TArray<int32>& Order = PrismData::PuzzleOrder();
+		const int32 N = FMath::Min((int32)UE_ARRAY_COUNT(Nums), (int32)APrismDirector::PuzzleRowsVisible);
 		for (int32 i = 0; i < N; ++i)
-			if (WasInputKeyJustPressed(Nums[i])) { D->bPuzzle = false; D->StartPuzzle(i); return; }
+			if (WasInputKeyJustPressed(Nums[i]) && Order.IsValidIndex(D->PuzzleScroll + i)) { D->bPuzzle = false; D->StartPuzzle(Order[D->PuzzleScroll + i]); return; }
 		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->TogglePuzzle();
 		return;
 	}
@@ -133,6 +140,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		else if (WasInputKeyJustPressed(EKeys::Three)) D->BuyItem(2);
 		else if (WasInputKeyJustPressed(EKeys::Four)) D->BuyRecipeGate(0);
 		else if (WasInputKeyJustPressed(EKeys::Five)) D->BuyRecipeGate(1);
+		else if (WasInputKeyJustPressed(EKeys::Six)) D->BuyRecipeGate(2);
 		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::K) || WasInputKeyJustPressed(EKeys::SpaceBar)) D->ToggleShop();
 		return;
 	}
@@ -200,6 +208,7 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::Y) && D->Phase == EPhase::Title) { D->StartVigil(); return; }   // Y starts the Vigil straight from the title
 	if (WasInputKeyJustPressed(EKeys::G) && D->Phase == EPhase::Title) { D->ToggleGeode(); return; }   // G opens the Geode (in a run G is autocollect)
 	if (WasInputKeyJustPressed(EKeys::A) && D->Phase == EPhase::Title) { D->ToggleWardrobe(); return; }   // A opens the Wardrobe (skins)
+	if (WasInputKeyJustPressed(EKeys::Enter) && D->Phase == EPhase::Title) { D->TitleEnter(); return; }   // a fresh profile: straight into the guided First Light
 	if (WasInputKeyJustPressed(EKeys::L)) D->ToggleGraphics();
 	if (WasInputKeyJustPressed(EKeys::S)) D->ToggleScores();
 	if (WasInputKeyJustPressed(EKeys::D) && D->Phase == EPhase::Title) D->ToggleDifficulty();
@@ -212,7 +221,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::SpaceBar)) D->CallNextWave();
 
 	const FKey Cards[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
-		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals, EKeys::BackSpace };
+		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals, EKeys::BackSpace,
+		EKeys::LeftBracket, EKeys::RightBracket, EKeys::Backslash, EKeys::Semicolon, EKeys::Apostrophe, EKeys::Comma };
 	static_assert(UE_ARRAY_COUNT(Cards) == PrismData::NumCardKeys, "card hotkeys must match PrismData::CardKeyLabel");
 	if (D->bRespite && D->Phase == EPhase::Playing && !D->bRespiteCount && !D->bPaused)
 	{
@@ -229,6 +239,8 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::V)) D->ToggleSfx();
 		return;
 	}
+	// K skips the First Light guide (on the title K is the Facet Shop, above)
+	if (D->CoachStep >= 0 && D->Phase == EPhase::Playing && !D->bPaused && WasInputKeyJustPressed(EKeys::K)) { D->SkipCoach(); return; }
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Cards); ++i)
 		if (WasInputKeyJustPressed(Cards[i])) D->HandleKeyCard(i);
 
@@ -241,7 +253,9 @@ void APrismPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)) D->TogglePause();
 	else if (WasInputKeyJustPressed(EKeys::R)) D->RequestRestart();   // asks first while a run is in progress
 	else if (WasInputKeyJustPressed(EKeys::M) && D->Phase != EPhase::Title) D->RequestMenu();   // on the title M is the mutator key
-	if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
+	// Tab while a New Murk card shows opens that foe's bestiary page; otherwise Tab / B toggle the Codex
+	if (WasInputKeyJustPressed(EKeys::Tab) && D->OpenFoeCallout()) {}
+	else if (WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::B)) D->ToggleBook();
 	if (WasInputKeyJustPressed(EKeys::F))
 		D->StepSpeed(IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? -1 : +1);
 	if (WasInputKeyJustPressed(EKeys::T)) D->ToggleSlowMo();

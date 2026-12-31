@@ -13,7 +13,8 @@ enum class ESfx : uint8
 };
 
 // Music tracks. A "Surge" layer (extra drums and a lead) can ride on top of the battle theme.
-enum class EMusic : uint8 { None, Title, Battle };
+// Ember and Drift are the Emberwaste and Driftspan battle variants (same Surge idea, their own loops).
+enum class EMusic : uint8 { None, Title, Battle, Ember, Drift };
 
 // One endless procedural stream that mixes short effect voices and looping music on the audio thread.
 UCLASS()
@@ -38,6 +39,11 @@ public:
 
 	virtual int32 OnGeneratePCMAudio(TArray<uint8>& OutAudio, int32 NumSamples) override;
 
+	// self-test probes: a battle track's loop length in samples (0 for None / Title / before Build),
+	// and a cheap fingerprint of its first seconds so two variants can be told apart
+	int32 LoopSamples(EMusic M) const;
+	double LoopPrint(EMusic M) const;
+
 private:
 	struct FVoice
 	{
@@ -49,7 +55,10 @@ private:
 	};
 
 	TArray<float> Clips[(int32)ESfx::Count];
-	TArray<float> TitleLoop, BattleLoop, SurgeLoop;
+	// the battle variants: 0 Battle, 1 Ember, 2 Drift (each with its own Surge layer)
+	static constexpr int32 NumBattle = 3;
+	static int32 BattleSlot(EMusic M) { return M == EMusic::Battle ? 0 : M == EMusic::Ember ? 1 : M == EMusic::Drift ? 2 : -1; }
+	TArray<float> TitleLoop, BattleLoops[NumBattle], SurgeLoops[NumBattle];
 
 	FCriticalSection Lock;
 	TArray<FVoice> Voices;      // audio thread owns, guarded by Lock
@@ -58,8 +67,10 @@ private:
 	float WantSurge = 0.f, WantMusicVol = 0.55f, WantSfxVol = 0.9f, WantDuck = 0.f;
 
 	// audio thread state
-	float GTitle = 0.f, GBattle = 0.f, GSurge = 0.f, GMusicVol = 0.55f, GSfxVol = 0.9f, GDuck = 0.f;
-	int32 PosTitle = 0, PosBattle = 0;
+	float GTitle = 0.f, GSurge = 0.f, GMusicVol = 0.55f, GSfxVol = 0.9f, GDuck = 0.f;
+	float GBattle[NumBattle] = { 0.f, 0.f, 0.f };
+	int32 PosTitle = 0;
+	int32 PosBattle[NumBattle] = { 0, 0, 0 };
 	TArray<float> Mix;
 	bool bBuilt = false;
 	double LastPlay[(int32)ESfx::Count];   // game thread: throttles rapid repeats

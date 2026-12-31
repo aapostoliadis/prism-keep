@@ -183,6 +183,25 @@ enum class EUnit : uint8
 	// ---- Phase 4 (appended; enums are append-only): six tier-1 fusions and two tier-2 triad results
 	Frostwick, Embermist, Rimejaw, Skipshard, Slagcairn, Quarrystone,
 	Hoarlight, Cinderveil,
+	// ---- support base cards (appended): they keep the line standing rather than hitting harder
+	Mendmoss,    // knits the eight defenders around it back together
+	Chordstone,  // its hum sets the four defenders beside it to a quicker beat
+	Gustbell,    // a slow toll that shoves the lane's walkers back a step
+	// ---- counter fusions (appended): Tethervine and Tremor Stake lines, gated by the third Facet-shop recipe row
+	Snarebolt,   // Tethervine + Spitter: its bolts snag a flier and pull it down
+	Netwall,     // Tethervine + Basalt: nets fliers over its own lane and the lane on each side
+	Quakesling,  // Tremor Stake + Pebblesling: each landing jolts burrowers up across the 3x3
+	Faultfang,   // Tremor Stake (placed) + Slamstone: slams a burrower the moment it surfaces on its tile
+	Skyweave,    // triad (Netwall + Mistcap, Spitter beside): a mist that pulls fliers down and stings them
+	Riftmortar,  // apex (Quakesling + Cinderpod): a lob that leaves a 2-tile crack no burrower can tunnel past
+	// ---- refractors (appended): base cards that fire nothing and reshape the friendly straight bolts crossing their tile
+	Splitbend,   // fans a crossing bolt into the lanes above and below
+	Ardentbend,  // a crossing bolt hits harder and scorches a little around its hit
+	Slowbend,    // a crossing bolt picks up a chill
+	// ---- refractor fusions (appended): the first recipes for the support cards
+	Mossfan,     // Splitbend + Mendmoss: mends the eight around it and fans crossing bolts
+	Kindlechord, // Ardentbend + Chordstone: quickens its four neighbours and fires up crossing bolts
+	Rimetoll,    // Slowbend + Gustbell: tolls the lane back and chills crossing bolts
 	Count
 };
 // the tier ranges in PrismData::Tier() rely on this order
@@ -190,6 +209,10 @@ static_assert(EUnit::Sunhaven < EUnit::Glowcairn && EUnit::Glowcairn < EUnit::Lu
 	&& EUnit::Lumenarch < EUnit::Quakespire && EUnit::Quakespire < EUnit::Count, "EUnit tier ranges out of order");
 // the Phase 4 block sits after every older range (Tier() names Hoarlight and Cinderveil explicitly)
 static_assert(EUnit::Quakespire < EUnit::Frostwick && EUnit::Cinderveil < EUnit::Count, "EUnit Phase 4 block out of order");
+static_assert(EUnit::Cinderveil < EUnit::Mendmoss && EUnit::Gustbell < EUnit::Count, "EUnit support block out of order");
+// Tier() names Skyweave and Riftmortar explicitly as tier 2; the other four fall to tier 1
+static_assert(EUnit::Gustbell < EUnit::Snarebolt && EUnit::Riftmortar < EUnit::Count, "EUnit counter-fusion block out of order");
+static_assert(EUnit::Riftmortar < EUnit::Splitbend && EUnit::Rimetoll < EUnit::Count, "EUnit refractor block out of order");
 
 enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colossus, Flagbearer, Pagehusk, Doorguard, Charger, Imp,
 	// movement archetypes - they change how a lane is threatened, not just how tanky it is
@@ -203,6 +226,28 @@ enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colos
 	Warden,    // holds a frontal shield that eats straight bolts head-on - flank it with back-bolts or go over it with lobs/sprays
 	// ---- Phase 4 (appended): ten Murk foes, each with one distinct mechanic (see BuildEnemies); Gloomwright is placed, never rolled
 	Gleamhoarder, Veilshade, Ashwraith, Skein, Gloamer, Stillcrust, Broodmire, Murkbloat, Ebbrise, Gloomwright,
+	// ---- content batch (appended): back-row and lane-tricking foes, plus the first water-only foe
+	Slingwretch,   // halts near the far end and lobs clots at the rearmost defender in its lane - reach it with lobs and sprays
+	Kitewing,      // a flier carrying a Murkling it drops deep in the lane - ground it with a Tethervine before the drop
+	Rootgnaw,      // chews the first defender it meets; left alive, it seals that tile so nothing can be placed there
+	Brinecrawler,  // water lanes only - swims under the first rafted defender and sinks its raft unless a Tethervine is beside it
+	// ---- world bosses (appended): bodies only the BossId table spawns
+	Hollowsun,     // a ringed sun-disc with a dark core: eclipses the sky and stills producers
+	Lanternwyrm,   // a long lantern-hung serpent: strides to the lane it likes and seals its trail
+	Greyshroud,    // a robed column of mist: drags the fog edge toward the Keep
+	// ---- content breadth (appended): one foe and one world boss for each of the two new worlds
+	Slagmite,      // Emberwaste: a vent flare mends it and hastens it instead of burning it
+	Gulfskipper,   // Driftspan: skips across broken causeway columns at a sprint
+	Scoriarch,     // Emberwaste world boss: a slag-crowned furnace that wakes the vents
+	Spanbreaker,   // Driftspan world boss: a pier-legged hulk that breaks more of the causeway
+	// ---- content breadth (appended): the lane-weaving and walk-outward movement family
+	Braidwalker,   // weaves between its lane and the next on a fixed rhythm - a chill pins its stride to one lane
+	KeepsideDelver,// burrows, surfaces near the Keep, then walks outward toward the spawn side - a Tremor Stake brings it up dazed
+	Ferrier,       // lifts the first defender it reaches and sets it down one tile back - walls are too heavy, a filled tile stops it
+	// ---- content breadth (appended): the weave-breaking family, foes that attack fusions
+	Unweaver,      // picks apart the first fused defender it bites, leaving only that fusion's cheapest ingredient
+	Facetleech,    // takes on the tier of the first defender it bites: tougher and harder-biting the finer the fusion
+	Shuntcaller,   // swaps the first defender it reaches with the one beside it in the neighbouring lane
 	Count };
 
 // Run difficulty - scales enemy durability, pace and wave size (menu-selectable)
@@ -268,6 +313,26 @@ struct FUnitDef
 	// archetype counters: a lane body that disarms a movement trick as the enemy passes over its tile
 	bool bGroundsFliers = false;      // tether/net: drops a Drifter to the ground (clears its flying)
 	bool bSurfacesBurrowers = false;  // tremor stake: forces a Burrower up early
+	// support (base cards): heal neighbours, quicken neighbours, push the lane back
+	float HealDps = 0.f;              // mendmoss: HP/s restored to each defender within HealRadius (never past max)
+	int32 HealRadius = 0;             // Chebyshev radius in tiles (1 = the eight around it)
+	float CadenceAura = 0.f;          // chordstone: orthogonal neighbours act at this interval multiplier (<1 = quicker)
+	float PushTiles = 0.f;            // gustbell: tiles every pushable foe in the lane is shoved back per toll
+	float PushInterval = 0.f;         // seconds between tolls
+	// counter fusions: the grounding and surfacing tricks carried by a shot, a wider net or a landing
+	bool bBoltGrounds = false;        // snarebolt: its straight bolts also strike fliers and ground whatever they hit
+	int32 GroundRowReach = 0;         // netwall: with bGroundsFliers, also nets fliers over lanes within this many rows
+	bool bLobSurfaces = false;        // quakesling: a landing forces every burrower in the 3x3 around it to the surface
+	float SurfaceSlam = 0.f;          // faultfang: with bSurfacesBurrowers, damage dealt to a burrower as it surfaces here
+	bool bSprayGrounds = false;       // skyweave: its spray grounds every flier it touches
+	float RiftSec = 0.f;              // riftmortar: a landing opens a 2-tile crack for this long; no burrower stays under on it
+	// refractors: a friendly straight bolt crossing this tile's centre is reshaped, each effect at most once per bolt
+	bool bBendSplit = false;          // splitbend: the bolt fans a copy into the lane above and the lane below (copies never fan again)
+	float BendSplitShare = 0.f;       // ... each copy carries this share of the bolt's damage
+	float BendDamageMult = 0.f;       // ardentbend: > 0 multiplies the bolt's damage and splash
+	float BendBurnRadius = 0.f;       // ... and the bolt scorches at least this far around its hit (tiles)
+	float BendBurnShare = 0.f;        // ... for this share of its damage
+	float BendSlowSec = 0.f;          // slowbend: the bolt chills what it hits for at least this long
 	// looks
 	FLinearColor Color = FLinearColor::White;
 	FLinearColor Accent = FLinearColor::White;
@@ -329,6 +394,25 @@ struct FEnemyDef
 	int32 DeathBlastRadius = 0; // tiles
 	float ReviveFrac = 0.f, ReviveDelay = 0.f;       // >0: rises once with this HP fraction after this delay
 	bool bMiniBoss = false;
+	// ---- content batch
+	float LobStopX = 0.f;       // >0: halts at this column (if any defender stands in its lane) and lobs at the rearmost one
+	float LobInterval = 0.f, LobDamage = 0.f;
+	EEnemy CarryDrop = EEnemy::Count;   // != Count: carries one of these and drops it when it reaches DropAtX (while flying)
+	float DropAtX = 0.f, DropToX = 0.f; // the drop happens at DropAtX; the rider lands at column DropToX
+	float ChewSec = 0.f, SealSec = 0.f; // >0: chewing the first defender for ChewSec seals that tile for SealSec
+	bool bWaterOnly = false;    // only rolled into water lanes (Tidewater rows and boss-flooded rows)
+	float RaftSinkFrac = 0.f;   // >0: sinks the first rafted defender it meets for this fraction of its max HP
+	// ---- content breadth
+	float VentMend = 0.f;       // >0: a vent flare under it heals this fraction of its max HP and hastens it, instead of scorching it
+	float GapSpeedMult = 1.f;   // != 1: walk speed multiplier while it crosses a broken causeway column
+	float BraidInterval = 0.f;  // >0: Braidwalker - seconds between weaves to the partner lane (paused while chilled, frozen or biting)
+	bool bWalksOutward = false; // Keepside Delver: once it surfaces on its own it walks away from the Keep, toward the spawn side
+	float FerryMaxHP = 0.f;     // >0: Ferrier - carries the first defender it reaches one tile back, if that defender's table HP is below this
+	float UnweaveSec = 0.f;     // >0: Unweaver - seconds of picking at a fused defender before it splits it into its cheapest ingredient
+	float LeechSec = 0.f;       // >0: Facetleech - seconds latched on the first defender it bites before it takes on that defender's tier
+	float LeechPerTier = 0.f;   // Facetleech: max-HP gain per copied tier (fraction of its max HP); its bite grows by LeechBitePerTier
+	float LeechBitePerTier = 0.f;
+	float ShuntSec = 0.f;       // >0: Shuntcaller - seconds of calling before it swaps the defender it reached with the next lane's
 };
 
 // A run difficulty: multipliers applied to every enemy and to wave size at spawn time.
@@ -395,6 +479,8 @@ struct FPuzzleSpawn
 	EEnemy Type;
 };
 
+enum class EBoard : uint8;   // defined with the board rules below; a riddle names the world it is set in
+
 struct FPuzzleDef
 {
 	FString Name;
@@ -405,6 +491,8 @@ struct FPuzzleDef
 	TArray<FPuzzleSpawn> Script;     // the fixed enemy script, enqueued to Pending at start
 	FLinearColor Tint = FLinearColor::White;
 	FString Blurb;                   // short flavour / hint for the picker
+	EBoard Board = EBoard(0);        // world the riddle is set in (0 = Day) (hazards come from that world's defaults)
+	TArray<FPuzzlePlace> Answer;     // a known solution, in drop order (self-test riddles_solvable plays it with real drops)
 };
 
 // What dropping the selected card on a tile does (PrismData::ResolveCardDrop)
@@ -448,6 +536,21 @@ struct FGeode
 	}
 };
 
+// Facet crests: what a campaign crest asks of a won run
+enum class ECrest : uint8 { NoBreach, MaxDefenders, Fusions, Combo, Under, Cards, BackClear, Count };
+struct FCrestDef { ECrest Kind = ECrest::NoBreach; int32 Value = 0; };
+// the run numbers a crest is judged on (filled by the Director, or by hand in the self-test)
+struct FCrestRun
+{
+	uint8 Breached = 0;        // lane bits a foe reached the pylon on
+	int32 PeakDefenders = 0;   // most defenders on the field at once
+	int32 Fusions = 0;
+	int32 PeakCombo = 0;
+	float RunTime = 0.f;       // game seconds
+	int32 CardsBrought = 0;
+	int32 MaxDefCol = -1;      // furthest column a defender stood on (-1 = none)
+};
+
 // Persistent meta progress (Saved/Meta.txt): the Facet currency and the upgrade item shop ranks
 struct FMeta
 {
@@ -455,14 +558,24 @@ struct FMeta
 	int32 Ranks[3] = { 0, 0, 0 };   // Prism Lens, Quartz Rind, Quickglass: 0..3
 	// ---- Phase 4
 	uint32 P4Bought = 0;              // P4 mask bits bought outright
-	uint32 MurkSeen = 0;              // bit e = EEnemy e met at least once (the Codex Murk page)
+	uint64 MurkSeen = 0;              // bit e = EEnemy e met at least once (the Codex Murk page)
 	TArray<FString> SkinsOwned;
 	TMap<EUnit, FString> SkinSel;
 	TMap<int32, uint8> Marks;         // level index -> difficulty bits cleared (bit d = EDifficulty d, lower bits always set too)
 	FGeode Geode;
+	TMap<int32, uint8> Crests;        // level index -> Facet crests earned (bit i = PrismData::LevelCrests(level)[i], 0..7)
+	TMap<int32, int32> Fails;         // level index -> campaign losses since its last win (the defeat debrief's retry offer)
+	// ---- batch C: the Daily streak ("daily.*" keys) and the Keepsakes earned ("keep=<id>,<id>")
+	int32 DailyLast = 0;              // yyyymmdd of the last Daily won (its first win that day paid)
+	int32 DailyStreak = 0;            // consecutive calendar days with a Daily won, ending on DailyLast
+	int32 DailyPeak = 0;              // the longest streak ever (the Almanac skin reads it)
+	int32 DailyBest = 0;              // best Daily score, and the day it was set on
+	int32 DailyBestDate = 0;
+	TArray<FString> Keeps;            // Keepsake ids already earned and paid (PrismData::Keepsakes)
+	bool bTutorialDone = false;       // the First Light guide was finished or skipped ("tutorial.done=1")
 };
 
-// The save-derived counts the four skin feats read (PrismData::FeatMet); no achievement store
+// The save-derived counts the skin feats read (PrismData::FeatMet, which reads the Keepsakes table)
 struct FFeatInputs
 {
 	int32 Discovered = 0;            // recipes discovered
@@ -470,10 +583,69 @@ struct FFeatInputs
 	int32 UltTotal = 0;              // ultimate recipes in the table
 	int32 VigilBest = 0;             // best Vigil watch
 	uint8 LastLevelMarks = 0;        // difficulty bits cleared on the last campaign level
+	int32 DailyPeak = 0;             // longest Daily streak
+	int32 CrestsEarned = 0;          // Facet crests earned across the campaign
+};
+
+// Lifetime records (Saved/Records.txt), folded in once at each run's end; every count only grows
+struct FRecords
+{
+	static constexpr int32 Modes = 6;              // EMode order: Standard, BossRush, Endless, Puzzle, Survival, Trial
+	int32 Runs = 0;
+	int32 Wins[Modes] = {};
+	int32 DailyWins = 0;
+	int32 Kills[(int32)EEnemy::Count] = {};        // foes cleared, by kind
+	int32 Fuse[4] = {};                            // fusions by result tier (1 basic, 2 apex, 3 ultimate; 0 unused)
+	int32 Motes = 0;
+	int64 Glow = 0;                                // glow gathered from motes
+	int32 Pylons = 0;                              // ward pylons spent
+	int32 PlaySeconds = 0;
+	int32 BestCombo = 0;
+	int32 TotalWins() const { int32 N = 0; for (int32 W : Wins) N += W; return N; }
+	int32 TotalKills() const { int32 N = 0; for (int32 K : Kills) N += K; return N; }
+	int32 KillKinds() const { int32 N = 0; for (int32 K : Kills) N += K > 0; return N; }
+	bool operator==(const FRecords& O) const
+	{
+		if (Runs != O.Runs || DailyWins != O.DailyWins || Motes != O.Motes || Glow != O.Glow || Pylons != O.Pylons
+			|| PlaySeconds != O.PlaySeconds || BestCombo != O.BestCombo) return false;
+		for (int32 i = 0; i < Modes; ++i) if (Wins[i] != O.Wins[i]) return false;
+		for (int32 i = 0; i < (int32)EEnemy::Count; ++i) if (Kills[i] != O.Kills[i]) return false;
+		for (int32 i = 0; i < 4; ++i) if (Fuse[i] != O.Fuse[i]) return false;
+		return true;
+	}
+};
+
+// the run that just ended, as the Keepsake rules read it (filled by the Director, or by hand in the self-test)
+struct FKeepRun
+{
+	bool bEnded = false;      // false: no run (the feat-only check the skins use)
+	bool bWon = false;
+	uint8 Mode = 0;           // EMode as an int (FRecords::Modes order)
+	int32 Level = -1;         // campaign level index, -1 off the campaign
+	bool bDaily = false;
+	bool bFrontier = false;   // laid out on the wide field (as RecordScore ranks it), not just the title toggle
+	bool bBoon = false;       // a boon-assisted retry: earns no level Mark, so no hard-clear Keepsake either
+	int32 Watch = 0;          // Vigil watch reached
+	int32 Wave = 0;
+	int32 Pylons = 0;         // pylons spent this run
+	uint8 Diff = 1;           // EDifficulty as an int
+	FCrestRun C;
+};
+
+// one Keepsake: a lifetime goal with its own rule and a one-time Facet reward
+struct FKeepDef
+{
+	FString Id, Name, Text;   // Text is lower-case so it reads after "Feat: " too
+	int32 Reward = 0;         // Facets paid once, when first earned
+	int32 FeatKey = -1;       // 0..4: this entry is the rule of the Feat skin with that Key (PrismData::FeatMet)
+	TFunction<bool(const FRecords&, const FFeatInputs&, const FKeepRun&)> Met;
 };
 
 // Board rules for the campaign (and the --board test flag)
-enum class EBoard : uint8 { Day, Night, Water, Fog, Roof, Count };
+enum class EBoard : uint8 { Day, Night, Water, Fog, Roof,
+	Ember,   // Emberwaste (appended): vents flare on a timer and scorch whatever stands on them
+	Drift,   // Driftspan (appended): broken causeway columns take no defender, but foes walk across
+	Count };
 
 struct FBoardDef
 {
@@ -481,6 +653,9 @@ struct FBoardDef
 	FString Rule;            // one-line rule shown on the level map
 	FLinearColor Tint;       // accent colour for the map and HUD
 };
+
+// content breadth: a campaign level's win condition beyond holding every wave (own design)
+enum class ELevelGoal : uint8 { Waves, Keep, Fusions, Reliquary, Cap, NoProducers };
 
 struct FLevelDef
 {
@@ -496,12 +671,22 @@ struct FLevelDef
 	TArray<EEnemy> NewFoes;  // newer foes this level introduces (mixed into its waves)
 	uint8 RecipeGate = 0;    // Phase 4: clearing this level opens P4 mask bit RecipeGate-1 (0 = none)
 	EEnemy FinalWaveExtra = EEnemy::Count;   // Phase 4: an extra foe with the last wave (Count = none)
+	// content breadth: board hazards; empty = the board's default layout (PrismData::BoardHazards)
+	TArray<FIntPoint> Vents;   // Emberwaste: (row, col) vent cells
+	TArray<int32> Broken;      // Driftspan: broken causeway columns (whole column, every row)
+	// content breadth: the level's objective; Waves = only hold every wave
+	ELevelGoal Goal = ELevelGoal::Waves;
+	int32 GoalValue = 0;                    // Fusions: the quota; Cap: most defenders at once; NoProducers: bonus starting glow
+	FIntPoint GoalTile = FIntPoint(-1, -1); // Reliquary: (row, col) of the tile to guard
 };
 
 // ---- Phase 3: board rules, trials, belts and bosses (own design) ----
 
 // A temporary change a boss (or a trial) lays on the board
-enum class EBoardRule : uint8 { None, Flood, Seal, Freeze, Lock, Darken, Reverse };
+enum class EBoardRule : uint8 { None, Flood, Seal, Freeze, Lock, Darken, Reverse,
+	Eclipse,   // sky motes stop; producers in the ruled rows pause
+	Shroud,    // the fog edge moves to Col (whole field from there to the Keep side is hidden)
+	Stride };  // the owner boss moves to Row; the tiles it crosses get a 6 s Seal
 
 struct FRuleTile
 {
@@ -515,7 +700,7 @@ struct FRuleTile
 
 enum class ETrialKind : uint8 { Challenge, Curio };
 enum class ETrialWin : uint8 { Waves, Timer, Fusions, BossDown, Keep };
-enum class ECurio : uint8 { None, Kilnwork, Shiftlight, Wispwalk, Mirrorglass };
+enum class ECurio : uint8 { None, Kilnwork, Shiftlight, Wispwalk, Mirrorglass, Weavechain, PylonRelay };
 
 // A Trial: a hand-set challenge board or a Curio mini-game, picked from the Modes hub
 struct FTrialDef
@@ -541,6 +726,8 @@ struct FTrialDef
 	ECurio Curio = ECurio::None;      // mini-game hook
 	int32 FacetsFirst = 15;
 	FLinearColor Tint = FLinearColor::White;
+	EUnit Target = EUnit::None;       // Weavechain: the ultimate to raise
+	int32 Par = 0;                    // Weavechain: the drop budget
 };
 
 // Shardstream: a timed, weighted deal of free cards onto a limited belt
@@ -593,7 +780,17 @@ namespace PrismData
 {
 	const FBoardDef& Board(EBoard B);
 	const TArray<FLevelDef>& Levels();
+	// Emberwaste vents and Driftspan broken columns for a board (a level's own layout when it has one).
+	// Columns past FieldCols - 2 are dropped, so the spawn edge and the Keep column always stay whole.
+	void BoardHazards(EBoard B, const FLevelDef* Level, int32 FieldCols, TArray<FIntPoint>& OutVents, TArray<int32>& OutBroken);
+	constexpr int32 ClassicLevels = 18;   // levels 0..17 (the five classic worlds and the Ascent); later levels are the new worlds
+	constexpr int32 ClassicBoards = 5;    // EBoard Day..Roof: the Daily and the first map page use only these
 	const TArray<int32>& StarterCards();   // CardUnits() indices open before any level is cleared
+	// content breadth: level objectives - the short name, the full rule line, and whether a goal bars a unit
+	FString GoalName(ELevelGoal G);
+	FString GoalText(const FLevelDef& L);
+	bool IsProducer(EUnit U);                            // a defender that makes glow on its own (GlowInterval > 0)
+	bool GoalBarsUnit(const FLevelDef& L, EUnit U);      // NoProducers bars every producer, fused or not
 	const FUnitDef& Unit(EUnit U);
 	const FEnemyDef& Enemy(EEnemy E);
 	const FDifficultyDef& Difficulty(EDifficulty D);
@@ -601,6 +798,7 @@ namespace PrismData
 	const TArray<FRecipe>& Recipes();
 	const TArray<EUnit>& CardUnits();
 	const TArray<FPuzzleDef>& Puzzles();
+	const TArray<int32>& PuzzleOrder();   // Puzzles() indices grouped by world (stable within a world), for the pickers
 	const TArray<FTrialDef>& Trials();
 	const TArray<FBeltDef>& Belts();
 	const TArray<FBossDef>& Bosses();
@@ -618,6 +816,9 @@ namespace PrismData
 	// the glow a defender really costs on the field: a card's own Cost; a fusion result the sum of its first
 	// route's ingredients (recursively, a triad's catalyst included) plus the ultimate fee (an ultimate's Cost)
 	int32 EffectiveCost(EUnit U);
+	// content breadth: the ingredient an Unweaver leaves of fused U - the cheapest input (by EffectiveCost, then the
+	// lower table HP) of U's first route, the same route EffectiveCost reads; None for a base card or None
+	EUnit UnweaveInput(EUnit U);
 	// the same for one Codex entry's own route (Idx in the Codex index space); OutA/OutB/OutCat/OutFee are the parts
 	int32 CodexEffectiveCost(int32 Idx, int32& OutA, int32& OutB, int32& OutCat, int32& OutFee);
 	// single-target damage per second on paper (bolts + spray per FireInterval, slam per SlamInterval, contact);
@@ -642,7 +843,7 @@ namespace PrismData
 	int32 GateLevel(uint8 Gate);                   // the level index whose RecipeGate is Gate, or -1 (a shop gate)
 	FString GateLockText(uint8 Gate);              // "Locked: clear Day 12" / "Locked: Facet shop"
 	const TCHAR* CardKeyLabel(int32 CardIdx);      // number-key badge for card i, "" past the end
-	constexpr int32 NumCardKeys = 13;              // card hotkeys 1-9 0 - = Backspace (labels and controller keys both assert it)
+	constexpr int32 NumCardKeys = 19;              // card hotkeys 1-9 0 - = Backspace [ ] \ ; ' , (labels and controller keys both assert it)
 	// Saved/Discovered.csv: "#v2", then one RecipeKey per fused recipe. A legacy file (no header) lists result names
 	// and credits only the FIRST recipe for each, so alternate routes start unfused. Fused is resized to Recipes().Num().
 	FString SerializeDiscovered(const TArray<bool>& Fused);
@@ -653,6 +854,20 @@ namespace PrismData
 	FString SerializeDiscovered(const TArray<bool>& Fused, const TArray<bool>& TriadFused);
 	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused);
 	int32 FacetsForClear(int32 LevelIdx, bool bFirst);
+	// ---- Facet crests: three optional goals per campaign level, each paid once (CrestFacets) the first time it is met.
+	// The table sits beside Levels() and is keyed by level index, so no level field changes.
+	constexpr int32 CrestsPerLevel = 3;
+	constexpr int32 CrestFacets = 3;                                 // Facets for each newly earned crest
+	constexpr int32 CrestMilestones[3] = { 9, 27, 54 };             // total crests that grow a Geode nodule ("C9", "C27", "C54")
+	const TArray<FCrestDef>& LevelCrests(int32 Level);             // empty past the table
+	int32 CrestTotal();                                              // crests across every level
+	bool CrestMet(const FCrestDef& C, const FCrestRun& R);         // judged at the win
+	bool CrestBroken(const FCrestDef& C, const FCrestRun& R);      // a hold-type crest already lost mid-run (the HUD dims it)
+	FString CrestText(const FCrestDef& C);                          // "Fuse 2 times"
+	FString CrestShort(const FCrestDef& C, const FCrestRun& R);    // the in-run pip label: "Fuse 1/2"
+	uint8 CrestBits(int32 Level, const FCrestRun& R);               // the crests this run meets
+	// the cards that answer a foe's trick (card indices into CardUnits), for the defeat debrief; empty when none does
+	TArray<int32> FoeCounters(EEnemy Type);
 	FString SerializeMeta(const FMeta& M);
 	bool ParseMeta(const FString& Text, FMeta& Out);   // true if any known key was read; unknown keys ignored, values clamped
 	// the mode lines of Meta.txt ("trials=<id>,<id>", "surv.best=", "surv.paid="); ParseMeta ignores them, and
@@ -697,16 +912,31 @@ namespace PrismData
 	bool GeodeSwap(FGeode& G, int32 Socket);
 	bool GeodeHueOwned(const FGeode& G, int32 Hue);   // the E2 rule for a Geode skin: its hue was harvested once
 	bool GeodeAnyCrown(const FGeode& G);
-	// ---- skins (spec E): 16 cosmetic looks on 13 defenders. They only recolour the art; FUnitDef is never written
+	// ---- skins (spec E): 17 cosmetic looks on 13 defenders. They only recolour the art; FUnitDef is never written
 	const TArray<FSkinDef>& Skins();
 	const FSkinDef* SkinById(const FString& Id);
 	const TArray<EUnit>& SkinUnits();              // the 14 units that have skins (the E1 table), in table order
 	void SkinsFor(EUnit U, TArray<const FSkinDef*>& Out);   // that unit's skins in table order (at most 2)
 	// feat 0: 20 recipes discovered; 1: Vigil best watch >= 20; 2: last campaign level cleared on Shatterpoint or
-	// higher; 3: every ultimate recipe discovered
+	// higher; 3: every ultimate recipe discovered; 4: a 30-day Daily streak. Each is the rule of the Keepsake with
+	// that FeatKey, so a skin and its Keepsake can never disagree
 	bool FeatMet(int32 Key, const FFeatInputs& In);
-	const TCHAR* FeatText(int32 Key);              // "discover 20 recipes" ...
+	const TCHAR* FeatText(int32 Key);              // "discover 20 recipes" ... (the Keepsake's Text)
 	// the E2 rule: Facet skins by purchase, Feat skins by FeatMet, Geode skins by a harvested hue (bReveal: all)
 	bool SkinOwned(const FSkinDef& S, const TArray<FString>& Bought, const FGeode& G, const FFeatInputs& In, bool bReveal = false);
 	void PruneSkinSel(FMeta& M, const FFeatInputs& In);   // drop every selection of a skin that is not owned
+	// ---- batch C: the Daily's streak and payout. A Daily's first win on a day pays DailyBaseFacets + min(streak, 7);
+	// the streak grows when the last win was the day before, else restarts at 1; at 3, 7, 14 and 30 days it grows a
+	// Geode nodule from source "D<yyyymmdd>" (each day grants once). Returns the Facets paid (0: already won today)
+	constexpr int32 DailyBaseFacets = 8;
+	constexpr int32 DailyStreakCap = 7;
+	constexpr int32 DailyMilestones[4] = { 3, 7, 14, 30 };
+	int32 DailyWin(FMeta& M, int32 Today, bool& bOutMilestone);
+	int32 DailyStreakNow(const FMeta& M, int32 Today);   // the streak still alive today (0 once a day was missed)
+	int32 DailyPrevDay(int32 Day);                        // the calendar day before yyyymmdd (0 when malformed)
+	// ---- batch C: lifetime records and the Keepsakes ledger
+	FString SerializeRecords(const FRecords& R);
+	bool ParseRecords(const FString& Text, FRecords& Out);   // true if any known key was read; values clamped, unknown keys ignored
+	const TArray<FKeepDef>& Keepsakes();                    // the ledger, in display order (30 entries)
+	const FKeepDef* KeepsakeById(const FString& Id);
 }

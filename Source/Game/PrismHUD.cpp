@@ -39,6 +39,11 @@ namespace
 	const FLinearColor RimTop(0.60f, 0.88f, 1.f, 0.85f);
 	const FLinearColor RimBot(0.18f, 0.36f, 0.62f, 0.45f);
 	const FLinearColor Clear(0.f, 0.f, 0.f, 0.f);
+	// Comfort colour-safe cues: blue for good, orange for bad (told apart without red/green vision)
+	const FLinearColor SafeGood(0.40f, 0.70f, 1.f, 1.f);
+	const FLinearColor SafeBad(1.f, 0.62f, 0.20f, 1.f);
+	// a campaign level objective's start card stays up this many seconds of run time
+	constexpr float GoalCardSecs = 7.f;
 
 	// The build tag shown on the title screen. The version lives in one place, ProjectVersion in
 	// Config/DefaultGame.ini; the installer and Setup.exe read the same line.
@@ -448,11 +453,11 @@ FVector2D APrismHUD::Measure(const FString& S, float Px, bool bBold)
 {
 	if (bCrisp)
 	{
-		const FVector2D M = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(FStringView(S), MakeFont(Font, Px * SizePerPx, bBold), 1.f);
+		const FVector2D M = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(FStringView(S), MakeFont(Font, Px * TextMul * SizePerPx, bBold), 1.f);
 		return M;
 	}
 	float W = 0.f, H = 0.f;
-	GetTextSize(S, W, H, Font, Px / FontBaseH);
+	GetTextSize(S, W, H, Font, Px * TextMul / FontBaseH);
 	return FVector2D(W, H);
 }
 
@@ -465,10 +470,10 @@ void APrismHUD::RawText(const FString& S, float X, float Y, float Px, const FLin
 {
 	if (bCrisp)
 	{
-		FCanvasTextItem It(FVector2D(X, Y), FText::FromString(S), MakeFont(Font, Px * SizePerPx, bBold), C);
+		FCanvasTextItem It(FVector2D(X, Y), FText::FromString(S), MakeFont(Font, Px * TextMul * SizePerPx, bBold), C);
 		Canvas->DrawItem(It);
 	}
-	else DrawText(S, C, X, Y, Font, Px / FontBaseH);
+	else DrawText(S, C, X, Y, Font, Px * TextMul / FontBaseH);
 }
 
 void APrismHUD::Txt(const FString& S, float X, float Y, float Px, const FLinearColor& C, int32 Align, bool bBold, float ShadowA)
@@ -629,7 +634,7 @@ float APrismHUD::ReserveCenter(float PrefTop, float Height, float s)
 }
 
 // One pass per frame, before anything draws: each centre banner that will show this frame takes its band
-// in priority order (watch, combo pill, banner, boss shout, "Interrupted!", combo text). Each keeps its
+// in priority order (watch, level objective, combo pill, banner, boss shout, "Interrupted!", combo text). Each keeps its
 // usual spot when that is free and is pushed down below the band above it when it is not.
 void APrismHUD::LayoutCenter(APrismDirector* D, float s)
 {
@@ -638,6 +643,7 @@ void APrismHUD::LayoutCenter(APrismDirector* D, float s)
 	for (float& T : CenterTop) T = -1.f;
 	const bool bPlay = D->Phase == EPhase::Playing;
 	if (bPlay && D->Mode == EMode::Survival && !D->bRespite && D->SurvBannerLeft > 0.f) CenterTop[CsWatch] = ReserveCenter(Ht * 0.16f, 64 * s, s);
+	if (bPlay && D->GoalLevel() && D->RunTime < GoalCardSecs) CenterTop[CsGoal] = ReserveCenter(Ht * 0.16f, 66 * s, s);
 	if (bPlay && D->ComboCount >= 2) CenterTop[CsComboPill] = ReserveCenter(Ht * 0.155f, 30 * s, s);
 	if (bPlay && D->BannerLeft > 0.f && !D->Banner.IsEmpty()) CenterTop[CsBanner] = ReserveCenter(Ht * 0.3f - 25 * s, 50 * s, s);
 	if (D->BossShoutLeft > 0.f && !D->BossShout.IsEmpty()) CenterTop[CsShout] = ReserveCenter(Ht * 0.3f + 25 * s, 38 * s, s);
@@ -668,6 +674,7 @@ void APrismHUD::DrawHUD()
 		if (M.Y > 1.f) { SizePerPx = 100.f / float(M.Y); bCrisp = true; }
 	}
 	Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+	TextMul = D->TextScale();
 
 	D->ViewSize = FVector2D(Canvas->ClipX, Canvas->ClipY);
 	const float s = D->UiScale();
@@ -704,6 +711,7 @@ void APrismHUD::DrawHUD()
 	DrawFog(D, s);
 	DrawRules(D, s);
 	DrawTrial(D, s);
+	DrawGoal(D, s);
 	DrawJuice(D, s);
 	DrawTopBar(D, s);
 	DrawLockTelegraphs(D, s);
@@ -712,6 +720,10 @@ void APrismHUD::DrawHUD()
 	DrawFooter(D, s);
 	DrawBanner(D, s);
 	DrawCardTip(D, s);
+	DrawFieldTip(D, s);
+	DrawFoeCallout(D, s);
+	DrawFusionReveal(D, s);
+	DrawCoach(D, s);
 	DrawVigil(D, s);
 
 	if (D->bHelp) DrawHelp(D, s);
@@ -890,13 +902,36 @@ void APrismHUD::DrawTitle(APrismDirector* D, float s)
 	// challenge, its label showing the date and the day's forced mutator so the player sees the twist before starting.
 	Pill(D->MutatorButtonRect(), FLinearColor(0.7f, 0.55f, 0.95f), TEXT("~"),
 		FString::Printf(TEXT("Mutator: %s"), *PrismData::Mutator(D->CurMutator).Name), TEXT("M"));
-	Pill(D->DailyButtonRect(), FLinearColor(0.98f, 0.82f, 0.35f), TEXT(">"),
-		FString::Printf(TEXT("Daily %s: %s"), *D->DailyDateLabel(), *PrismData::Mutator(D->DailyMutator()).Name), TEXT("C"));
+	Pill(D->DailyButtonRect(), FLinearColor(0.98f, 0.82f, 0.35f), TEXT(">"), D->DailyPillLabel(), TEXT("C"));
+	// pointing at the Daily shows its whole plan on a gold glass line just above the pill
+	if (!D->bAutomated && !D->AnyTitleOverlay() && D->DailyButtonRect().IsInside(D->Mouse))
+	{
+		const FBox2D Db = D->DailyButtonRect();
+		const FString Plan = D->DailyPlanLine();
+		const float Tw = TxtWidth(Plan, 11.5f * s) + 28 * s, Th = 24 * s;
+		const float Tx = float(Db.GetCenter().X) - Tw * 0.5f, Ty = float(Db.Min.Y) - Th - 4 * s;
+		Glass(Tx, Ty, Tw, Th, Th * 0.5f, s, WithA(GoldHi, 0.9f), WithA(Gold, 0.3f), WithA(Gold, 0.2f), false);
+		Txt(Plan, Tx + Tw * 0.5f, Ty + Th * 0.5f, 11.5f * s, Ink, 1);
+	}
 	// Field selector (own centred row): a plain two-way setting toggled in place, so it uses the same
 	// Pill weight as Difficulty/Mutator. Teal to stand apart from Help's green; "=" reads as the wider ground.
 	Pill(D->FieldButtonRect(), FLinearColor(0.4f, 0.82f, 0.76f), TEXT("="),
 		FString::Printf(TEXT("Field: %s"), D->bFrontier ? TEXT("Frontier") : TEXT("Classic")), TEXT("F"));
-	// Campaign launcher beside Field: the level map with its five boards, progress shown in the label
+	// Campaign launcher beside Field: the level map with its five boards, progress shown in the label.
+	// A fresh profile gets it pulsing, with a line saying Enter starts the guided First Light.
+	if (D->TitleGuideHint() && !D->AnyTitleOverlay())
+	{
+		const FBox2D Cb = D->CampaignButtonRect();
+		const float Pz = 0.5f + 0.5f * FMath::Sin(Now * 3.5f);
+		const float Bw = float(Cb.GetSize().X), Bh = float(Cb.GetSize().Y);
+		Halo(Canvas, float(Cb.Min.X), float(Cb.Min.Y), Bw, Bh, Bh * 0.5f, (8.f + 8.f * Pz) * s, WithA(FLinearColor(0.98f, 0.7f, 0.4f), 0.3f + 0.3f * Pz));
+		const FString Hint = TEXT("New here? Press Enter for a guided First Light");
+		const float Hw = TxtWidth(Hint, 12 * s, true) + 44 * s, Hh = 26 * s;
+		const float Hx = float(Cb.Min.X) - 10 * s - Hw, Hy = float(Cb.GetCenter().Y) - Hh * 0.5f;   // left of the pill, clear of the buttons' backing
+		Glass(Hx, Hy, Hw, Hh, Hh * 0.5f, s, WithA(GoldHi, 0.9f), WithA(Gold, 0.3f), WithA(Gold, 0.18f), false);
+		float Kw = 0.f; KeyCap(Hx + 22 * s, Hy + Hh * 0.5f, TEXT("Enter"), s, Kw);
+		Txt(Hint, Hx + Hw * 0.5f + 10 * s, Hy + Hh * 0.5f, 12 * s, Ink, 1, true);
+	}
 	Pill(D->CampaignButtonRect(), FLinearColor(0.98f, 0.7f, 0.4f), TEXT("^"),
 		FString::Printf(TEXT("Campaign: %d/%d cleared"), D->CampaignCleared, PrismData::Levels().Num()), TEXT("W"));
 	FadeLine(Canvas, Cx - 380 * s, Cx + 380 * s, Ht - 46 * s, 1.f, WithA(Dim, 0.4f));
@@ -1069,6 +1104,13 @@ void APrismHUD::DrawTopBar(APrismDirector* D, float s)
 		{
 			RRect(Canvas, X, Y, W, H, R, FLinearColor(0.f, 0.f, 0.01f, 0.72f), FLinearColor(0.f, 0.f, 0.01f, 0.78f), 0.f);
 			if (D->LockedCards.Contains(Ci)) Padlock(Canvas, X + W * 0.5f, Y + H * 0.42f, 13 * s, FLinearColor(1.f, 0.82f, 0.35f));
+			else if (!bBelt && D->CardAwaitsCampaign(i))
+			{
+				// quick play: not earned yet. A cool padlock and a note say where it comes from, apart from a boss lock
+				const FLinearColor Ice(0.6f, 0.78f, 1.f);
+				Padlock(Canvas, X + W * 0.5f, Y + H * 0.36f, 11 * s, Ice);
+				Txt(TEXT("Campaign"), X + W * 0.5f, Y + H * 0.62f, 9 * s, WithA(Ice, 0.95f), 1, true);
+			}
 		}
 		else if (!bAfford)
 			RRect(Canvas, X, Y, W, H, R, FLinearColor(0.f, 0.f, 0.02f, 0.42f), FLinearColor(0.f, 0.f, 0.02f, 0.5f), 0.f);
@@ -1158,6 +1200,8 @@ void APrismHUD::DrawTopBar(APrismDirector* D, float s)
 
 // ---------------------------------------------------------------- wave progress
 
+static void BookChip(UCanvas* Cv, float Cx, float Cy, float Rad, const FLinearColor& Col);   // the bestiary's foe orb (below)
+
 void APrismHUD::DrawProgress(APrismDirector* D, float s)
 {
 	// Panel left glass edge is the single source CardRect() also keeps the tray clear of.
@@ -1206,6 +1250,24 @@ void APrismHUD::DrawProgress(APrismDirector* D, float s)
 	Disc(Canvas, X0 + 4 * s, Ty + 66 * s, 3.5f * s, FLinearColor(0.75f, 0.45f, 1.f), FLinearColor(0.4f, 0.15f, 0.6f));
 	TxtMono(FString::Printf(TEXT("Murk on field  %d"), Alive), X0 + 13 * s, Ty + 66 * s, 11 * s, Dim, 0);
 	TxtMono(FString::Printf(TEXT("%d:%02d"), int32(D->RunTime) / 60, int32(D->RunTime) % 60), X1, Ty + 66 * s, 11.5f * s, Ink, 2, true);
+	// Facet crest pips: the level's three goals as this run stands (gold = met so far, red = already lost)
+	if (D->CampaignLevel >= 0 && PrismData::Levels().IsValidIndex(D->CampaignLevel))
+	{
+		const TArray<FCrestDef>& Cs = PrismData::LevelCrests(D->CampaignLevel);
+		const FCrestRun Run = D->CrestRunNow();
+		const uint8 Had = D->LevelCrests.FindRef(D->CampaignLevel);
+		const float Lx = X0 + 128 * s, Slot = (X1 - 44 * s - Lx) / 3.f;
+		for (int32 i = 0; i < Cs.Num() && i < 3; ++i)
+		{
+			const bool bMet = PrismData::CrestMet(Cs[i], Run), bLost = PrismData::CrestBroken(Cs[i], Run);
+			const FLinearColor Cc = bLost ? WithA(Red, 0.7f) : (bMet ? GoldHi : Dim);
+			const float Gx = Lx + Slot * i + 4 * s;
+			Gem(Canvas, Gx, Ty + 66 * s, (Had & (1u << i)) ? 4.f * s : 3.2f * s, Cc);
+			const FString Lb = PrismData::CrestShort(Cs[i], Run);
+			const float Room = Slot - 12 * s, Px = 9.5f * s;
+			Txt(Lb, Gx + 6 * s, Ty + 66 * s, FMath::Min(Px, Px * Room / FMath::Max(TxtWidth(Lb, Px, false), 1.f)), bLost ? WithA(Red, 0.75f) : (bMet ? Gold : Dim), 0);
+		}
+	}
 
 	// countdown chip under the panel: Space sends the next wave now
 	const float Left = D->NextWaveIn();
@@ -1223,6 +1285,23 @@ void APrismHUD::DrawProgress(APrismDirector* D, float s)
 		Glass(Cx, Cy - Ch * 0.5f, Cw, Ch, Ch * 0.5f, s, WithA(C, 0.75f), WithA(C, 0.2f), WithA(C, 0.16f), false);
 		if (bCall) KeyCap(Cx + 6 * s, Cy, TEXT("Space"), s, Kw);
 		TxtMono(Lbl, Cx + (bCall ? 12.f * s + Kw : 11.f * s), Cy, 11 * s, Lit(C, 1.2f), 0, true, 0.4f);
+		// what the next wave brings: up to four foe orbs left of the chip (gold ring = never met; a digit = its fixed lane)
+		TArray<FWavePeek> Peek;
+		D->PeekNextWave(Peek, 4);
+		if (Peek.Num() > 0)
+		{
+			const float Step = 22 * s, Pw = Peek.Num() * Step + 8 * s, Px = Cx - 6 * s - Pw;
+			Glass(Px, Cy - Ch * 0.5f, Pw, Ch, Ch * 0.5f, s, WithA(Violet, 0.55f), WithA(Violet, 0.15f), WithA(Violet, 0.12f), false);
+			for (int32 i = 0; i < Peek.Num(); ++i)
+			{
+				const float Ix = Px + 4 * s + Step * (i + 0.5f);
+				const FEnemyDef& Ed = PrismData::Enemy(Peek[i].Type);
+				if (Peek[i].bNew) Ring(Canvas, Ix, Cy, 8.6f * s, 10.4f * s, WithA(GoldHi, 0.95f), WithA(Gold, 0.6f));
+				BookChip(Canvas, Ix, Cy, 7 * s, WithA(Ed.Color, 1.f));
+				if (Peek[i].Row >= 0)
+					TxtMono(FString::Printf(TEXT("%d"), Peek[i].Row + 1), Ix + 7 * s, Cy + 6 * s, 8 * s, Peek[i].bNew ? GoldHi : Ink, 1, true, 0.8f);
+			}
+		}
 	}
 	D->bHudDrewWave = true;
 }
@@ -1235,7 +1314,7 @@ void APrismHUD::DrawFooter(APrismDirector* D, float s)
 	VRect(Canvas, 0, Ht - 44 * s, Canvas->ClipX, 44 * s, Clear, FLinearColor(0.f, 0.f, 0.02f, 0.55f));
 	struct FKey { const TCHAR* Key; const TCHAR* What; };
 	const FKey Keys[] = {
-		{ TEXT("1-9 0 - = Bk"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
+		{ TEXT("1-9 0 - = Bk [ ] \\ ; ' ,"), TEXT("cards") }, { TEXT("Space"), TEXT("next wave") }, { TEXT("Q"), TEXT("trash") }, { TEXT("RMB"), TEXT("cancel") },
 		{ TEXT("Tab"), TEXT("recipes") }, { TEXT("P"), TEXT("pause") }, { TEXT("R"), TEXT("restart") }, { TEXT("M"), TEXT("menu") },
 		{ TEXT("H"), TEXT("help") } };
 
@@ -1305,8 +1384,11 @@ void APrismHUD::DrawJuice(APrismDirector* D, float s)
 	// danger: the screen edges pulse red when the Murk is near the Keep
 	if (D->Danger > 0.02f && D->Phase == EPhase::Playing)
 	{
-		const float Pulse = 0.65f + 0.35f * FMath::Sin(Now * 6.f);
-		const FLinearColor R = FLinearColor(0.9f, 0.05f, 0.08f, 0.42f * D->Danger * Pulse);
+		// Comfort flashes: Soft keeps a gentle, dimmer pulse; Off holds the edges steady
+		const float Swing = D->FlashMode == 0 ? 0.35f : (D->FlashMode == 1 ? 0.12f : 0.f);
+		const float Pulse = (1.f - Swing) + Swing * FMath::Sin(Now * 6.f);
+		const float EdgeA = D->FlashMode == 0 ? 0.42f : (D->FlashMode == 1 ? 0.3f : 0.26f);
+		const FLinearColor R = FLinearColor(0.9f, 0.05f, 0.08f, EdgeA * D->Danger * Pulse);
 		const FLinearColor Z = WithA(R, 0.f);
 		const float E = 120 * s;
 		HRect(Canvas, 0, 0, E, Ht, R, Z);
@@ -1504,12 +1586,29 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		const float Px = float(P.X), Py = float(P.Y);
 		const bool bBig = Def.bBoss || E.BossId >= 0;   // a rule-changing boss gets the big bar, its own name and HP / MaxHP
 		const float Bw = (bBig ? 96.f : 42.f) * s, Bh = (bBig ? 7.f : 5.f) * s;
+		// every bar measures against the foe's own spawn-time max (difficulty, mode and boss scaling included);
+		// armour and the front shield stack above the HP bar, each in its own colour
+		const bool bArmorBar = E.MaxArmor > 0.f && E.Armor > 0.f, bShieldBar = E.MaxShield > 0.f && E.Shield > 0.f;
+		const float Step = Bh + 4 * s;
+		const float ArmorY = Py - Step, ShieldY = Py - Step * (bArmorBar ? 2.f : 1.f);
+		const float NameY = Py - 16 * s - Step * ((bArmorBar ? 1.f : 0.f) + (bShieldBar ? 1.f : 0.f));
 		if (E.BossId >= 0 && PrismData::Bosses().IsValidIndex(E.BossId))
-			Txt(FString::Printf(TEXT("%s  %d / %d"), *PrismData::Bosses()[E.BossId].Name, FMath::CeilToInt(E.HP), FMath::CeilToInt(E.MaxHP)), Px, Py - 16 * s, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
-		else if (Def.bBoss) Txt(Def.Name, Px, Py - 16 * s, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
-		Bar(Px, Py, Bw, Bh, E.HP / (E.BossId >= 0 && E.MaxHP > 0.f ? E.MaxHP : Def.HP), FLinearColor(1.f, 0.45f, 0.42f), FLinearColor(0.75f, 0.12f, 0.18f));
-		if (Def.Armor > 0.f && E.Armor > 0.f)
-			Bar(Px, Py - Bh - 4 * s, Bw, Bh * 0.8f, E.Armor / Def.Armor, FLinearColor(0.92f, 0.95f, 1.f), FLinearColor(0.5f, 0.58f, 0.7f));
+			Txt(FString::Printf(TEXT("%s  %d / %d"), *PrismData::Bosses()[E.BossId].Name, FMath::CeilToInt(E.HP), FMath::CeilToInt(E.MaxHP)), Px, NameY, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
+		else if (Def.bBoss) Txt(Def.Name, Px, NameY, 11 * s, FLinearColor(1.f, 0.75f, 0.6f), 1, true, 0.9f);
+		Bar(Px, Py, Bw, Bh, APrismDirector::EnemyHPFrac(E), FLinearColor(1.f, 0.45f, 0.42f), FLinearColor(0.75f, 0.12f, 0.18f));
+		if (D->bColourSafe)
+			for (int32 Q = 1; Q < 4; ++Q)   // quarter ticks: how much is left reads by length, not hue
+				Seg(Canvas, FVector2D(Px - Bw * 0.5f + Bw * Q * 0.25f, Py), FVector2D(Px - Bw * 0.5f + Bw * Q * 0.25f, Py + Bh), 1.2f * s, FLinearColor(0.f, 0.f, 0.f, 0.75f), FLinearColor(0.f, 0.f, 0.f, 0.75f));
+		if (bArmorBar)
+			Bar(Px, ArmorY, Bw, Bh * 0.8f, APrismDirector::EnemyArmorFrac(E), FLinearColor(0.92f, 0.95f, 1.f), FLinearColor(0.5f, 0.58f, 0.7f));
+		if (bShieldBar)
+		{
+			// steel-blue shield bar with a small upright plate at its left end, so it never reads as armour
+			const FLinearColor Plate(0.55f, 0.75f, 1.f), PlateLo(0.2f, 0.36f, 0.68f);
+			Bar(Px, ShieldY, Bw, Bh * 0.8f, APrismDirector::EnemyShieldFrac(E), Plate, PlateLo);
+			const float Gw = 5 * s, Gh = Bh * 0.8f + 5 * s;
+			RRect(Canvas, Px - Bw * 0.5f - Gw - 4 * s, ShieldY - 2.5f * s, Gw, Gh, 1.5f * s, WithA(Plate, 0.95f), WithA(PlateLo, 0.95f));
+		}
 		if (E.FreezeLeft > 0.f)
 		{
 			RRect(Canvas, Px - Bw * 0.5f, Py + Bh + 3 * s, Bw, 2.5f * s, 1.25f * s, WithA(FLinearColor(0.75f, 0.95f, 1.f), 0.95f), WithA(Cyan, 0.8f));
@@ -1589,7 +1688,7 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 		}
 		if (!D->HoverHint.IsEmpty())
 		{
-			const FLinearColor Hc = D->bHoverHintGood ? Green : Red;
+			const FLinearColor Hc = D->bColourSafe ? (D->bHoverHintGood ? SafeGood : SafeBad) : (D->bHoverHintGood ? Green : Red);
 			const float Tw = TxtWidth(D->HoverHint, 12.5f * s, true);
 			const float Bw = Tw + 30 * s, Bh = 24 * s;
 			// flip to the cursor's left (and above) when the hint would run off the screen
@@ -1597,7 +1696,23 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 			if (Bx + Bw > Canvas->ClipX - 4 * s) Bx = FMath::Max(4 * s, float(D->Mouse.X) - 18 * s - Bw);
 			if (By + Bh > Canvas->ClipY - 4 * s) By = FMath::Max(4 * s, float(D->Mouse.Y) - 14 * s - Bh);
 			Glass(Bx, By, Bw, Bh, 8 * s, s, WithA(Hc, 0.8f), WithA(Hc, 0.25f), WithA(Hc, 0.2f));
-			Disc(Canvas, Bx + 11 * s, By + Bh * 0.5f, 3.5f * s, Lit(Hc, 1.2f), Hc);
+			if (D->bColourSafe)
+			{
+				// a shape as well as a colour: a tick for a good drop, a cross for a refused one
+				const float Mx = Bx + 11 * s, My = By + Bh * 0.5f;
+				const FLinearColor Mc = Lit(Hc, 1.2f);
+				if (D->bHoverHintGood)
+				{
+					Seg(Canvas, FVector2D(Mx - 4 * s, My), FVector2D(Mx - 1 * s, My + 3.5f * s), 2.f * s, Mc, Mc);
+					Seg(Canvas, FVector2D(Mx - 1 * s, My + 3.5f * s), FVector2D(Mx + 4.5f * s, My - 3.5f * s), 2.f * s, Mc, Mc);
+				}
+				else
+				{
+					Seg(Canvas, FVector2D(Mx - 3.5f * s, My - 3.5f * s), FVector2D(Mx + 3.5f * s, My + 3.5f * s), 2.f * s, Mc, Mc);
+					Seg(Canvas, FVector2D(Mx - 3.5f * s, My + 3.5f * s), FVector2D(Mx + 3.5f * s, My - 3.5f * s), 2.f * s, Mc, Mc);
+				}
+			}
+			else Disc(Canvas, Bx + 11 * s, By + Bh * 0.5f, 3.5f * s, Lit(Hc, 1.2f), Hc);
 			Txt(D->HoverHint, Bx + 20 * s, By + Bh * 0.5f, 12.5f * s, Lit(Hc, 1.1f), 0, true);
 		}
 	}
@@ -1680,20 +1795,25 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 	const float Pw = float(Pr.GetSize().X), Ph = float(Pr.GetSize().Y);
 	const float X = float(Pr.Min.X), Y = float(Pr.Min.Y);
 	const bool bMurk = D->bBookMurk;
-	Glass(X, Y, Pw, Ph, 20 * s, s, RimTop, RimBot, WithA(bMurk ? FLinearColor(0.7f, 0.35f, 1.f) : Cyan, 0.12f));
-	TxtGlow(bMurk ? TEXT("Murk Bestiary") : TEXT("Fusion Codex"), X + 180 * s, Y + 36 * s, 24 * s, FLinearColor(0.75f, 0.97f, 1.f), Cyan, 3 * s, 1);
+	const bool bKeeps = D->bBookKeeps && !bMurk;
+	const TArray<FKeepDef>& Ks = PrismData::Keepsakes();
+	Glass(X, Y, Pw, Ph, 20 * s, s, RimTop, RimBot, WithA(bMurk ? FLinearColor(0.7f, 0.35f, 1.f) : (bKeeps ? Gold : Cyan), 0.12f));
+	TxtGlow(bMurk ? TEXT("Murk Bestiary") : (bKeeps ? TEXT("Keepsakes") : TEXT("Fusion Codex")), X + 180 * s, Y + 36 * s, 24 * s, FLinearColor(0.75f, 0.97f, 1.f), Cyan, 3 * s, 1);
 	int32 Met = 0;
 	for (int32 e = 0; e < (int32)EEnemy::Count; ++e) if (D->MurkIsSeen(e)) ++Met;
+	int32 Earned = 0;
+	for (const FKeepDef& Kd : Ks) if (D->Keeps.Contains(Kd.Id)) ++Earned;
 	const FString Counter = bMurk ? FString::Printf(TEXT("met %d / %d foes"), Met, (int32)EEnemy::Count)
+		: bKeeps ? FString::Printf(TEXT("earned %d / %d"), Earned, Ks.Num())
 		: FString::Printf(TEXT("fused %d / %d recipes"), D->DiscoveredCount(), PrismData::CodexCount());
 	Txt(Counter, X + Pw - 36 * s - TxtWidth(Counter, 13 * s), Y + 38 * s, 13 * s, GoldHi, 0, true);
 
-	// --- "Recipes | Murk" mode pills (shared rects with the click hit-test) ---
-	static const TCHAR* ModeNames[2] = { TEXT("Recipes"), TEXT("Murk") };
-	for (int32 m = 0; m < 2; ++m)
+	// --- "Recipes | Murk | Keepsakes" mode pills (shared rects with the click hit-test) ---
+	static const TCHAR* ModeNames[3] = { TEXT("Recipes"), TEXT("Murk"), TEXT("Keepsakes") };
+	for (int32 m = 0; m < 3; ++m)
 	{
 		const FBox2D Mb = D->BookModeRect(m);
-		const bool bOn = (m == 1) == bMurk;
+		const bool bOn = m == D->BookMode();
 		const float Mx = float(Mb.Min.X), My = float(Mb.Min.Y), Mw = float(Mb.GetSize().X), Mh = float(Mb.GetSize().Y);
 		RRect(Canvas, Mx, My, Mw, Mh, Mh * 0.5f, WithA(bOn ? Gold : Cyan, bOn ? 0.30f : 0.10f), WithA(bOn ? Gold : Cyan, bOn ? 0.14f : 0.04f), 0.f);
 		Stroke(Canvas, Mx, My, Mw, Mh, Mh * 0.5f, 1.f * s, WithA(bOn ? GoldHi : Cyan, bOn ? 0.8f : 0.3f), WithA(bOn ? Gold : Cyan, 0.15f));
@@ -1754,7 +1874,59 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		Stroke(Canvas, Px, Py, Side, Side, R, 1.2f * s, WithA(Lit(Col, 1.3f), 0.75f), WithA(Col, 0.25f));
 	};
 
-	if (bMurk)
+	if (bKeeps)
+	{
+		// --- Keepsakes ledger: every entry in the index's two columns, earned ones lit; the right page shows
+		// the picked one, then the lifetime records the ledger is judged on ---
+		Txt(TEXT("Earned once, paid once"), X + 34 * s, Y + 70 * s, 11.5f * s, WithA(Dim, 0.95f), 0);
+		const int32 KF = D->KeepFeatured();
+		for (int32 k = 0; k < Ks.Num() && k < APrismDirector::BookPageRows; ++k)
+		{
+			const FBox2D Rb = D->BookRowRect(k);
+			const float Lx = float(Rb.Min.X) + 2 * s, Ly = float(Rb.GetCenter().Y), Rh = float(Rb.GetSize().Y);
+			const bool bGot = D->Keeps.Contains(Ks[k].Id);
+			if (k == KF) RRect(Canvas, float(Rb.Min.X), float(Rb.Min.Y) + 1 * s, float(Rb.GetSize().X), Rh - 2 * s, 5 * s, WithA(Gold, 0.18f), WithA(Gold, 0.07f), 0.f);
+			Gem(Canvas, Lx + 9 * s, Ly, 4.5f * s, bGot ? GoldHi : WithA(Dim, 0.45f));
+			Txt(Ks[k].Name, Lx + 22 * s, Ly, 10.5f * s, k == KF ? GoldHi : (bGot ? Ink : WithA(Dim, 0.7f)), 0);
+		}
+		if (Ks.IsValidIndex(KF))
+		{
+			const FKeepDef& Kd = Ks[KF];
+			const bool bGot = D->Keeps.Contains(Kd.Id);
+			if (bGot) Twinkle(Canvas, Dcx, Dtop + 46 * s, 30 * s * (0.85f + 0.15f * FMath::Sin(Now * 2.5f)), WithA(GoldHi, 0.95f));
+			else Gem(Canvas, Dcx, Dtop + 46 * s, 16 * s, WithA(Dim, 0.6f));
+			TxtGlow(Kd.Name, Dcx, Dtop + 108 * s, 30 * s, GoldHi, Gold, 2 * s, 1);
+			Txt(bGot ? TEXT("earned") : TEXT("not yet earned"), Dcx, Dtop + 132 * s, 11 * s, bGot ? WithA(Cyan, 0.85f) : Dim, 1);
+			FadeLine(Canvas, Dx + 30 * s, Dx + Dw - 30 * s, Dtop + 150 * s, 1.f * s, WithA(Cyan, 0.4f));
+			float By = Dtop + 178 * s;
+			FString Rule = Kd.Text;
+			if (Rule.Len() > 0) Rule[0] = FChar::ToUpper(Rule[0]);
+			Wrap(Rule + TEXT("."), By);
+			Pills3(By + 20 * s,
+				TEXT("REWARD"), FString::Printf(TEXT("+%d"), Kd.Reward), GoldHi,
+				TEXT("EARNED"), FString::Printf(TEXT("%d/%d"), Earned, Ks.Num()), Cyan,
+				TEXT("FACETS"), FString::Printf(TEXT("%d"), D->Facets), FLinearColor(0.62f, 0.85f, 1.f));
+			// lifetime records, two columns of label and value
+			const FRecords& R = D->Records;
+			const FString Vals[12] = {
+				FString::FromInt(R.Runs), FString::FromInt(R.TotalWins()), FText::AsNumber(R.TotalKills()).ToString(),
+				FString::Printf(TEXT("%d/%d"), R.KillKinds(), (int32)EEnemy::Count), FString::FromInt(R.Fuse[1] + R.Fuse[2] + R.Fuse[3]),
+				FString::FromInt(R.Motes), FText::AsNumber(R.Glow).ToString(), FString::FromInt(R.Pylons),
+				FString::Printf(TEXT("%d:%02d"), R.PlaySeconds / 3600, (R.PlaySeconds / 60) % 60), FString::Printf(TEXT("x%d"), R.BestCombo),
+				FString::FromInt(R.DailyWins), FString::FromInt(D->DailyPeak) };
+			static const TCHAR* Labels[12] = { TEXT("runs"), TEXT("wins"), TEXT("Murk cleared"), TEXT("kinds cleared"), TEXT("fusions"),
+				TEXT("motes"), TEXT("glow gathered"), TEXT("pylons spent"), TEXT("hours played"), TEXT("best combo"), TEXT("Daily wins"), TEXT("best Daily streak") };
+			const float Ry0 = By + 62 * s, ColW = (Dw - 60 * s) * 0.5f;
+			Txt(TEXT("LIFETIME RECORDS"), Dcx, Ry0, 10 * s, WithA(Dim, 0.9f), 1, true, 0.f);
+			for (int32 i = 0; i < 12; ++i)
+			{
+				const float Rx = Dx + 30 * s + (i % 2) * (ColW + 0.f), Ry = Ry0 + 20 * s + (i / 2) * 18 * s;
+				Txt(Labels[i], Rx + 6 * s, Ry, 11 * s, WithA(Ink, 0.75f), 0);
+				Txt(Vals[i], Rx + ColW - 10 * s - TxtWidth(Vals[i], 11.5f * s, true), Ry, 11.5f * s, GoldHi, 0, true);
+			}
+		}
+	}
+	else if (bMurk)
 	{
 		// --- Murk page: every foe type in two index columns; a foe not yet met is "???" ---
 		Txt(TEXT("Foes met in the field"), X + 34 * s, Y + 70 * s, 11.5f * s, WithA(Dim, 0.95f), 0);
@@ -1917,8 +2089,8 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		FKeyPair P; for (const TCHAR* C : Caps) P.Caps.Add(C); P.Word = Word; Keys.Add(P);
 	};
 	AddKeys({ TEXT("Arrows") }, TEXT("browse"));
-	if (!bMurk) AddKeys({ TEXT(","), TEXT(".") }, TEXT("page"));
-	AddKeys({ TEXT("/") }, bMurk ? TEXT("recipes") : TEXT("Murk"));
+	if (!bMurk && !bKeeps) AddKeys({ TEXT(","), TEXT(".") }, TEXT("page"));
+	AddKeys({ TEXT("/") }, bMurk ? TEXT("Keepsakes") : (bKeeps ? TEXT("recipes") : TEXT("Murk")));
 	AddKeys({ TEXT("Tab"), TEXT("Esc") }, TEXT("close"));
 	auto CapWidth = [&](const FString& K) { return FMath::Max(17 * s, TxtWidth(K, 10 * s, true) + 10 * s); };   // KeyCap's width
 	const float Gap = 18 * s;
@@ -2176,6 +2348,320 @@ void APrismHUD::DrawCardTip(APrismDirector* D, float s)
 	}
 }
 
+void APrismHUD::DrawFieldTip(APrismDirector* D, float s)
+{
+	// the field inspector: an empty hand resting on a placed defender (Alt: at once), drawn like the card tip
+	if (D->bAutomated || D->Phase != EPhase::Playing || !D->InspectorOpen()) return;
+	const int32 Row = D->InspectRow, Col = D->InspectCol;
+	const FDefender& Df = D->Grid[Row][Col];
+	if (Df.Type == EUnit::None) return;
+	FVector2D P;
+	if (!D->ProjectToScreen(APrismDirector::CellCenter(Row, Col, 60.f), P)) return;
+	const FUnitDef& U = PrismData::Unit(Df.Type);
+	TArray<TPair<int32, EUnit>> Fuses;
+	D->InspectFusions(Row, Col, Fuses);
+	constexpr int32 MaxRows = 5;
+	const int32 Shown = FMath::Min(Fuses.Num(), MaxRows), More = Fuses.Num() - Shown;
+	const bool bItems = Df.Mods != 0;
+	const int32 States = (Df.FrozenLeft > 0.f ? 1 : 0) + (Df.CalcifyLeft > 0.f ? 1 : 0);
+
+	constexpr float Pad = 24.f, NameH = 22.f, StatH = 20.f, Gap = 8.f, LineH = 16.f, HeadH = 14.f, RowH = 18.f, FootH = 16.f;
+	const float Content = NameH + 4.f + StatH + (bItems ? Gap + StatH : 0.f) + States * (Gap * 0.5f + LineH)
+		+ (Shown > 0 ? Gap + HeadH + (Shown + (More > 0 ? 1 : 0)) * RowH : 0.f) + Gap + FootH;
+	const float Tw = 236 * s, Th = (Content + Pad) * s;
+	// beside the cell: to its right, or to its left when that would leave the screen
+	float X = float(P.X) + 48 * s;
+	const bool bLeft = X + Tw > Canvas->ClipX - 10 * s;
+	if (bLeft) X = float(P.X) - 48 * s - Tw;
+	X = FMath::Clamp(X, 10 * s, Canvas->ClipX - Tw - 10 * s);
+	const float Y = FMath::Clamp(float(P.Y) - Th * 0.5f, 10 * s, Canvas->ClipY - Th - 10 * s);
+	const FLinearColor Uc = WithA(D->CardColor(Df.Type), 1.f);
+	const FLinearColor Navy(0.42f, 0.6f, 1.f, 1.f);
+
+	// little notch pointing at the cell
+	const float Ny = FMath::Clamp(float(P.Y), Y + 14 * s, Y + Th - 14 * s);
+	const float Ex = bLeft ? X + Tw - 1 : X + 1, Tx = bLeft ? X + Tw + 8 * s : X - 8 * s;
+	Tri(FVector2D(Ex, Ny - 8 * s), FVector2D(Tx, Ny), FVector2D(Ex, Ny + 8 * s), WithA(Lit(Uc, 1.2f), 0.9f), WithA(Lit(Uc, 1.2f), 0.9f), WithA(Lit(Uc, 1.2f), 0.9f));
+	Flush(Canvas);
+	Glass(X, Y, Tw, Th, 12 * s, s, WithA(Lit(Uc, 1.25f), 0.9f), WithA(Uc, 0.3f), WithA(Uc, 0.22f));
+
+	float Cur = Y + Pad * 0.5f * s;
+	// name, with one pip per tier on the right
+	Chip(Canvas, X + 20 * s, Cur + NameH * 0.5f * s, 7 * s, Uc);
+	const int32 Pips = FMath::Clamp(PrismData::Tier(Df.Type) + 1, 1, 4);
+	for (int32 i = 0; i < Pips; ++i) Gem(Canvas, X + Tw - 18 * s - i * 11 * s, Cur + NameH * 0.5f * s, 3.6f * s, Pips >= 4 ? GoldHi : Gold);
+	const float NameMax = Tw - 34 * s - Pips * 11 * s - 14 * s;
+	const float NamePx = FMath::Min(16 * s, 16 * s * NameMax / FMath::Max(TxtWidth(U.Name, 16 * s, true), 1.f));
+	Txt(U.Name, X + 34 * s, Cur + NameH * 0.5f * s, FMath::Max(NamePx, 10 * s), Ink, 0, true);
+	Cur += (NameH + 4.f) * s;
+
+	// rank and health
+	float Cx = X + 14 * s;
+	float Cy = Cur + StatH * 0.5f * s;
+	auto Stat = [&](const FString& V, const FLinearColor& C)
+	{
+		const float W = TxtWidth(V, 11 * s, true) + 16.f * s;
+		RRect(Canvas, Cx, Cy - 10 * s, W, 20 * s, 10 * s, WithA(C, 0.18f), WithA(C, 0.08f));
+		Stroke(Canvas, Cx, Cy - 10 * s, W, 20 * s, 10 * s, 1.f, WithA(C, 0.55f), WithA(C, 0.2f));
+		Txt(V, Cx + 8.f * s, Cy, 11 * s, Lit(C, 1.2f), 0, true, 0.3f);
+		Cx += W + 6 * s;
+	};
+	Stat(FString::Printf(TEXT("Lv %d/%d"), Df.Level, PrismConst::MaxDefenderLevel), Df.Level >= PrismConst::MaxDefenderLevel ? Gold : Navy);
+	Stat(FString::Printf(TEXT("HP %d/%d"), FMath::CeilToInt(FMath::Max(Df.HP, 0.f)), FMath::RoundToInt(D->MaxHP(Df))), Navy);
+	Cur += StatH * s;
+
+	// items it carries
+	if (bItems)
+	{
+		const FLinearColor ItemC[PrismData::NumItems] = { FLinearColor(1.f, 0.56f, 0.36f), FLinearColor(0.45f, 1.f, 0.55f), Cyan };
+		Cur += Gap * s;
+		Cx = X + 14 * s; Cy = Cur + StatH * 0.5f * s;
+		for (int32 k = 0; k < PrismData::NumItems; ++k)
+			if (Df.Mods & (1 << k)) Stat(PrismData::ItemShort(k), ItemC[k]);
+		Cur += StatH * s;
+	}
+
+	// status: held in ice, or calcified
+	auto State = [&](const FString& V, const FLinearColor& C)
+	{
+		Cur += Gap * 0.5f * s;
+		Disc(Canvas, X + 20 * s, Cur + LineH * 0.5f * s, 3.5f * s, Lit(C, 1.2f), C);
+		Txt(V, X + 30 * s, Cur + LineH * 0.5f * s, 11.5f * s, Lit(C, 1.1f), 0, true);
+		Cur += LineH * s;
+	};
+	if (Df.FrozenLeft > 0.f)
+	{
+		const int32 Clicks = FMath::Max(0, 3 - Df.FreezeClicks);
+		State(Clicks > 0 ? FString::Printf(TEXT("Frozen - %d click%s left to chip"), Clicks, Clicks == 1 ? TEXT("") : TEXT("s"))
+			: FString::Printf(TEXT("Frozen - thaws in %ds"), FMath::CeilToInt(Df.FrozenLeft)), FLinearColor(0.55f, 0.85f, 1.f));
+	}
+	if (Df.CalcifyLeft > 0.f) State(FString::Printf(TEXT("Calcified - %.1fs left"), Df.CalcifyLeft), FLinearColor(0.85f, 0.78f, 0.62f));
+
+	// tray cards that would fuse with it
+	if (Shown > 0)
+	{
+		const float Ly = Cur + Gap * s;
+		FadeLine(Canvas, X + 12 * s, X + Tw - 12 * s, Ly - 3 * s, 1.f, WithA(Red, 0.5f));
+		Txt(TEXT("FUSES WITH YOUR TRAY"), X + 16 * s, Ly + HeadH * 0.5f * s, 9 * s, WithA(Red, 0.95f), 0, true, 0.f);
+		const float Ax = X + 118 * s;
+		for (int32 i = 0; i < Shown; ++i)
+		{
+			const float Ry = Ly + (HeadH + RowH * 0.5f + i * RowH) * s;
+			const FUnitDef& Cu = PrismData::Unit(PrismData::CardUnits()[Fuses[i].Key]);
+			const FUnitDef& Ru = PrismData::Unit(Fuses[i].Value);
+			Chip(Canvas, X + 22 * s, Ry, 4.5f * s, Cu.Color);
+			const float Pw = Ax - (X + 32 * s) - 4 * s;
+			Txt(Cu.Name, X + 32 * s, Ry, FMath::Max(8 * s, FMath::Min(11.5f * s, 11.5f * s * Pw / FMath::Max(TxtWidth(Cu.Name, 11.5f * s), 1.f))), Ink, 0);
+			Seg(Canvas, FVector2D(Ax, Ry), FVector2D(Ax + 14 * s, Ry), 1.4f * s, WithA(Gold, 0.f), WithA(Gold, 0.9f), false);
+			Seg(Canvas, FVector2D(Ax + 10 * s, Ry - 4 * s), FVector2D(Ax + 15 * s, Ry), 1.4f * s, WithA(Gold, 0.9f), WithA(Gold, 0.9f), false);
+			Seg(Canvas, FVector2D(Ax + 15 * s, Ry), FVector2D(Ax + 10 * s, Ry + 4 * s), 1.4f * s, WithA(Gold, 0.9f), WithA(Gold, 0.9f));
+			Chip(Canvas, X + 144 * s, Ry, 4.5f * s, Ru.Color);
+			const float Rw = X + Tw - 12 * s - (X + 153 * s);
+			Txt(Ru.Name, X + 153 * s, Ry, FMath::Max(8 * s, FMath::Min(11.5f * s, 11.5f * s * Rw / FMath::Max(TxtWidth(Ru.Name, 11.5f * s, true), 1.f))), GoldHi, 0, true);
+		}
+		if (More > 0) Txt(FString::Printf(TEXT("+%d more"), More), X + 22 * s, Ly + (HeadH + RowH * 0.5f + Shown * RowH) * s, 10.5f * s, WithA(Cyan, 0.85f), 0);
+		Cur = Ly + (HeadH + (Shown + (More > 0 ? 1 : 0)) * RowH) * s;
+	}
+
+	// footer: this defender's run counters
+	Cur += Gap * s;
+	FadeLine(Canvas, X + 12 * s, X + Tw - 12 * s, Cur - 3 * s, 1.f, WithA(Dim, 0.45f));
+	const FString Foot = FString::Printf(TEXT("this run  %d dealt  /  %d felled"), FMath::RoundToInt(Df.DamageDealt), Df.KillCount);
+	TxtMono(Foot, X + 16 * s, Cur + FootH * 0.5f * s, 10.5f * s, Dim, 0);
+}
+
+void APrismHUD::DrawFusionReveal(APrismDirector* D, float s)
+{
+	// the "what you got" card: a first-time fusion's result, its tier, and what it gained over the defender it replaced
+	if (D->bAutomated || D->Phase != EPhase::Playing || D->Reveal.Left <= 0.f || D->Reveal.Result == EUnit::None) return;
+	const FBox2D B = D->FusionRevealRect();
+	if (!B.bIsValid) return;
+	FVector2D P;
+	if (!D->ProjectToScreen(APrismDirector::CellCenter(D->Reveal.Row, D->Reveal.Col, 60.f), P)) return;
+	const float X = float(B.Min.X), Y = float(B.Min.Y), Cw = float(B.GetSize().X), Ch = float(B.GetSize().Y);
+	const FUnitDef& U = PrismData::Unit(D->Reveal.Result);
+	const FLinearColor Uc = WithA(D->CardColor(D->Reveal.Result), 1.f);
+	const int32 FuseTier = PrismData::Tier(D->Reveal.Result);
+	// a short pop-in: the card grows its halo for the first quarter second
+	const float Age = APrismDirector::RevealTime - D->Reveal.Left;
+	const float In = FMath::Clamp(Age / 0.25f, 0.f, 1.f);
+
+	// notch pointing at the cell
+	const bool bLeft = float(P.X) > X + Cw * 0.5f;
+	const float Ny = FMath::Clamp(float(P.Y), Y + 14 * s, Y + Ch - 14 * s);
+	const float Ex = bLeft ? X + Cw - 1 : X + 1, Tx = bLeft ? X + Cw + 8 * s : X - 8 * s;
+	Tri(FVector2D(Ex, Ny - 8 * s), FVector2D(Tx, Ny), FVector2D(Ex, Ny + 8 * s), WithA(Lit(Uc, 1.2f), 0.9f), WithA(Lit(Uc, 1.2f), 0.9f), WithA(Lit(Uc, 1.2f), 0.9f));
+	Flush(Canvas);
+	Halo(Canvas, X, Y, Cw, Ch, 12 * s, (4.f + 6.f * (1.f - In) + 1.5f * FMath::Sin(Now * 4.f)) * s, WithA(FuseTier >= 3 ? GoldHi : Uc, 0.3f));
+	Glass(X, Y, Cw, Ch, 12 * s, s, WithA(Lit(Uc, 1.25f), 0.9f), WithA(Uc, 0.3f), WithA(Uc, 0.22f));
+
+	// header: what happened, with one gem per tier on the right
+	const float Hy = Y + 17 * s;
+	Txt(D->Reveal.bNewWay ? TEXT("NEW WAY") : TEXT("NEW FUSION"), X + 14 * s, Hy, 10.5f * s, GoldHi, 0, true, 0.4f);
+	const int32 Pips = FMath::Clamp(FuseTier + 1, 1, 4);
+	for (int32 i = 0; i < Pips; ++i) Gem(Canvas, Cw + X - 18 * s - i * 11 * s, Hy, 3.6f * s, Pips >= 4 ? GoldHi : Gold);
+
+	// portrait, name, and what it stands on
+	BookPortrait(D, D->Reveal.Result, X + 38 * s, Y + 58 * s, 22 * s, Uc, s);
+	const float NameMax = Cw - 82 * s;
+	const float NamePx = FMath::Min(17 * s, 17 * s * NameMax / FMath::Max(TxtWidth(U.Name, 17 * s, true), 1.f));
+	Txt(U.Name, X + 70 * s, Y + 50 * s, FMath::Max(NamePx, 10 * s), Ink, 0, true, 0.4f);
+	const TCHAR* TierName = FuseTier >= 3 ? TEXT("Ultimate") : (FuseTier == 2 ? TEXT("Apex") : TEXT("Fused"));
+	const FString Sub = D->Reveal.Prev != EUnit::None
+		? FString::Printf(TEXT("%s, was %s"), TierName, *PrismData::Unit(D->Reveal.Prev).Name) : FString(TierName);
+	const float SubPx = FMath::Min(11 * s, 11 * s * NameMax / FMath::Max(TxtWidth(Sub, 11 * s), 1.f));
+	Txt(Sub, X + 70 * s, Y + 70 * s, FMath::Max(SubPx, 8 * s), Dim, 0);
+
+	// the three gains, each as a pill; good and bad use the colour-safe pair when that option is on
+	float dDps = 0.f, dRate = 0.f, dHP = 0.f;
+	D->FusionRevealDeltas(dDps, dRate, dHP);
+	const FLinearColor GoodC = D->bColourSafe ? SafeGood : Green, BadC = D->bColourSafe ? SafeBad : Red;
+	float Px = X + 12 * s;
+	const float Py = Y + 104 * s;
+	auto Gain = [&](const FString& V, float Delta)
+	{
+		const FLinearColor C = Delta > 0.05f ? GoodC : (Delta < -0.05f ? BadC : Dim);
+		const float W = TxtWidth(V, 11 * s, true) + 16.f * s;
+		RRect(Canvas, Px, Py - 10 * s, W, 20 * s, 10 * s, WithA(C, 0.18f), WithA(C, 0.08f));
+		Stroke(Canvas, Px, Py - 10 * s, W, 20 * s, 10 * s, 1.f, WithA(C, 0.55f), WithA(C, 0.2f));
+		Txt(V, Px + 8.f * s, Py, 11 * s, Lit(C, 1.2f), 0, true, 0.3f);
+		Px += W + 6 * s;
+	};
+	Gain(FString::Printf(TEXT("DPS %+d"), FMath::RoundToInt(dDps)), dDps);
+	Gain(FString::Printf(TEXT("Rate %+.1f/s"), dRate), dRate);
+	Gain(FString::Printf(TEXT("HP %+d"), FMath::RoundToInt(dHP)), dHP);
+
+	// how long it stays, and how to close it sooner
+	Txt(TEXT("click the card to close"), X + Cw * 0.5f, Y + Ch - 20 * s, 9.5f * s, WithA(Dim, 0.85f), 1);
+	const float Fr = FMath::Clamp(D->Reveal.Left / APrismDirector::RevealTime, 0.f, 1.f);
+	RRect(Canvas, X + 14 * s, Y + Ch - 9 * s, (Cw - 28 * s) * Fr, 3 * s, 1.5f * s, WithA(Lit(Uc, 1.2f), 0.8f), WithA(Uc, 0.6f));
+}
+
+void APrismHUD::DrawCoach(APrismDirector* D, float s)
+{
+	// the First Light guide: a gold step card above the key strip, and a pulse on the card, tile or mote it asks for
+	if (D->bAutomated || D->CoachStep < 0 || D->Phase != EPhase::Playing) return;
+	if (D->bBook || D->bHelp || D->bPaused) return;
+	const int32 Step = FMath::Clamp(D->CoachStep, 0, APrismDirector::CoachSteps - 1);
+	if (Step == 4 && !D->bCoachPylon) return;   // the pylon talk waits for the first foe to cross mid-field
+	const FLinearColor Ac(1.f, 0.85f, 0.45f);
+	const float Pz = 0.5f + 0.5f * FMath::Sin(Now * 4.f);
+
+	// the tray card this step wants
+	if (Step == 0 || Step == 2 || Step == 3)
+	{
+		const FBox2D Cb = D->CardRect(Step == 0 ? 0 : 1);
+		if (Cb.bIsValid)
+			Halo(Canvas, float(Cb.Min.X), float(Cb.Min.Y), float(Cb.GetSize().X), float(Cb.GetSize().Y), 10 * s, (6.f + 6.f * Pz) * s, WithA(GoldHi, 0.3f + 0.35f * Pz));
+	}
+	// where on the field: the marked lane's front tile, the first live mote, or the lane's ward pylon
+	FVector World = FVector::ZeroVector;
+	bool bMark = false;
+	if (Step == 1)
+	{
+		for (const FMote& M : D->Motes) if (!M.bDead && !M.bGliding) { World = M.Pos; bMark = true; break; }
+	}
+	else if (D->CoachRow >= 0 && D->CoachRow < Rows)
+	{
+		World = APrismDirector::CellCenter(D->CoachRow, Step == 4 ? 0 : 1, 30.f);
+		bMark = Step != 0;   // a Glowbud can go anywhere: only the card pulses
+	}
+	FVector2D Sp;
+	if (bMark && D->ProjectToScreen(World, Sp))
+	{
+		const float Mx = float(Sp.X), My = float(Sp.Y), R = (22.f + 5.f * Pz) * s;
+		Ring(Canvas, Mx, My, R, R + 3.f * s, WithA(GoldHi, 0.9f), WithA(Ac, 0.4f));
+		Disc(Canvas, Mx, My, R * 0.9f, WithA(Ac, 0.18f), WithA(Ac, 0.f));
+		const float Ay = My - R - (10.f + 6.f * Pz) * s;   // a bobbing chevron above the ring
+		Seg(Canvas, FVector2D(Mx - 9 * s, Ay - 9 * s), FVector2D(Mx, Ay), 3.f * s, GoldHi, GoldHi, false);
+		Seg(Canvas, FVector2D(Mx, Ay), FVector2D(Mx + 9 * s, Ay - 9 * s), 3.f * s, GoldHi, GoldHi);
+	}
+
+	// the step card
+	const FBox2D P = D->CoachPanelRect();
+	const float X = float(P.Min.X), Y = float(P.Min.Y), Pw = float(P.GetSize().X), Ph = float(P.GetSize().Y);
+	Glass(X, Y, Pw, Ph, 14 * s, s, WithA(GoldHi, 0.9f), WithA(Ac, 0.3f), WithA(Ac, 0.16f));
+	Txt(FString::Printf(TEXT("FIRST LIGHT GUIDE  %d / %d"), Step + 1, APrismDirector::CoachSteps), X + 18 * s, Y + 22 * s, 10 * s, GoldHi, 0, true, 0.f);
+	for (int32 i = 0; i < APrismDirector::CoachSteps; ++i)
+		Gem(Canvas, X + 18 * s + TxtWidth(TEXT("FIRST LIGHT GUIDE  0 / 0"), 10 * s, true) + 14 * s + i * 12 * s, Y + 22 * s, 3.6f * s, i <= Step ? GoldHi : WithA(Dim, 0.5f));
+	// skip pill
+	{
+		const FBox2D Kb = D->CoachSkipRect();
+		const float Kx = float(Kb.Min.X), Ky = float(Kb.Min.Y), Kw = float(Kb.GetSize().X), Kh = float(Kb.GetSize().Y);
+		const bool bHot = Kb.IsInside(D->Mouse);
+		RRect(Canvas, Kx, Ky, Kw, Kh, Kh * 0.5f, WithA(Dim, bHot ? 0.22f : 0.1f), WithA(Dim, bHot ? 0.12f : 0.05f));
+		Stroke(Canvas, Kx, Ky, Kw, Kh, Kh * 0.5f, 1.f, WithA(bHot ? GoldHi : Dim, 0.7f), WithA(Dim, 0.25f));
+		float Cw = 0.f; KeyCap(Kx + 18 * s, Ky + Kh * 0.5f, TEXT("K"), s, Cw);
+		Txt(TEXT("skip guide"), Kx + 18 * s + Cw * 0.5f + 8 * s, Ky + Kh * 0.5f, 10.5f * s, bHot ? FLinearColor::White : Dim, 0);
+	}
+	// the step text, wrapped to the card (Txt and TxtWidth both carry the accessibility text size)
+	const FString Body = D->CoachText(Step);
+	const float Px = 14 * s, MaxW = Pw - 36 * s;
+	float Ty = Y + 50 * s;
+	TArray<FString> Words;
+	Body.ParseIntoArray(Words, TEXT(" "));
+	FString Line;
+	for (const FString& Wd2 : Words)
+	{
+		const FString Try = Line.IsEmpty() ? Wd2 : Line + TEXT(" ") + Wd2;
+		if (!Line.IsEmpty() && TxtWidth(Try, Px) > MaxW)
+		{
+			Txt(Line, X + 18 * s, Ty, Px, Ink, 0);
+			Ty += Px * TextMul * 1.4f;
+			Line = Wd2;
+		}
+		else Line = Try;
+	}
+	if (!Line.IsEmpty()) Txt(Line, X + 18 * s, Ty, Px, Ink, 0);
+}
+
+void APrismHUD::DrawFoeCallout(APrismDirector* D, float s)
+{
+	// the New Murk side card: slides in from the right edge under the progress panel, one at a time
+	// hidden under overlays and while the First Light guide has the floor (the card waits its turn); Tab reads the same test
+	if (D->bAutomated || !D->FoeCalloutVisible()) return;
+	const EEnemy Type = D->FoeCallouts[0];
+	const FEnemyDef& Ed = PrismData::Enemy(Type);
+	const float X0 = D->ProgressPanelLeftX(), Cw = 314 * s, Ch = 70 * s;
+	const float Ty = 120 * s + 116 * s;   // the progress panel's top edge + its body and the countdown chip
+	// ease in over 0.3 s, out over the last 0.3 s
+	const float In = FMath::Clamp(D->FoeCalloutAge / 0.3f, 0.f, 1.f), Out = FMath::Clamp(D->FoeCalloutLeft / 0.3f, 0.f, 1.f);
+	const float Ease = 1.f - FMath::Pow(1.f - FMath::Min(In, Out), 3.f);
+	const float X = FMath::Lerp(Canvas->ClipX + 8 * s, X0, Ease);
+	const FLinearColor Col = WithA(Ed.Color, 1.f);
+	Glass(X, Ty, Cw, Ch, 14 * s, s, WithA(Gold, 0.85f), WithA(Violet, 0.3f), WithA(Violet, 0.18f));
+
+	// portrait, framed like the bestiary's
+	const float Pcx = X + 38 * s, Pcy = Ty + Ch * 0.5f, Rad = 22 * s;
+	if (UTextureRenderTarget2D* Pic = D->MurkPortrait(Type))
+	{
+		const float Side = Rad * 2.3f, Px = Pcx - Side * 0.5f, Py = Pcy - Side * 0.5f, R = FMath::Min(Side * 0.3f, 9 * s);
+		const FLinearColor Frame(0.03f, 0.05f, 0.09f, 1.f);
+		Disc(Canvas, Pcx, Pcy + Rad * 0.1f, Rad * 1.5f, WithA(Col, 0.30f), WithA(Col, 0.f), false);
+		RRect(Canvas, Px, Py, Side, Side, R, WithA(Lit(Col, 0.6f), 0.95f), Frame);
+		DrawTexture(Pic, Px, Py, Side, Side, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
+		VRect(Canvas, Px, Py + Side * 0.6f, Side, Side * 0.4f, WithA(Frame, 0.f), WithA(Frame, 0.75f));
+		CornerMask(Canvas, Px, Py, Side, Side, R, Frame, Frame);
+		Stroke(Canvas, Px, Py, Side, Side, R, 1.2f * s, WithA(Lit(Col, 1.3f), 0.75f), WithA(Col, 0.25f));
+	}
+	else BookChip(Canvas, Pcx, Pcy, Rad, Col);
+
+	const float Tx = X + 72 * s;
+	Txt(TEXT("NEW MURK"), Tx, Ty + 15 * s, 9.5f * s, GoldHi, 0, true, 0.f);
+	if (D->FoeCallouts.Num() > 1)
+		Txt(FString::Printf(TEXT("+%d queued"), D->FoeCallouts.Num() - 1), X + Cw - 14 * s, Ty + 15 * s, 9.5f * s, WithA(Dim, 0.9f), 2);
+	Txt(Ed.Name, Tx, Ty + 33 * s, 15 * s, Ink, 0, true);
+	const float BlurbMax = X + Cw - 14 * s - Tx;
+	const float Bpx = FMath::Max(8.f * s, FMath::Min(10.5f * s, 10.5f * s * BlurbMax / FMath::Max(TxtWidth(Ed.Blurb, 10.5f * s), 1.f)));
+	Txt(Ed.Blurb, Tx, Ty + 51 * s, Bpx, WithA(Dim, 0.95f), 0);
+	// Tab: its bestiary page
+	float Kw = 0.f;
+	const FString Hint = TEXT("bestiary");
+	const float Hw = TxtWidth(Hint, 9.5f * s);
+	KeyCap(X + Cw - 14 * s - Hw - 6 * s - 30 * s, Ty + 33 * s, TEXT("Tab"), s, Kw);
+	Txt(Hint, X + Cw - 14 * s, Ty + 33 * s, 9.5f * s, WithA(Cyan, 0.9f), 2);
+}
+
 // ---------------------------------------------------------------- help guide
 
 UTexture2D* APrismHUD::HelpPicture(const FString& Name, float s)
@@ -2306,7 +2792,7 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 	{
 		struct FRow { const TCHAR* Key; const TCHAR* What; };
 		const FRow Rows2[] = {
-			{ TEXT("1-9 0 - = Bk"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
+			{ TEXT("1-9 0 - = Bk [ ] \\ ; ' ,"), TEXT("pick a card") }, { TEXT("Q"), TEXT("trash a defender") }, { TEXT("RMB"), TEXT("cancel") },
 			{ TEXT("Tab"), TEXT("recipe book") }, { TEXT("P / Esc"), TEXT("pause") }, { TEXT("R"), TEXT("restart the run") },
 			{ TEXT("M"), TEXT("main menu") }, { TEXT("H / F1"), TEXT("this guide") },
 			{ TEXT("F"), TEXT("speed up a step") }, { TEXT("Shift+F"), TEXT("slow down a step") }, { TEXT("T"), TEXT("slow motion on/off") },
@@ -2321,7 +2807,7 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 			if (Row % 2 == 0) RRect(Canvas, Rx, Ry - RowH * 0.5f + 2 * s, Cw, RowH - 4 * s, 7 * s, WithA(FLinearColor::White, 0.045f), WithA(FLinearColor::White, 0.025f), 0.f);
 			float Kw = 0.f;
 			KeyCap(Rx + 10 * s, Ry, Rows2[i].Key, s, Kw);
-			Txt(Rows2[i].What, Rx + 120 * s, Ry, 13.5f * s, Ink, 0);
+			Txt(Rows2[i].What, Rx + FMath::Max(120 * s, 10 * s + Kw + 12 * s), Ry, 13.5f * s, Ink, 0);   // the card-key cap is wider than 120
 		}
 		// the real key strip from the bottom of the screen during a run
 		if (UTexture2D* Strip = HelpPicture(TEXT("keys"), s))
@@ -2360,6 +2846,21 @@ void APrismHUD::DrawHelp(APrismDirector* D, float s)
 		Txt(TEXT("click or press Right for the next page"), X + Pw * 0.5f, By - 24 * s, 11 * s, WithA(Dim, 0.8f), 1);
 	else
 		Txt(TEXT("click outside the panel or press H to start playing"), X + Pw * 0.5f, By - 24 * s, 11 * s, WithA(Dim, 0.8f), 1);
+	// the title's last page can replay the First Light guide (Enter or a click)
+	if (Page == APrismDirector::HelpPages - 1 && D->Phase == EPhase::Title)
+	{
+		const FBox2D Rb = D->HelpReplayRect();
+		const float Rx = float(Rb.Min.X), Ry = float(Rb.Min.Y), Rw = float(Rb.GetSize().X), Rh = float(Rb.GetSize().Y);
+		const bool bHot = !D->bAutomated && Rb.IsInside(D->Mouse);
+		if (bHot) Halo(Canvas, Rx, Ry, Rw, Rh, Rh * 0.5f, 8 * s, WithA(Gold, 0.35f));
+		RRect(Canvas, Rx, Ry, Rw, Rh, Rh * 0.5f, WithA(Gold, bHot ? 0.24f : 0.14f), WithA(Gold, bHot ? 0.14f : 0.07f));
+		Stroke(Canvas, Rx, Ry, Rw, Rh, Rh * 0.5f, 1.2f * s, WithA(bHot ? GoldHi : Gold, 0.85f), WithA(Gold, 0.3f));
+		float Kw = 0.f; KeyCap(Rx + 24 * s, Ry + Rh * 0.5f, TEXT("Enter"), s, Kw);
+		const FString Lbl = TEXT("Replay the First Light guide");
+		const float Lx = Rx + 24 * s + Kw * 0.5f + 8 * s, LMax = Rx + Rw - 12 * s - Lx;
+		const float Lpx = FMath::Max(8.f * s, FMath::Min(12 * s, 12 * s * LMax / FMath::Max(TxtWidth(Lbl, 12 * s, true), 1.f)));
+		Txt(Lbl, Lx, Ry + Rh * 0.5f, Lpx, bHot ? FLinearColor::White : GoldHi, 0, true);
+	}
 }
 
 // ---------------------------------------------------------------- end of run
@@ -2371,7 +2872,9 @@ void APrismHUD::DrawEnd(APrismDirector* D, float s)
 	const FLinearColor Mood = bWon ? FLinearColor(0.5f, 1.f, 0.66f) : FLinearColor(1.f, 0.46f, 0.42f);
 	VRect(Canvas, 0, 0, Wd, Ht, FLinearColor(0.f, 0.01f, 0.03f, 0.6f), FLinearColor(0.f, 0.01f, 0.03f, 0.82f));
 	const float Cx = Wd * 0.5f, Cy = Ht * 0.5f;
-	const float Pw = 480 * s, Py = Cy - 150 * s, Ph = float(D->MenuButtonRect(2).Max.Y) + 22 * s - Py;
+	const bool bCampEnd = PrismData::Levels().IsValidIndex(D->CampaignLevel);
+	const bool bBoon = D->BoonOffered();
+	const float Pw = 480 * s, Py = Cy - 150 * s, Ph = float(D->MenuButtonRect(bBoon ? 3 : 2).Max.Y) + 22 * s - Py;
 	Glass(Cx - Pw * 0.5f, Py, Pw, Ph, 22 * s, s, WithA(Lit(Mood, 1.1f), 0.85f), WithA(Mood, 0.25f), WithA(Mood, 0.14f));
 	Ornate(Canvas, Cx - Pw * 0.5f, Py, Pw, Ph, s, WithA(Mix(Gold, Mood, 0.35f), 0.95f), Now);
 	if (bWon) Twinkle(Canvas, Cx, Py, 26 * s * (0.8f + 0.2f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.95f));
@@ -2387,13 +2890,19 @@ void APrismHUD::DrawEnd(APrismDirector* D, float s)
 			Sub += FString::Printf(TEXT("  -  %s"), *D->ActiveMut().Name);
 		// a campaign win also shows the Facets it earned on a second line, so the subtitle moves up a little
 		// a Vigil always shows its payout line: Facets are paid once per watch ever reached
-		const bool bFacets = D->LastFacetAward > 0 || bVigilEnd;
+		const int32 Paid = D->LastFacetAward + D->LastCrestAward    // a campaign win's crests pay beside the clear
+			+ D->LastDailyAward + D->LastKeepPaid;                  // and so do a Daily win and new Keepsakes
+		const bool bFacets = Paid > 0 || bVigilEnd;
 		Txt(Sub, Cx, Cy - (bFacets ? 77 : 70) * s, 13.5f * s, Dim, 1);
 		if (bFacets)
 		{
-			const FString Fct = bVigilEnd
+			FString Fct = bVigilEnd
 				? (D->LastFacetAward > 0 ? FString::Printf(TEXT("+%d Facets (new watches)"), D->LastFacetAward) : FString(TEXT("No new watches")))
-				: FString::Printf(TEXT("+%d Facets (%d total)"), D->LastFacetAward, D->Facets);
+				: FString::Printf(TEXT("+%d Facets (%d total)"), Paid, D->Facets);
+			// the run-end toasts are not drawn off the field, so the Daily payout and new Keepsakes are named here
+			if (D->LastDailyAward > 0) Fct += FString::Printf(TEXT("  -  Daily +%d, streak %d"), D->LastDailyAward, D->DailyStreak);
+			if (D->LastKeepNew.Num() == 1) Fct += FString::Printf(TEXT("  -  Keepsake: %s +%d"), *D->LastKeepNew[0], D->LastKeepPaid);
+			else if (D->LastKeepNew.Num() > 1) Fct += FString::Printf(TEXT("  -  %d Keepsakes +%d"), D->LastKeepNew.Num(), D->LastKeepPaid);
 			const float Fw = TxtWidth(Fct, 11.5f * s, true);
 			Gem(Canvas, Cx - (Fw + 14 * s) * 0.5f + 4 * s, Cy - 61 * s, 5.5f * s, FLinearColor(0.62f, 0.85f, 1.f));
 			Txt(Fct, Cx - (Fw + 14 * s) * 0.5f + 14 * s, Cy - 61 * s, 11.5f * s, GoldHi, 0, true);
@@ -2456,7 +2965,7 @@ void APrismHUD::DrawEnd(APrismDirector* D, float s)
 	}
 	else if (D->LastRank >= 0)
 	{
-		const FString Lbl = FString::Printf(TEXT("New high score!  #%d  -  %d points"), D->LastRank + 1, D->LastPoints);
+		const FString Lbl = FString::Printf(TEXT("New %shigh score!  #%d  -  %d points"), D->bLastRankFrontier ? TEXT("Frontier ") : TEXT(""), D->LastRank + 1, D->LastPoints);
 		const float Bw = TxtWidth(Lbl, 14 * s, true) + 52 * s, Bh = 28 * s;
 		Halo(Canvas, Cx - Bw * 0.5f, ScY - Bh * 0.5f, Bw, Bh, Bh * 0.5f, (8.f + 4.f * FMath::Sin(Now * 4.f)) * s, WithA(Gold, 0.35f));
 		Glass(Cx - Bw * 0.5f, ScY - Bh * 0.5f, Bw, Bh, Bh * 0.5f, s, WithA(GoldHi, 0.95f), WithA(Gold, 0.4f), WithA(Gold, 0.4f), false);
@@ -2473,8 +2982,94 @@ void APrismHUD::DrawEnd(APrismDirector* D, float s)
 		Coin(Canvas, Cx - 52 * s, ScY, 6 * s);
 		Txt(FString::Printf(TEXT("%d points"), D->LastPoints), Cx + 6 * s, ScY, 14 * s, GoldHi, 1, true);
 	}
+	if (bCampEnd) DrawEndCampaign(D, s, Cx, Cy + 40 * s);
 	Button(D->MenuButtonRect(1), TEXT("Play again"), FString(), Mood, s);
 	Button(D->MenuButtonRect(2), TEXT("Main menu"), FString(), Cyan, s);
+	if (bBoon) Button(D->MenuButtonRect(3), FString::Printf(TEXT("Retry with +%d glow"), APrismDirector::RetryBoonGlow), TEXT("a win this way earns no new Mark"), Gold, s);
+}
+
+void APrismHUD::DrawEndCampaign(APrismDirector* D, float s, float Cx, float Y)
+{
+	// the 70px band between the score line and the (lowered) buttons: the level's three crests after a win,
+	// the defeat debrief after a loss
+	const int32 Lv = D->CampaignLevel;
+	auto Fit = [&](const FString& Str, float Px, float Room, bool bBold) { return FMath::Min(Px, Px * Room / FMath::Max(TxtWidth(Str, Px, bBold), 1.f)); };
+	const float Bw = 440 * s, Bh = 68 * s, Bx = Cx - Bw * 0.5f;
+	if (D->Phase == EPhase::Won)
+	{
+		const TArray<FCrestDef>& Cs = PrismData::LevelCrests(Lv);
+		const uint8 Have = D->LevelCrests.FindRef(Lv);
+		RRect(Canvas, Bx, Y, Bw, Bh, 12 * s, WithA(FLinearColor::White, 0.06f), WithA(FLinearColor::White, 0.025f));
+		Stroke(Canvas, Bx, Y, Bw, Bh, 12 * s, 1.f, WithA(Gold, 0.35f), WithA(Gold, 0.08f));
+		Txt(TEXT("FACET CRESTS"), Bx + 14 * s, Y + 11 * s, 8.5f * s, Gold, 0, true, 0.f);
+		if (D->bRetryBoon) Txt(TEXT("Boon retry: no new Mark"), Bx + Bw - 14 * s, Y + 11 * s, 8.5f * s, Dim, 2, true, 0.f);
+		for (int32 i = 0; i < Cs.Num(); ++i)
+		{
+			const float Ry = Y + 27 * s + i * 15 * s;
+			const bool bNow = (D->LastCrestBits >> i) & 1u, bNew = (D->LastCrestNew >> i) & 1u, bOwn = (Have >> i) & 1u;
+			const FLinearColor Gc = bNow ? GoldHi : (bOwn ? Gold : WithA(Dim, 0.5f));
+			Gem(Canvas, Bx + 20 * s, Ry, (bNew ? 5.5f : 4.5f) * s, Gc);
+			if (bNew) Twinkle(Canvas, Bx + 20 * s, Ry, 8 * s * (0.8f + 0.2f * FMath::Sin(Now * 5.f + i)), WithA(GoldHi, 0.8f));
+			const FString T = PrismData::CrestText(Cs[i]);
+			Txt(T, Bx + 32 * s, Ry, Fit(T, 11 * s, Bw - 140 * s, false), bNow ? Ink : Dim, 0);
+			const FString St = bNew ? FString::Printf(TEXT("new  +%d"), PrismData::CrestFacets) : bNow ? FString(TEXT("met")) : bOwn ? FString(TEXT("earned before")) : FString(TEXT("missed"));
+			Txt(St, Bx + Bw - 14 * s, Ry, 10 * s, bNew ? GoldHi : (bNow || bOwn) ? Green : WithA(Dim, 0.8f), 2, bNew);
+		}
+		return;
+	}
+	// ---- the defeat debrief: what broke through, where, and what answers it
+	const FLinearColor Red2 = FLinearColor(1.f, 0.46f, 0.42f);
+	RRect(Canvas, Bx, Y, Bw, Bh, 12 * s, WithA(Red2, 0.08f), WithA(FLinearColor::White, 0.025f));
+	Stroke(Canvas, Bx, Y, Bw, Bh, 12 * s, 1.f, WithA(Red2, 0.4f), WithA(Red2, 0.1f));
+	const bool bFoe = D->LossFoe != EEnemy::Count;
+	const FLinearColor Ec = bFoe ? WithA(PrismData::Enemy(D->LossFoe).Color, 1.f) : Red2;
+	const float Pcx = Bx + 36 * s, Pcy = Y + Bh * 0.5f, Side = 50 * s;
+	UTextureRenderTarget2D* Pic = bFoe ? D->MurkPortrait(D->LossFoe) : nullptr;
+	if (Pic)
+	{
+		RRect(Canvas, Pcx - Side * 0.5f, Pcy - Side * 0.5f, Side, Side, 8 * s, WithA(Lit(Ec, 0.6f), 0.95f), FLinearColor(0.03f, 0.05f, 0.09f, 1.f));
+		DrawTexture(Pic, Pcx - Side * 0.5f, Pcy - Side * 0.5f, Side, Side, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
+		Stroke(Canvas, Pcx - Side * 0.5f, Pcy - Side * 0.5f, Side, Side, 8 * s, 1.2f * s, WithA(Lit(Ec, 1.3f), 0.7f), WithA(Ec, 0.2f));
+	}
+	else BookChip(Canvas, Pcx, Pcy, 20 * s, Ec);
+	const float Tx = Bx + 72 * s, Room = Bw - 86 * s;
+	const int32 Fails = D->LevelFails.FindRef(Lv);
+	const bool bGoalLoss = !D->GoalLossReason.IsEmpty();   // content breadth: lost to the level objective, not a breach
+	const FString Head = bGoalLoss ? FString::Printf(TEXT("Objective failed: %s"), *D->GoalLossReason)
+		: bFoe
+		? FString::Printf(TEXT("%s broke through lane %d on wave %d"), *PrismData::Enemy(D->LossFoe).Name, D->LossRow + 1, FMath::Max(1, D->LossWave))
+		: FString(TEXT("The Murk broke through"));
+	Txt(Head, Tx, Y + 15 * s, Fit(Head, 13 * s, Room, true), Ink, 0, true);
+	// a counter card the player owns but left at home, else a plain lane tip
+	FString Tip;
+	if (bGoalLoss && PrismData::Levels().IsValidIndex(Lv))
+	{
+		const FLevelDef& GL = PrismData::Levels()[Lv];
+		switch (GL.Goal)
+		{
+		case ELevelGoal::Fusions:   Tip = FString::Printf(TEXT("Weave early: %d fusions are needed before the last wave"), GL.GoalValue); break;
+		case ELevelGoal::Keep:      Tip = TEXT("Stop every foe before the pylons: keep a second wall near the Keep"); break;
+		case ELevelGoal::Reliquary: Tip = FString::Printf(TEXT("Wall lane %d ahead of the Reliquary, column %d onward"), GL.GoalTile.X + 1, GL.GoalTile.Y + 2); break;
+		default: break;
+		}
+	}
+	if (Tip.IsEmpty() && bFoe)
+	{
+		TArray<FString> Names;
+		for (const int32 Ci : PrismData::FoeCounters(D->LossFoe))
+			if (D->CardUnlocked(Ci) && !D->CampaignLoadout.Contains(Ci)) Names.Add(PrismData::Unit(PrismData::CardUnits()[Ci]).Name);
+		if (Names.Num()) Tip = FString::Printf(TEXT("Bring %s: it answers this foe"), *FString::Join(Names, TEXT(" or ")));
+	}
+	if (Tip.IsEmpty()) Tip = D->LossRow >= 0 ? FString::Printf(TEXT("Hold lane %d with more defenders before wave %d"), D->LossRow + 1, FMath::Max(1, D->LossWave))
+		: FString(TEXT("Spread defenders across every lane"));
+	Txt(Tip, Tx, Y + 33 * s, Fit(Tip, 11 * s, Room, false), Cyan, 0);
+	const FDifficultyDef& Easy = PrismData::Difficulty(EDifficulty::Easy);
+	FString Third = FString::Printf(TEXT("Lost here %d time%s"), Fails, Fails == 1 ? TEXT("") : TEXT("s"));
+	if (Fails >= APrismDirector::GlimmerHintFails && D->CurDifficulty != EDifficulty::Easy)
+		Third += FString::Printf(TEXT("  -  %s difficulty eases the Murk"), *Easy.Name);
+	else if (Fails >= APrismDirector::RetryBoonFails)
+		Third += TEXT("  -  a boon retry is below");
+	Txt(Third, Tx, Y + 51 * s, Fit(Third, 10 * s, Room, false), Dim, 0);
 }
 
 // ---------------------------------------------------------------- high scores
@@ -2490,6 +3085,16 @@ void APrismHUD::DrawScores(APrismDirector* D, float s)
 	Twinkle(Canvas, Cx, Y, 22 * s * (0.85f + 0.15f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.95f));
 	TxtGlow(TEXT("High scores"), Cx, Y + 40 * s, 32 * s, GoldHi, Gold, 5 * s, 1);
 	FadeLine(Canvas, X + 40 * s, X + W - 40 * s, Y + 66 * s, 1.2f * s, WithA(Gold, 0.6f));
+	// two tables, one per field width: the open one is lit, a click on the other switches
+	for (int32 Tab = 0; Tab < 2; ++Tab)
+	{
+		const FBox2D B = D->ScoresTabRect(Tab);
+		const bool bOn = (Tab == 1) == D->bScoresFrontier;
+		const float Bx = float(B.Min.X), By = float(B.Min.Y), Bw = float(B.GetSize().X), Bh = float(B.GetSize().Y);
+		RRect(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, WithA(Gold, bOn ? 0.42f : 0.1f), WithA(Gold, bOn ? 0.2f : 0.05f));
+		Txt(Tab == 0 ? TEXT("Classic") : TEXT("Frontier"), Bx + Bw * 0.5f, By + Bh * 0.5f, 12 * s, bOn ? GoldHi : Dim, 1, bOn);
+	}
+	const TArray<APrismDirector::FScore>& Table = D->bScoresFrontier ? D->FrontierScores : D->Scores;
 
 	// columns: rank, mode, reached, defeated, time, date, points
 	const float Cr = X + 34 * s, Cm = X + 62 * s, Cw = X + 268 * s, Ck = X + 350 * s, Ct = X + 425 * s, Cd = X + 508 * s, Cp = X + W - 30 * s;
@@ -2504,20 +3109,20 @@ void APrismHUD::DrawScores(APrismDirector* D, float s)
 	Txt(TEXT("POINTS"), Cp, Hy, 9.5f * s, HeadC, 2, true, 0.f);
 
 	const float RowH = 30 * s, R0 = Y + 112 * s;
-	if (D->Scores.Num() == 0)
+	if (Table.Num() == 0)
 	{
-		Txt(TEXT("No finished runs yet."), Cx, R0 + 90 * s, 17 * s, Ink, 1, true);
-		Txt(TEXT("Win or lose a run and it will be ranked here."), Cx, R0 + 118 * s, 13 * s, Dim, 1);
+		Txt(D->bScoresFrontier ? TEXT("No Frontier runs yet.") : TEXT("No finished runs yet."), Cx, R0 + 90 * s, 17 * s, Ink, 1, true);
+		Txt(D->bScoresFrontier ? TEXT("Set the Field to Frontier and finish a run to rank it here.") : TEXT("Win or lose a run and it will be ranked here."), Cx, R0 + 118 * s, 13 * s, Dim, 1);
 	}
 	const FLinearColor Medal[3] = { FLinearColor(1.f, 0.82f, 0.3f), FLinearColor(0.82f, 0.86f, 0.92f), FLinearColor(0.86f, 0.55f, 0.32f) };
 	// indexed by EMode (append-only); puzzle and trial rows never reach the table but keep a label anyway
 	const FLinearColor ModeC[6] = { Cyan, FLinearColor(1.f, 0.48f, 0.32f), Violet, Green, Gold, FLinearColor(0.55f, 0.85f, 1.f) };
 	const TCHAR* ModeN[6] = { TEXT("Standard Run"), TEXT("Boss Rush"), TEXT("Endless Murk"), TEXT("Puzzle"), TEXT("The Vigil"), TEXT("Trial") };
-	for (int32 i = 0; i < D->Scores.Num(); ++i)
+	for (int32 i = 0; i < Table.Num(); ++i)
 	{
-		const APrismDirector::FScore& S = D->Scores[i];
+		const APrismDirector::FScore& S = Table[i];
 		const float Ry = R0 + i * RowH + RowH * 0.5f;
-		const bool bNew = i == D->LastRank;
+		const bool bNew = i == D->LastRank && D->bLastRankFrontier == D->bScoresFrontier;
 		if (bNew)
 		{
 			Halo(Canvas, X + 16 * s, Ry - RowH * 0.5f + 2 * s, W - 32 * s, RowH - 4 * s, 10 * s, (5.f + 3.f * FMath::Sin(Now * 4.f)) * s, WithA(Gold, 0.3f));
@@ -2563,7 +3168,19 @@ void APrismHUD::DrawGraphics(APrismDirector* D, float s)
 	Glass(X, Y, W, H, 22 * s, s, WithA(Lit(Cyan, 1.2f), 0.85f), WithA(Cyan, 0.25f), WithA(Cyan, 0.10f));
 	Ornate(Canvas, X, Y, W, H, s, WithA(Gold, 0.95f), Now);
 	Twinkle(Canvas, Cx, Y, 22 * s * (0.85f + 0.15f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.95f));
-	TxtGlow(TEXT("Graphics"), Cx, Y + 40 * s, 32 * s, FLinearColor(0.86f, 0.98f, 1.f), Cyan, 5 * s, 1);
+	const bool bComfort = D->OptionsTab == 1;
+	TxtGlow(bComfort ? TEXT("Comfort") : TEXT("Graphics"), Cx, Y + 40 * s, 32 * s, FLinearColor(0.86f, 0.98f, 1.f), Cyan, 5 * s, 1);
+	// two tabs either side of the title, like the high-score tables: the open one is lit
+	for (int32 Tab = 0; Tab < 2; ++Tab)
+	{
+		const FBox2D B = D->OptionsTabRect(Tab);
+		const bool bOn = (Tab == 1) == bComfort;
+		const bool bHot = !D->bAutomated && !bOn && B.IsInside(D->Mouse);
+		const float Bx = float(B.Min.X), By = float(B.Min.Y), Bw = float(B.GetSize().X), Bh = float(B.GetSize().Y);
+		RRect(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, WithA(Cyan, bOn ? 0.42f : (bHot ? 0.22f : 0.1f)), WithA(Cyan, bOn ? 0.2f : 0.05f));
+		Txt(Tab == 0 ? TEXT("Graphics") : TEXT("Comfort"), Bx + Bw * 0.5f, By + Bh * 0.5f, 12 * s, bOn ? FLinearColor(0.86f, 0.98f, 1.f) : Dim, 1, bOn);
+	}
+	if (bComfort) { DrawComfort(D, s, Y, H, Cx); return; }
 	Txt(TEXT("Pick a lower level if the game feels slow on this PC"), Cx, Y + 68 * s, 12 * s, Dim, 1);
 
 	const TCHAR* Names[3] = { TEXT("Low"), TEXT("Medium"), TEXT("Ultra") };
@@ -2620,7 +3237,46 @@ void APrismHUD::DrawGraphics(APrismDirector* D, float s)
 	if (D->bIntegratedGpu) Pc += TEXT(" (built-in graphics)");
 	Txt(Pc, Cx, Y + H - 42 * s, 11 * s, WithA(Lit(Cyan, 1.1f), 0.8f), 1);
 	float Kw = 0.f;
-	const FString CloseTxt = TEXT("click outside, Esc or L to close; the choice is saved");
+	const FString CloseTxt = TEXT("click outside, Esc or L to close; Tab for Comfort; the choice is saved");
+	const float Tw = TxtWidth(CloseTxt, 11 * s);
+	KeyCap(Cx - (Tw + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
+	Txt(CloseTxt, Cx - (Tw + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
+}
+
+void APrismHUD::DrawComfort(APrismDirector* D, float s, float Y, float H, float Cx)
+{
+	// the Options panel's Comfort tab: four rows, each a label and its choices as segmented pills
+	Txt(TEXT("Easier on the eyes: bigger text, calmer effects, cues that do not lean on colour"), Cx, Y + 68 * s, 12 * s, Dim, 1);
+	const TCHAR* Labels[APrismDirector::ComfortRows] = { TEXT("Text size"), TEXT("Screen shake"), TEXT("Flashes"), TEXT("Colour-safe cues") };
+	const TCHAR* Notes[APrismDirector::ComfortRows] = {
+		TEXT("Every HUD label and number"), TEXT("The camera jolt on hits and fusions"),
+		TEXT("Screen flashes and the danger pulse"), TEXT("Blue / orange plus a tick or cross") };
+	const TCHAR* Opts[APrismDirector::ComfortRows][3] = {
+		{ TEXT("100%"), TEXT("115%"), TEXT("130%") }, { TEXT("On"), TEXT("Low"), TEXT("Off") },
+		{ TEXT("On"), TEXT("Soft"), TEXT("Off") }, { TEXT("Off"), TEXT("On"), nullptr } };
+	for (int32 Row = 0; Row < APrismDirector::ComfortRows; ++Row)
+	{
+		const FBox2D Rb = D->ComfortRowRect(Row);
+		const float Rx = float(Rb.Min.X), Ry = float(Rb.Min.Y), Rw = float(Rb.GetSize().X), Rh = float(Rb.GetSize().Y), My = Ry + Rh * 0.5f;
+		const bool bRowHot = !D->bAutomated && Rb.IsInside(D->Mouse);
+		Glass(Rx, Ry, Rw, Rh, 14 * s, s, bRowHot ? WithA(Lit(Cyan, 1.2f), 0.8f) : WithA(Cyan, 0.45f), WithA(Cyan, 0.15f), WithA(Cyan, bRowHot ? 0.14f : 0.07f), false);
+		Txt(Labels[Row], Rx + 22 * s, My - 9 * s, 16 * s, Ink, 0, true);
+		Txt(Notes[Row], Rx + 22 * s, My + 11 * s, 10.5f * s, Dim, 0);
+		const int32 Cur = D->ComfortValue(Row);
+		for (int32 Opt = 0; Opt < APrismDirector::ComfortChoices(Row); ++Opt)
+		{
+			const FBox2D Ob = D->ComfortOptionRect(Row, Opt);
+			const float Ox = float(Ob.Min.X), Oy = float(Ob.Min.Y), Ow = float(Ob.GetSize().X), Oh = float(Ob.GetSize().Y);
+			const bool bOn = Opt == Cur;
+			const bool bHot = !D->bAutomated && !bOn && Ob.IsInside(D->Mouse);
+			if (bOn) Halo(Canvas, Ox, Oy, Ow, Oh, Oh * 0.5f, (4.f + 1.5f * FMath::Sin(Now * 3.f)) * s, WithA(Gold, 0.25f));
+			RRect(Canvas, Ox, Oy, Ow, Oh, Oh * 0.5f, bOn ? WithA(Gold, 0.42f) : WithA(Cyan, bHot ? 0.24f : 0.08f), bOn ? WithA(Gold, 0.2f) : WithA(Cyan, bHot ? 0.12f : 0.04f));
+			Stroke(Canvas, Ox, Oy, Ow, Oh, Oh * 0.5f, 1.f, bOn ? WithA(GoldHi, 0.8f) : WithA(Cyan, bHot ? 0.6f : 0.3f), bOn ? WithA(Gold, 0.4f) : WithA(Cyan, 0.12f));
+			Txt(Opts[Row][Opt], Ox + Ow * 0.5f, Oy + Oh * 0.5f, 13 * s, bOn ? GoldHi : (bHot ? FLinearColor::White : Ink), 1, bOn);
+		}
+	}
+	float Kw = 0.f;
+	const FString CloseTxt = TEXT("click outside, Esc or L to close; Tab for Graphics; choices are saved");
 	const float Tw = TxtWidth(CloseTxt, 11 * s);
 	KeyCap(Cx - (Tw + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
 	Txt(CloseTxt, Cx - (Tw + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
@@ -2706,11 +3362,14 @@ void APrismHUD::DrawPuzzle(APrismDirector* D, float s)
 	TxtGlow(TEXT("Puzzles"), Cx, Y + 40 * s, 32 * s, FLinearColor(1.f, 0.95f, 0.88f), Sky, 5 * s, 1);
 	Txt(TEXT("Hand-set boards with a fixed loadout - clear the whole script to solve it"), Cx, Y + 68 * s, 12 * s, Dim, 1);
 
+	// the list is grouped by world and scrolls a few rows at a time
 	const TArray<FPuzzleDef>& All = PrismData::Puzzles();
+	const TArray<int32>& Order = PrismData::PuzzleOrder();
 	const TCHAR* Keys[9] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"), TEXT("8"), TEXT("9") };
-	for (int32 L = 0; L < All.Num(); ++L)
+	for (int32 L = 0; L < APrismDirector::PuzzleRowsVisible; ++L)
 	{
-		const FPuzzleDef& Pz = All[L];
+		if (!Order.IsValidIndex(D->PuzzleScroll + L) || !All.IsValidIndex(Order[D->PuzzleScroll + L])) continue;
+		const FPuzzleDef& Pz = All[Order[D->PuzzleScroll + L]];
 		const FBox2D Rb = D->PuzzleOptionRect(L);
 		const float Rx = float(Rb.Min.X), Ry = float(Rb.Min.Y), Rw = float(Rb.GetSize().X), Rh = float(Rb.GetSize().Y), My = Ry + Rh * 0.5f;
 		const bool bHot = !D->bAutomated && Rb.IsInside(D->Mouse);
@@ -2725,6 +3384,9 @@ void APrismHUD::DrawPuzzle(APrismDirector* D, float s)
 		const float Tx = Rx + 98 * s;
 		Txt(Pz.Name, Tx, My - 20 * s, 19 * s, bHot ? FLinearColor::White : Lit(C, 1.15f), 0, true);
 		const float Nw = TxtWidth(Pz.Name, 19 * s, true);
+		// the world tag sits at the row's right edge, so the grouping reads at a glance
+		const FString World = PrismData::Board(Pz.Board).Name;
+		Txt(World, Rx + Rw - 14 * s, My - 19 * s, 11 * s, WithA(Lit(C, 1.2f), 0.75f), 2, true);
 		// the goal reads where the difficulty picker shows multipliers
 		Txt(FString::Printf(TEXT("Goal: %s"), *Pz.Goal), Tx + Nw + 14 * s, My - 19 * s, 11 * s, WithA(Lit(C, 1.1f), 0.9f), 0);
 		Txt(Pz.Blurb, Tx, My + 4 * s, 11.5f * s, Ink, 0);
@@ -2739,6 +3401,22 @@ void APrismHUD::DrawPuzzle(APrismDirector* D, float s)
 			}
 		}
 		Txt(FString::Printf(TEXT("Loadout: %s"), *Load), Tx, My + 22 * s, 11 * s, WithA(Lit(C, 1.05f), 0.8f), 0);
+	}
+	// a styled track and thumb beside the rows, only when there are more boards than rows
+	const int32 MaxS = D->PuzzleMaxScroll();
+	if (MaxS > 0)
+	{
+		const float Tw = 10 * s, Tx = X + W - 44 * s, Ty = Y + 78 * s;
+		const float Th = (APrismDirector::PuzzleRowsVisible - 1) * 92 * s + 82 * s;
+		RRect(Canvas, Tx, Ty, Tw, Th, Tw * 0.5f, FLinearColor(0.02f, 0.03f, 0.07f, 0.6f), FLinearColor(0.01f, 0.02f, 0.05f, 0.6f));
+		Stroke(Canvas, Tx, Ty, Tw, Th, Tw * 0.5f, 1.f, WithA(Sky, 0.35f), WithA(Sky, 0.12f));
+		const float Vis = float(APrismDirector::PuzzleRowsVisible);
+		const float Kh = FMath::Max(Th * Vis / (Vis + float(MaxS)), 18 * s);
+		const float Ky = Ty + (Th - Kh) * float(FMath::Clamp(D->PuzzleScroll, 0, MaxS)) / float(MaxS);
+		RRect(Canvas, Tx + 1 * s, Ky + 1 * s, Tw - 2 * s, Kh - 2 * s, Tw * 0.5f - 1 * s, WithA(Lit(Sky, 1.2f), 0.95f), WithA(Sky, 0.8f));
+		const FString Pos = FString::Printf(TEXT("%d-%d of %d  -  wheel or Up/Down to scroll"),
+			D->PuzzleScroll + 1, FMath::Min(D->PuzzleScroll + APrismDirector::PuzzleRowsVisible, Order.Num()), Order.Num());
+		Txt(Pos, Cx, Y + H - 40 * s, 11 * s, WithA(Lit(Sky, 1.1f), 0.8f), 1);
 	}
 	float Kw = 0.f;
 	const FString CloseP = TEXT("click a board to play; click outside, Esc or P to close");
@@ -2793,6 +3471,10 @@ void APrismHUD::DrawModes(APrismDirector* D, float s)
 	};
 	auto GoalLine = [&](const FTrialDef& T) -> FString
 	{
+		if (T.Curio == ECurio::Weavechain && T.Target != EUnit::None)
+			return FString::Printf(TEXT("%s in %d drops"), *PrismData::Unit(T.Target).Name, T.Par);
+		if (T.Curio == ECurio::PylonRelay)
+			return FString::Printf(TEXT("Every lane in %d:%02d"), T.WinValue / 60, T.WinValue % 60);
 		switch (T.Win)
 		{
 		case ETrialWin::Waves:    return FString::Printf(TEXT("Hold %d waves"), T.WinValue);
@@ -2943,7 +3625,7 @@ void APrismHUD::DrawModes(APrismDirector* D, float s)
 				Disc(Canvas, Dx, Dy, 16 * s, WithA(Lit(C, 1.1f), 0.9f), WithA(Lit(C, 0.5f), 0.9f));
 				Gem(Canvas, Dx, Dy, 7 * s, WithA(FLinearColor::White, 0.85f));
 				Txt(Name, Tx, Ry + 22 * s, Fit(Name, 15 * s, Room - 30 * s, true), NameC, 0, true);
-				const FString G = FString::Printf(TEXT("Goal: %s"), *Q->Goal);
+				const FString G = PrismData::Board(Q->Board).Name + TEXT(" - Goal: ") + Q->Goal;
 				Txt(G, Tx, Ry + 42 * s, Fit(G, 10.5f * s, Room, true), WithA(Lit(C, 1.1f), 0.9f), 0, true);
 				Wrap(Q->Blurb, 11 * s, Room, 3, Lines);
 				float Ly = Ry + 62 * s;
@@ -3085,12 +3767,13 @@ void APrismHUD::DrawShop(APrismDirector* D, float s)
 		Txt(bMax ? FString(TEXT("Maxed")) : (bCan ? FString(TEXT("Buy")) : FString(TEXT("Need more"))), Bx + Bw * 0.5f, My, 13 * s,
 			bCan ? (bHot ? FLinearColor::White : GoldHi) : Lit(Gray, 1.4f), 1, true);
 	}
-	// Phase 4: two one-time recipe gates (rows 4 and 5): buying one opens its recipes for good
+	// Phase 4: one-time recipe gates (rows 4 to 6): buying one opens its recipes for good
 	{
-		static const TCHAR* GateNames[APrismDirector::GateItems] = { TEXT("Ordered slag pair"), TEXT("Triad lattice") };
-		static const TCHAR* GateFx[APrismDirector::GateItems] = { TEXT("Opens the Slagcairn and Quarrystone recipes"), TEXT("Opens the three triad fusions") };
-		static const TCHAR* GateKeys[APrismDirector::GateItems] = { TEXT("4"), TEXT("5") };
-		const FLinearColor GateC[APrismDirector::GateItems] = { FLinearColor(1.f, 0.7f, 0.4f), FLinearColor(0.8f, 0.6f, 1.f) };
+		static const TCHAR* GateNames[APrismDirector::GateItems] = { TEXT("Ordered slag pair"), TEXT("Triad lattice"), TEXT("Counter weave") };
+		static const TCHAR* GateFx[APrismDirector::GateItems] = { TEXT("Opens the Slagcairn and Quarrystone recipes"), TEXT("Opens the three triad fusions"),
+			TEXT("Opens the six Tethervine and Tremor Stake fusions") };
+		static const TCHAR* GateKeys[APrismDirector::GateItems] = { TEXT("4"), TEXT("5"), TEXT("6") };
+		const FLinearColor GateC[APrismDirector::GateItems] = { FLinearColor(1.f, 0.7f, 0.4f), FLinearColor(0.8f, 0.6f, 1.f), FLinearColor(0.5f, 0.95f, 0.6f) };
 		for (int32 g = 0; g < APrismDirector::GateItems; ++g)
 		{
 			const int32 Cost = APrismDirector::GateItemCost(g);
@@ -3128,7 +3811,7 @@ void APrismHUD::DrawShop(APrismDirector* D, float s)
 	}
 	Txt(D->FacetPayLine(), Cx, Y + H - 42 * s, 10.5f * s, Dim, 1);
 	float Kw = 0.f;
-	const FString CloseTxt = TEXT("1 - 5 buy  -  click outside, Esc or K to close");
+	const FString CloseTxt = TEXT("1 - 6 buy  -  click outside, Esc or K to close");
 	const float Tw = TxtWidth(CloseTxt, 11 * s);
 	KeyCap(Cx - (Tw + 40 * s) * 0.5f, Y + H - 18 * s, TEXT("Esc"), s, Kw);
 	Txt(CloseTxt, Cx - (Tw + 40 * s) * 0.5f + Kw + 8 * s, Y + H - 18 * s, 11 * s, Dim, 0);
@@ -3499,6 +4182,8 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 			const FLinearColor FacetC(0.62f, 0.85f, 1.f);
 			Gem(Canvas, X + 44 * s, Y + 40 * s, 8 * s, FacetC);
 			Txt(FString::Printf(TEXT("%d Facets"), D->Facets), X + 58 * s, Y + 40 * s, 14 * s, Lit(FacetC, 1.15f), 0, true);
+			Gem(Canvas, X + 44 * s, Y + 62 * s, 4.5f * s, GoldHi);
+			Txt(FString::Printf(TEXT("Crests %d/%d"), D->CrestCount(), PrismData::CrestTotal()), X + 58 * s, Y + 62 * s, 11 * s, Gold, 0);
 			const FBox2D Sb = D->ShopButtonRect();
 			const float Bx = float(Sb.Min.X), By = float(Sb.Min.Y), Bw = float(Sb.GetSize().X), Bh = float(Sb.GetSize().Y);
 			const bool bHot = !D->bAutomated && Sb.IsInside(D->Mouse);
@@ -3507,24 +4192,47 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 			Gem(Canvas, Bx + 18 * s, By + Bh * 0.5f, 6 * s, FacetC);
 			Txt(TEXT("Facet Shop (K)"), Bx + 30 * s + (Bw - 40 * s) * 0.5f, By + Bh * 0.5f, 12.5f * s, bHot ? FLinearColor::White : Ink, 1, true);
 		}
-		Txt(FString::Printf(TEXT("Five boards, %d levels - %d cleared. Every first clear opens a new card."), Lv.Num(), D->CampaignCleared),
+		Txt(FString::Printf(TEXT("%d boards, %d levels - %d cleared. Every first clear opens a new card."), int32(EBoard::Count), Lv.Num(), D->CampaignCleared),
 			Cx, Y + 68 * s, 12 * s, Dim, 1);
-		const int32 NumWorlds = FMath::Max(int32(EBoard::Count), (Lv.Num() + 2) / 3);
+		// page 0: one column per classic board, then the trials; page 1: two columns each for Emberwaste and Driftspan
+		const bool bPage1 = D->MapPage == 1;
+		const int32 NumWorlds = bPage1 ? 2 : FMath::Max(PrismData::ClassicBoards, (PrismData::ClassicLevels + 2) / 3);
 		for (int32 Wi = 0; Wi < NumWorlds; ++Wi)
 		{
 			// past the five boards, each extra column holds the appended trials (twists on a known board)
-			const bool bTrial = Wi >= int32(EBoard::Count);
-			const FBoardDef& B = PrismData::Board(bTrial ? EBoard::Day : EBoard(Wi));
+			const bool bTrial = !bPage1 && Wi >= PrismData::ClassicBoards;
+			const FBoardDef& B = PrismData::Board(bPage1 ? (Wi == 0 ? EBoard::Ember : EBoard::Drift) : (bTrial ? EBoard::Day : EBoard(Wi)));
 			const FString Name = bTrial ? FString(TEXT("Ascent")) : B.Name;
 			const FString Rule = bTrial ? FString(TEXT("Streams, tides and crowns")) : B.Rule;
 			const FLinearColor Tint = bTrial ? FLinearColor(0.78f, 0.6f, 1.f) : B.Tint;
-			const FBox2D T = D->LevelRect(Wi * 3);
-			const float Tx = float(T.Min.X + T.Max.X) * 0.5f, Room = float(T.GetSize().X);
+			// a page-1 world spans two columns: its header sits over both
+			const int32 First = bPage1 ? PrismData::ClassicLevels + Wi * 6 : Wi * 3;
+			if (!Lv.IsValidIndex(First)) continue;
+			const FBox2D T = D->LevelRect(First);
+			const FBox2D T2 = bPage1 && Lv.IsValidIndex(First + 3) ? D->LevelRect(First + 3) : T;
+			const float Tx = float(T.Min.X + T2.Max.X) * 0.5f, Room = float(T2.Max.X - T.Min.X);
 			Txt(Name, Tx, Y + 94 * s, Fit(Name, 15 * s, Room, true), Lit(Tint, 1.2f), 1, true);
 			Txt(Rule, Tx, Y + 112 * s, Fit(Rule, 10 * s, Room, false), WithA(Lit(Tint, 1.05f), 0.85f), 1);
 		}
+		{
+			// the page tabs: the classic boards, and the two newer worlds (opened by clearing the classic run)
+			static const TCHAR* TabNames[2] = { TEXT("Classic Worlds"), TEXT("Ember & Drift") };
+			for (int32 Pg = 0; Pg < 2; ++Pg)
+			{
+				const FBox2D Tb = D->MapTabRect(Pg);
+				const float Bx = float(Tb.Min.X), By = float(Tb.Min.Y), Bw = float(Tb.GetSize().X), Bh = float(Tb.GetSize().Y);
+				const bool bOn = D->MapPage == Pg, bHot = !D->bAutomated && Tb.IsInside(D->Mouse);
+				const FLinearColor Tc = Pg == 0 ? Amber : PrismData::Board(EBoard::Ember).Tint;
+				if (bHot && !bOn) Halo(Canvas, Bx, By, Bw, Bh, Bh * 0.5f, 8 * s, WithA(Tc, 0.25f));
+				Glass(Bx, By, Bw, Bh, Bh * 0.5f, s, bOn ? WithA(Lit(Tc, 1.15f), 0.95f) : WithA(Tc, bHot ? 0.7f : 0.4f),
+					WithA(Tc, bOn ? 0.25f : 0.1f), WithA(Tc, bOn ? 0.3f : (bHot ? 0.16f : 0.06f)), false);
+				const FString Tl = TabNames[Pg];
+				Txt(Tl, Bx + Bw * 0.5f, By + Bh * 0.5f, Fit(Tl, 11.5f * s, Bw - 16 * s, true), bOn ? FLinearColor::White : (bHot ? Ink : Dim), 1, true);
+			}
+		}
 		for (int32 L = 0; L < Lv.Num(); ++L)
 		{
+			if (D->MapPageOf(L) != D->MapPage) continue;   // drawn on the other page
 			const FLevelDef& Def = Lv[L];
 			const FBox2D Rb = D->LevelRect(L);
 			const float Rx = float(Rb.Min.X), Ry = float(Rb.Min.Y), Rw = float(Rb.GetSize().X), Rh = float(Rb.GetSize().Y), Mx = Rx + Rw * 0.5f;
@@ -3535,9 +4243,23 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 			Glass(Rx, Ry, Rw, Rh, 12 * s, s,
 				bHot ? WithA(Lit(C, 1.2f), 0.95f) : WithA(C, bOpen ? 0.55f : 0.3f),
 				WithA(C, 0.15f), WithA(C, bHot ? 0.2f : (bOpen ? 0.09f : 0.04f)), false);
-			const FString Num = FString::Printf(TEXT("%d-%d"), L / 3 + 1, L % 3 + 1);
+			// classic tiles keep their column-row number; page-1 tiles number by world (7 Emberwaste, 8 Driftspan)
+			const int32 Lp = L - PrismData::ClassicLevels;
+			const FString Num = L < PrismData::ClassicLevels ? FString::Printf(TEXT("%d-%d"), L / 3 + 1, L % 3 + 1)
+				: FString::Printf(TEXT("%d-%d"), Lp / 6 + 7, Lp % 6 + 1);
 			Txt(Num, Rx + 10 * s, Ry + 14 * s, 10 * s, WithA(Lit(C, 1.1f), bOpen ? 0.9f : 0.5f), 0, true);
-			if (bDone) Gem(Canvas, Rx + Rw - 14 * s, Ry + 14 * s, 6 * s, GoldHi);
+			if (bOpen)
+			{
+				// the level's three Facet crests, top right: gold once earned
+				const uint8 Cb = D->LevelCrests.FindRef(L);
+				for (int32 k = 0; k < PrismData::CrestsPerLevel; ++k)
+				{
+					const float Gx = Rx + Rw - 30 * s + k * 9 * s;
+					if (Cb & (1u << k)) Gem(Canvas, Gx, Ry + 14 * s, 3.6f * s, GoldHi);
+					else Gem(Canvas, Gx, Ry + 14 * s, 3 * s, FLinearColor(0.16f, 0.17f, 0.22f, 0.9f));
+				}
+			}
+			else if (bDone) Gem(Canvas, Rx + Rw - 14 * s, Ry + 14 * s, 6 * s, GoldHi);
 			if (bOpen)
 			{
 				// the level's difficulty marks: four tiny facets, lit in each tier's tint once cleared on it
@@ -3558,8 +4280,22 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 				continue;
 			}
 			Txt(FString::Printf(TEXT("%d waves  -  %d cards"), Def.Waves, Def.Slots), Mx, Ry + 54 * s, 10.5f * s, WithA(Ink, 0.75f), 1);
-			const FString Reward = Def.Unlock >= 0 ? (bDone ? FString::Printf(TEXT("Won: %s"), *CardName(Def.Unlock)) : FString::Printf(TEXT("New card: %s"), *CardName(Def.Unlock)))
+			// Batch E: a level whose first clear opens a recipe names it: the new pair for a pair recipe (its result
+			// often has older routes), the result for a triad
+			FString RecipeName;
+			if (Def.RecipeGate > 0)
+				for (int32 c = 0; c < PrismData::CodexCount(); ++c)
+					if (PrismData::CodexGate(c) == Def.RecipeGate)
+					{
+						const TArray<FRecipe>& Rc = PrismData::Recipes();
+						RecipeName = c < Rc.Num() ? FString::Printf(TEXT("%s+%s"), *PrismData::Unit(Rc[c].A).Name, *PrismData::Unit(Rc[c].B).Name)
+							: PrismData::Unit(PrismData::CodexResult(c)).Name;
+						break;
+					}
+			FString Reward = Def.Unlock >= 0 ? (bDone ? FString::Printf(TEXT("Won: %s"), *CardName(Def.Unlock)) : FString::Printf(TEXT("New card: %s"), *CardName(Def.Unlock)))
+				: RecipeName.Len() ? (bDone ? FString::Printf(TEXT("Won: %s recipe"), *RecipeName) : FString::Printf(TEXT("New recipe: %s"), *RecipeName))
 				: (bDone ? FString(TEXT("Cleared")) : FString(TEXT("No new card")));
+			if (Def.Unlock >= 0 && RecipeName.Len()) Reward += FString::Printf(TEXT(" + %s recipe"), *RecipeName);
 			Txt(Reward, Mx, Ry + 72 * s, Fit(Reward, 10.5f * s, Rw - 14 * s, false), bDone ? WithA(Gold, 0.85f) : GoldHi, 1);
 		}
 		const FString Close = TEXT("click a level to pick its cards; click outside, Esc or W to close");
@@ -3600,7 +4336,7 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 		// fit every foe inside the panel and above the info line / Start-Back row: at most 7 tiles
 		// a row, rows balanced, tiles shrunk (never grown) to fit that free box
 		const float InfoY = float(D->PickStartRect().Min.Y) - 18 * s;
-		const float Gap = 8 * s, AreaTop = Y + 114 * s, AreaW = W - 48 * s, AreaH = FMath::Max(InfoY - 14 * s - AreaTop, 40 * s);
+		const float Gap = 8 * s, AreaTop = Y + 114 * s, AreaW = W - 48 * s, AreaH = FMath::Max(InfoY - 36 * s - AreaTop, 40 * s);   // the crest row sits above the info line
 		const int32 NumF = Foes.Num();
 		const int32 GridRows = FMath::Max(1, FMath::DivideAndRoundUp(NumF, 7));
 		const int32 PerRow = FMath::Max(1, FMath::DivideAndRoundUp(NumF, GridRows));
@@ -3659,6 +4395,31 @@ void APrismHUD::DrawCampaign(APrismDirector* D, float s)
 		if (bUn) Txt(FString::Printf(TEXT("%d"), U.Cost), Mx, Ry + Rh - 14 * s, 11 * s, GoldHi, 1, true);
 		else Txt(TEXT("Locked"), Mx, Ry + Rh - 14 * s, 10 * s, WithA(Dim, 0.6f), 1);
 		if (bSel) Gem(Canvas, Rx + Rw - 12 * s, Ry + 12 * s, 6 * s, GoldHi);
+	}
+
+	if (Def.Goal != ELevelGoal::Waves)
+	{
+		// content breadth: the level's objective, a gold pill between the cards and the crest row
+		const FString Gt = FString::Printf(TEXT("Objective  -  %s: %s"), *PrismData::GoalName(Def.Goal), *PrismData::GoalText(Def));
+		const float GoY = float(D->PickStartRect().Min.Y) - 64 * s, Gh = 22 * s;
+		const float Gpx = Fit(Gt, 11.5f * s, W - 110 * s, true), Gw = TxtWidth(Gt, Gpx, true) + 44 * s;
+		Glass(Cx - Gw * 0.5f, GoY - Gh * 0.5f, Gw, Gh, Gh * 0.5f, s, WithA(Gold, 0.8f), WithA(Gold, 0.25f), WithA(Gold, 0.14f), false);
+		Gem(Canvas, Cx - Gw * 0.5f + 14 * s, GoY, 4.5f * s, GoldHi);
+		Txt(Gt, Cx + 8 * s, GoY, Gpx, GoldHi, 1, true);
+	}
+	{
+		// the level's three Facet crests, one row above the Start / Back buttons
+		const TArray<FCrestDef>& Cs = PrismData::LevelCrests(D->CampaignPick);
+		const uint8 Cb = D->LevelCrests.FindRef(D->CampaignPick);
+		const float CrY = float(D->PickStartRect().Min.Y) - 40 * s, Col = (W - 60 * s) / 3.f;
+		for (int32 k = 0; k < Cs.Num() && k < 3; ++k)
+		{
+			const bool bOn = (Cb & (1u << k)) != 0;
+			const float Gx = X + 30 * s + Col * k + 8 * s;
+			Gem(Canvas, Gx, CrY, bOn ? 6 * s : 5 * s, bOn ? GoldHi : FLinearColor(0.2f, 0.21f, 0.27f, 0.95f));
+			const FString Ct = PrismData::CrestText(Cs[k]);
+			Txt(Ct, Gx + 12 * s, CrY, Fit(Ct, 11 * s, Col - 26 * s, false), bOn ? Gold : WithA(Ink, 0.8f), 0);
+		}
 	}
 
 	auto Btn = [&](const FBox2D& Bb, const TCHAR* Label, const TCHAR* Key, const FLinearColor& C, bool bEnabled)
@@ -3793,6 +4554,9 @@ void APrismHUD::DrawRuleTag(EBoardRule R, float Cx, float Cy, float Left, const 
 	case EBoardRule::Darken:  Word = TEXT("DARK");    break;
 	case EBoardRule::Reverse: Word = TEXT("REVERSE"); break;
 	case EBoardRule::Lock:    Word = TEXT("LOCK");    break;
+	case EBoardRule::Eclipse: Word = TEXT("ECLIPSE"); break;
+	case EBoardRule::Shroud:  Word = TEXT("SHROUD");  break;
+	case EBoardRule::Stride:  Word = TEXT("STRIDE");  break;
 	default: break;
 	}
 	const FString Sec = FString::Printf(TEXT("%ds"), FMath::Max(1, FMath::CeilToInt(Left)));
@@ -3838,6 +4602,28 @@ void APrismHUD::DrawRuleTag(EBoardRule R, float Cx, float Cy, float Left, const 
 		Stroke(Canvas, Gx - g * 0.5f, Cy - g * 1.f, g, g * 1.3f, g * 0.5f, 1.6f * s, G, G);
 		RRect(Canvas, Gx - g * 0.8f, Cy - g * 0.15f, g * 1.6f, g * 1.1f, 1.5f * s, G, Lit(C, 1.1f));
 		break;
+	case EBoardRule::Eclipse:  // a sun with a dark disc sliding over its face
+		Disc(Canvas, Gx, Cy, g * 0.95f, G, G);
+		Flush(Canvas);
+		Disc(Canvas, Gx + g * 0.3f, Cy - g * 0.15f, g * 0.8f, WithA(Bg, 1.f), WithA(Bg, 1.f));
+		break;
+	case EBoardRule::Shroud:   // three wavy mist lines
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const float Oy = Cy + (k - 1) * g * 0.7f;
+			Seg(Canvas, FVector2D(Gx - g, Oy), FVector2D(Gx - g * 0.3f, Oy - g * 0.25f), 1.6f * s, G, G, false);
+			Seg(Canvas, FVector2D(Gx - g * 0.3f, Oy - g * 0.25f), FVector2D(Gx + g * 0.3f, Oy + g * 0.25f), 1.6f * s, G, G, false);
+			Seg(Canvas, FVector2D(Gx + g * 0.3f, Oy + g * 0.25f), FVector2D(Gx + g, Oy), 1.6f * s, G, G, false);
+		}
+		break;
+	case EBoardRule::Stride:   // two stacked chevrons: it steps across lanes
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const float Oy = Cy - g * 0.6f + k * g * 0.8f;
+			Seg(Canvas, FVector2D(Gx - g * 0.7f, Oy), FVector2D(Gx, Oy + g * 0.5f), 1.8f * s, G, G, false);
+			Seg(Canvas, FVector2D(Gx, Oy + g * 0.5f), FVector2D(Gx + g * 0.7f, Oy), 1.8f * s, G, G, false);
+		}
+		break;
 	default: break;
 	}
 	Flush(Canvas);
@@ -3872,7 +4658,7 @@ void APrismHUD::DrawLockTelegraphs(APrismDirector* D, float s)
 
 void APrismHUD::DrawRules(APrismDirector* D, float s)
 {
-	const bool bAny = D->BoardRules.Num() > 0 || D->BossShoutLeft > 0.f || D->InterruptLeft > 0.f;
+	const bool bAny = D->BoardRules.Num() > 0 || D->Vents.Num() > 0 || D->BossShoutLeft > 0.f || D->InterruptLeft > 0.f;
 	if (!bAny) return;
 	auto RuleCol = [](EBoardRule R)
 	{
@@ -3884,6 +4670,9 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 		case EBoardRule::Lock:    return FLinearColor(1.f, 0.8f, 0.3f);
 		case EBoardRule::Darken:  return FLinearColor(0.45f, 0.3f, 0.8f);
 		case EBoardRule::Reverse: return FLinearColor(1.f, 0.55f, 0.2f);
+		case EBoardRule::Eclipse: return FLinearColor(1.f, 0.7f, 0.2f);
+		case EBoardRule::Shroud:  return FLinearColor(0.7f, 0.74f, 0.78f);
+		case EBoardRule::Stride:  return FLinearColor(0.3f, 0.95f, 0.85f);
 		default:                  return FLinearColor::White;
 		}
 	};
@@ -3898,6 +4687,7 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 	{
 		R0 = T.Row < 0 ? 0 : T.Row; R1 = T.Row < 0 ? Rows - 1 : T.Row;
 		C0 = T.Col < 0 ? 0 : T.Col; C1 = T.Col < 0 ? D->FieldCols - 1 : T.Col;
+		if (T.Rule == EBoardRule::Shroud) C1 = D->FieldCols - 1;   // a shroud covers from its edge to the board's end
 	};
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 9.f);
 
@@ -3905,8 +4695,25 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 	for (const FRuleTile& T : D->BoardRules)
 	{
 		if (T.Telegraph > 0.f || T.Rule == EBoardRule::Lock || T.Rule == EBoardRule::Darken || T.Rule == EBoardRule::None) continue;
+		if (T.Rule == EBoardRule::Shroud || T.Rule == EBoardRule::Stride) continue;   // the shroud is drawn as fog; a stride's seals draw as Seal
 		const FLinearColor C = RuleCol(T.Rule);
 		int32 R0, R1, C0, C1; Span(T, R0, R1, C0, C1);
+		if (T.Rule == EBoardRule::Eclipse)
+		{
+			// the sky goes dim over the eclipsed rows: a dusky band with an amber rim
+			const FLinearColor Dusk(0.05f, 0.03f, 0.08f, 1.f);
+			for (int32 r = R0; r <= R1; ++r)
+			{
+				FVector2D P[4];
+				if (!Corners(r, r, C0, C1, P)) continue;
+				Quad(P[0], P[1], P[2], P[3], WithA(Dusk, 0.3f), WithA(Dusk, 0.3f), WithA(Dusk, 0.3f), WithA(Dusk, 0.3f));
+				Flush(Canvas);
+				const FLinearColor Ce = WithA(C, 0.35f);
+				Seg(Canvas, P[0], P[1], 2.f * s, Ce, Ce, false);
+				Seg(Canvas, P[3], P[2], 2.f * s, Ce, Ce);
+			}
+			continue;
+		}
 		for (int32 r = R0; r <= R1; ++r)
 		{
 			if (T.Rule == EBoardRule::Flood && D->IsWater(r)) continue;   // a pool lane already reads as water
@@ -3946,6 +4753,34 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 					Glass(Mid.X - Pw * 0.5f, Mid.Y + 8 * s, Pw, 17 * s, 8.5f * s, s, WithA(C, 0.9f), WithA(Cyan, 0.6f), FLinearColor(0.05f, 0.12f, 0.2f, 0.75f), false);
 					Txt(Left, Mid.X, Mid.Y + 16.5f * s, 11 * s, FLinearColor(0.88f, 0.98f, 1.f), 1, true, 0.8f);
 				}
+				else if (T.Rule == EBoardRule::Seal && T.Owner == APrismDirector::CausewaySealOwner)
+				{
+					// a Driftspan broken column: a dark gap of open sea with a pale rim, not a cast seal
+					const FLinearColor Sea(0.03f, 0.09f, 0.16f, 1.f), Rim(0.78f, 0.86f, 0.92f, 1.f);
+					const float Wv = 0.04f * FMath::Sin(Now * 1.6f + r);
+					Quad(P[0], P[1], P[2], P[3], WithA(Sea, 0.42f + Wv), WithA(Sea, 0.42f - Wv), WithA(Sea, 0.42f + Wv), WithA(Sea, 0.5f));
+					Flush(Canvas);
+					const FLinearColor Re = WithA(Rim, 0.4f);
+					Seg(Canvas, P[0], P[3], 2.f * s, Re, Re, false);
+					Seg(Canvas, P[1], P[2], 2.f * s, Re, Re);
+				}
+				else if (T.Rule == EBoardRule::Seal && T.Owner == APrismDirector::ReliquarySealOwner)
+				{
+					// content breadth: the level's Reliquary - a warm gold tile with a slow-breathing gem and its name, not a cast seal
+					const float Br = 0.5f + 0.5f * FMath::Sin(Now * 2.2f);
+					Quad(P[0], P[1], P[2], P[3], WithA(Gold, 0.16f + 0.06f * Br), WithA(Gold, 0.16f + 0.06f * Br), WithA(Gold, 0.24f), WithA(Gold, 0.24f));
+					Flush(Canvas);
+					const FLinearColor Re = WithA(Lit(Gold, 1.2f), 0.6f + 0.3f * Br);
+					for (int32 k = 0; k < 4; ++k) Seg(Canvas, P[k], P[(k + 1) % 4], 2.2f * s, Re, Re, false);
+					Flush(Canvas);
+					const FVector2D Mid = (P[0] + P[1] + P[2] + P[3]) * 0.25f;
+					Twinkle(Canvas, Mid.X, Mid.Y - 6 * s, 14 * s * (0.8f + 0.2f * Br), WithA(GoldHi, 0.7f));
+					Gem(Canvas, Mid.X, Mid.Y - 6 * s, 9 * s, Gold);
+					const FString Word = TEXT("RELIQUARY");
+					const float Pw = TxtWidth(Word, 9 * s, true) + 12 * s;
+					Glass(Mid.X - Pw * 0.5f, Mid.Y + 9 * s, Pw, 15 * s, 7.5f * s, s, WithA(Gold, 0.9f), WithA(Gold, 0.4f), FLinearColor(0.08f, 0.06f, 0.02f, 0.8f), false);
+					Txt(Word, Mid.X, Mid.Y + 16.5f * s, 9 * s, GoldHi, 1, true, 0.8f);
+				}
 				else if (T.Rule == EBoardRule::Seal)
 				{
 					Quad(P[0], P[1], P[2], P[3], WithA(C, 0.3f), WithA(C, 0.3f), WithA(C, 0.3f), WithA(C, 0.3f));
@@ -3963,6 +4798,41 @@ void APrismHUD::DrawRules(APrismDirector* D, float s)
 					Flush(Canvas);
 				}
 			}
+		}
+	}
+
+	// Emberwaste vents: a low ember glow on each vent, and in the last seconds before a flare a pulsing
+	// outline plus a FLARE tag with the seconds to go (the warning reads by word and count, not hue alone)
+	{
+		const FLinearColor Ember(1.f, 0.42f, 0.12f);
+		for (const APrismDirector::FVent& V : D->Vents)
+		{
+			FVector2D P[4];
+			if (!Corners(V.Row, V.Row, V.Col, V.Col, P)) continue;
+			const bool bWarn = D->VentWarning(V);
+			const float Gl = bWarn ? 0.18f + 0.22f * Pulse : 0.12f;
+			Quad(P[0], P[1], P[2], P[3], WithA(Ember, Gl * 0.6f), WithA(Ember, Gl * 0.6f), WithA(Ember, Gl), WithA(Ember, Gl));
+			Flush(Canvas);
+			if (!bWarn) continue;
+			const FLinearColor Ck = WithA(Lit(Ember, 1.25f), 0.55f + 0.45f * Pulse);
+			for (int32 k = 0; k < 4; ++k)
+			{
+				Seg(Canvas, P[k], P[(k + 1) % 4], 8.f * s, WithA(Ember, 0.22f * Pulse), WithA(Ember, 0.22f * Pulse), false);
+				Seg(Canvas, P[k], P[(k + 1) % 4], 2.6f * s, Ck, Ck, false);
+			}
+			Flush(Canvas);
+			const FVector2D Mid = (P[0] + P[1] + P[2] + P[3]) * 0.25f;
+			const FString Word = TEXT("FLARE"), Sec = FString::Printf(TEXT("%ds"), FMath::Max(1, FMath::CeilToInt(V.Cycle)));
+			const float Px = 12 * s, Ph = 22 * s;
+			const float Pw = 30 * s + TxtWidth(Word, Px, true) + 8 * s + TxtWidth(TEXT("00s"), Px, true) + 10 * s;
+			const float X = Mid.X - Pw * 0.5f, Y = Mid.Y - Ph * 0.5f;
+			Glass(X, Y, Pw, Ph, Ph * 0.5f, s, WithA(Lit(Ember, 1.3f), 0.95f), WithA(Ember, 0.6f), FLinearColor(0.07f, 0.03f, 0.02f, 0.86f), false);
+			// a small flame: a bright core over a wider ember disc
+			Disc(Canvas, X + 16 * s, Y + Ph * 0.55f, 5.5f * s, WithA(Ember, 0.9f), Lit(Ember, 1.2f));
+			Disc(Canvas, X + 16 * s, Y + Ph * 0.45f, 2.8f * s, FLinearColor(1.f, 0.92f, 0.6f), FLinearColor(1.f, 0.92f, 0.6f));
+			Flush(Canvas);
+			Txt(Word, X + 28 * s, Mid.Y, Px, Lit(Ember, 1.35f), 0, true, 0.8f);
+			TxtMono(Sec, X + Pw - 10 * s, Mid.Y, Px, FLinearColor(1.f, 0.97f, 0.9f), 2, true, 0.8f);
 		}
 	}
 
@@ -4072,8 +4942,9 @@ void APrismHUD::DrawFog(APrismDirector* D, float s)
 		Flush(Canvas);
 		return;
 	}
-	if (D->CurBoard != EBoard::Fog) return;
-	const float X0 = float(D->FieldCols - PrismConst::FogCols) * Tile, X1 = float(D->FieldCols) * Tile + 260.f;
+	const int32 FogEdge = D->FogEdgeCol();   // the Fog board's own bank, pulled nearer by a live Shroud
+	if (FogEdge >= D->FieldCols) return;
+	const float X0 = float(FogEdge) * Tile, X1 = float(D->FieldCols) * Tile + 260.f;
 	const float Y0 = -80.f, Y1 = Rows * Lane + 80.f, Z = 70.f;
 	FVector2D A, B, C, E;
 	if (!D->ProjectToScreen(FVector(X0 - 60.f, Y0, Z), A) || !D->ProjectToScreen(FVector(X1, Y0, Z), B)
@@ -4098,6 +4969,40 @@ void APrismHUD::DrawFog(APrismDirector* D, float s)
 }
 
 // ---------------------------------------------------------------- trials and curios
+
+void APrismHUD::DrawGoal(APrismDirector* D, float s)
+{
+	const FLevelDef* L = D->GoalLevel();
+	if (!L || D->Phase != EPhase::Playing) return;
+	auto Fit = [&](const FString& Str, float Px, float Room, bool bBold) { return FMath::Min(Px, Px * Room / FMath::Max(TxtWidth(Str, Px, bBold), 1.f)); };
+	const FString Name = PrismData::GoalName(L->Goal), Text = PrismData::GoalText(*L);
+	// the start card: the level's objective, centred, until the first few seconds have passed
+	if (CenterTop[CsGoal] >= 0.f)
+	{
+		const float Wd = Canvas->ClipX, A = FMath::Clamp((GoalCardSecs - D->RunTime) / 0.6f, 0.f, 1.f);
+		const FString Head = FString::Printf(TEXT("Objective: %s"), *Name);
+		const float Bw = FMath::Min(FMath::Max(TxtWidth(Head, 20 * s, true), TxtWidth(Text, 12.5f * s, false)) + 90 * s, Wd - 40 * s), Bh = 66 * s;
+		const float X = Wd * 0.5f - Bw * 0.5f, Y = CenterTop[CsGoal];
+		Glass(X, Y, Bw, Bh, 16 * s, s, WithA(Gold, 0.85f * A), WithA(Gold, 0.3f * A), WithA(Gold, 0.14f * A));
+		Gem(Canvas, X + 24 * s, Y + 22 * s, 6.5f * s, WithA(GoldHi, A));
+		Gem(Canvas, X + Bw - 24 * s, Y + 22 * s, 6.5f * s, WithA(GoldHi, A));
+		Twinkle(Canvas, X + 24 * s, Y + 22 * s, 11 * s * (0.75f + 0.25f * FMath::Sin(Now * 3.f)), WithA(GoldHi, 0.8f * A));
+		Txt(Head, Wd * 0.5f, Y + 22 * s, Fit(Head, 20 * s, Bw - 90 * s, true), WithA(GoldHi, A), 1, true);
+		Txt(Text, Wd * 0.5f, Y + 47 * s, Fit(Text, 12.5f * s, Bw - 40 * s, false), WithA(Ink, A), 1);
+		NoteCenter(D, X, Y, Bw, Bh);
+	}
+	// the in-run pill under the wave panel: the objective and, where it counts, how it stands
+	const float X0 = D->ProgressPanelLeftX() + 12 * s, X1 = X0 + 290 * s, Py = 234 * s, Ch = 24 * s, Cw = X1 - X0 + 24 * s;
+	const FString Lbl = D->GoalProgress();
+	bool bWarn = false;
+	if (L->Goal == ELevelGoal::Cap) bWarn = D->DefenderCount() >= L->GoalValue;
+	else if (L->Goal == ELevelGoal::Fusions) bWarn = D->Fusions < L->GoalValue && D->Wave >= D->TotalWaves - 1;
+	const float Pulse = bWarn ? 0.5f + 0.5f * FMath::Sin(Now * 6.f) : 0.f;
+	const FLinearColor C = Mix(Gold, FLinearColor::White, 0.25f * Pulse);
+	Glass(X0 - 12 * s, Py, Cw, Ch, Ch * 0.5f, s, WithA(C, 0.75f), WithA(C, 0.2f), WithA(C, 0.14f + 0.1f * Pulse), false);
+	Gem(Canvas, X0 + 4 * s, Py + Ch * 0.5f, 4.5f * s, C);
+	Txt(Lbl, X0 + 14 * s, Py + Ch * 0.5f, Fit(Lbl, 11 * s, Cw - 34 * s, true), bWarn ? GoldHi : Ink, 0, true);
+}
 
 void APrismHUD::DrawTrial(APrismDirector* D, float s)
 {
@@ -4171,4 +5076,38 @@ void APrismHUD::DrawTrial(APrismDirector* D, float s)
 		PillAt(FString::Printf(TEXT("Mirrorglass - mirrored drops %d"), D->MirrorCount), FLinearColor(0.75f, 0.9f, 1.f, 1.f), 0.f);
 	else if (T->Curio == ECurio::Wispwalk)
 		PillAt(TEXT("Wispwalk - follow the wisp's light"), FLinearColor(0.7f, 1.f, 0.85f, 1.f), 0.f);
+	else if (T->Curio == ECurio::Weavechain)
+	{
+		// the drop budget, and a warning once only the glove can finish the weave
+		const int32 Left = FMath::Max(0, T->Par - D->WeaveDrops);
+		const FLinearColor C(1.f, 0.9f, 0.55f, 1.f);
+		const bool bLow = Left <= 2;
+		PillAt(FString::Printf(TEXT("Weavechain - %d of %d drops left"), Left, T->Par), bLow ? Gold : C, bLow ? 0.5f + 0.5f * FMath::Sin(Now * 6.f) : 0.f);
+		PillAt(FString::Printf(TEXT("Raise a %s"), *PrismData::Unit(T->Target).Name), C, 0.f);
+	}
+	else if (T->Curio == ECurio::PylonRelay)
+	{
+		// the spark itself rides the board: a soft halo, brighter while it walks, red and pulsing while a foe holds it
+		const FLinearColor C(0.55f, 0.85f, 1.f, 1.f);
+		const bool bHeld = D->bRelayStalled;
+		const float Frac = FMath::Clamp(D->RelayHP / APrismDirector::RelayMaxHP, 0.f, 1.f);
+		FVector2D P;
+		if (D->RelayHP > 0.f && D->ProjectToScreen(FVector(D->RelayX * Tile, LaneY(D->RelayRow), 40.f), P))
+		{
+			const FLinearColor Sc = bHeld ? Mix(Red, C, 0.5f + 0.5f * FMath::Sin(Now * 10.f)) : C;
+			const float R = (11.f + 3.f * FMath::Sin(Now * 5.f)) * s;
+			Disc(Canvas, P.X, P.Y, R * 2.4f, WithA(Sc, 0.35f), WithA(Sc, 0.f), true);
+			Disc(Canvas, P.X, P.Y, R, WithA(Lit(Sc, 1.4f), 0.95f), WithA(Sc, 0.8f));
+			Gem(Canvas, P.X, P.Y, 5.f * s, WithA(FLinearColor::White, 0.9f));
+			// a little ring of spark left under it
+			const float Bw = 40.f * s, Bh = 5.f * s, By = P.Y + R + 6.f * s;
+			RRect(Canvas, P.X - Bw * 0.5f, By, Bw, Bh, Bh * 0.5f, FLinearColor(0.02f, 0.03f, 0.07f, 0.7f), FLinearColor(0.01f, 0.02f, 0.05f, 0.7f));
+			if (Frac > 0.f) RRect(Canvas, P.X - Bw * 0.5f, By, Bw * Frac, Bh, Bh * 0.5f, WithA(Lit(Sc, 1.2f), 0.95f), WithA(Sc, 0.85f));
+			Flush(Canvas);
+		}
+		const int32 Open = D->RelayLegsNeeded();
+		PillAt(FString::Printf(TEXT("Pylon Relay - leg %d/%d, spark %d%%"), FMath::Min(D->RelayLegs + 1, Open), Open, FMath::RoundToInt(100.f * Frac)),
+			bHeld ? Red : C, bHeld ? 0.5f + 0.5f * FMath::Sin(Now * 8.f) : 0.f);
+		if (bHeld) PillAt(TEXT("A foe holds the spark - clear its lane!"), Red, 0.5f + 0.5f * FMath::Sin(Now * 8.f));
+	}
 }
