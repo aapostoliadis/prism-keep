@@ -5,6 +5,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Weave Depth
+
+- **Honed fusions.** A fused defender now starts at the average rank of what went into it (rounded down; a
+  tray card counts as Lv 1). Fuse only max-rank pieces, or a piece that is already Honed, and the result is
+  Honed: a gold faceted outline and one family trait. Shooters pierce one extra foe (checked first, so walls that
+  shoot pierce too), other walls reflect 15% of bite damage, producers drop a bonus mote per payout, and sprays reach one tile further. The hover hint
+  shows the starting rank and Honed before you drop.
+- **Column triads and triad routes.** A triad catalyst can now stand above or below the target as well as
+  beside it, depending on the triad's shape, which the Codex shows. Three new hybrids: Scaldcrag, a steam
+  wall that scalds and slows; Arcthistle, a chain bolt with mist and thorns; and Sunforge, glow that also
+  slams biters. Five new triads give a second route to Lumenarch, Stormlattice, Aegisfold, Cinderfall and
+  Quakespire, and they still charge the fusion fee. The fusion shimmer also marks the catalyst tile.
+- **Ultimate signature rules.** Each ultimate now has one rule no lower tier has, shown on its reveal card
+  and in the Codex. Lumenarch banks its glow and every third payout fires a beam down its lane (Sunbank).
+  Aegisfold takes half the bite, smash, lob and burst damage aimed at the defenders around it (Wardshare). Cinderfall shells leave the
+  impact tile burning (Emberbed). Hoarveil makes frozen or chilled foes in its lane crack for bonus damage
+  (Brittle Lane). Quakespire slams also strike foes up to 3 tiles further up the lane (Aftershock). Two
+  Stormlattices link and arc through every foe in the box between them (Lattice Arc).
+- **Recipe mastery and hidden recipes.** Gated recipes you have not fused yet show in the Codex as a dark
+  orb with only one ingredient. Drop a card onto a defender that shares a unit with one of them and the
+  tile flickers "close...": the Codex reveals its second ingredient, and on the next near miss its result.
+  Every fusion now counts per recipe and triad. At 5 fusions a recipe costs 10% less glow and recharges 10%
+  faster, at 15 its result arrives at Lv 2 or higher, and at 40 it gets a silver lustre finish. The Codex
+  shows 0-3 mastery pips on each row. Mastery works where the Geode boon does (Standard, Endless, campaign
+  levels and the Vigil), never in the Daily, riddles, trials or Boss Rush. Three new keepsakes (Practiced
+  Hand, Apex Adept, Crown Fluent) pay for reaching mastery 1 on every recipe in a Codex tab. Older
+  Discovered.csv files carry over, counting each fused recipe as one fusion.
+
 ### Fixed — fixes and safety
 
 - **Reliquary goal can no longer be skipped.** The check now tests whether a foe crossed the goal tile

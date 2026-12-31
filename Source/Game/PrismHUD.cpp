@@ -1615,6 +1615,58 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 			Twinkle(Canvas, Px + Bw * 0.5f + 5 * s, Py + Bh * 0.5f, 6 * s, WithA(FLinearColor(0.8f, 0.97f, 1.f), 0.9f));
 		}
 	}
+	// Honed defenders: a faceted gold outline (a slowly turning hexagon) on the tile, with a glint at its top facet
+	for (int32 r = 0; r < Rows; ++r)
+	{
+		for (int32 c = 0; c < D->FieldCols; ++c)
+		{
+			const FDefender& Df = D->Grid[r][c];
+			if (Df.Type == EUnit::None || !Df.bHoned) continue;
+			const FVector Ce = APrismDirector::CellCenter(r, c, 4.f);
+			FVector2D P[6];
+			bool bOn = true;
+			for (int32 k = 0; k < 6 && bOn; ++k)
+			{
+				const float A = Now * 0.6f + PI / 3.f * k;
+				bOn = D->ProjectToScreen(Ce + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 44.f, P[k]);
+			}
+			if (!bOn) continue;
+			const float Pulse = 0.75f + 0.25f * FMath::Sin(Now * 3.f + r + c);
+			for (int32 k = 0; k < 6; ++k)
+				Seg(Canvas, P[k], P[(k + 1) % 6], 2.f * s, WithA(GoldHi, 0.9f * Pulse), WithA(Gold, 0.7f * Pulse), false);
+			Flush(Canvas);
+			int32 Top = 0;
+			for (int32 k = 1; k < 6; ++k) if (P[k].Y < P[Top].Y) Top = k;
+			Twinkle(Canvas, float(P[Top].X), float(P[Top].Y), 6 * s, WithA(GoldHi, 0.9f * Pulse));
+		}
+	}
+	// lustre finish (recipe mastery tier 3): a pale silver ring with a glint sweeping around it
+	for (int32 r = 0; r < Rows; ++r)
+	{
+		for (int32 c = 0; c < D->FieldCols; ++c)
+		{
+			const FDefender& Df = D->Grid[r][c];
+			if (Df.Type == EUnit::None || !Df.bPolished) continue;
+			const FVector Ce = APrismDirector::CellCenter(r, c, 3.f);
+			constexpr int32 N = 12;
+			FVector2D P[N];
+			bool bOn = true;
+			for (int32 k = 0; k < N && bOn; ++k)
+			{
+				const float A = 2.f * PI / N * k;
+				bOn = D->ProjectToScreen(Ce + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 38.f, P[k]);
+			}
+			if (!bOn) continue;
+			const FLinearColor Silver(0.86f, 0.93f, 1.f);
+			const float Sweep = Now * 1.7f + 0.9f * (r + c);
+			for (int32 k = 0; k < N; ++k)
+			{
+				const float Glint = FMath::Pow(FMath::Max(0.f, FMath::Cos(2.f * PI / N * (k + 0.5f) - Sweep)), 6.f);
+				Seg(Canvas, P[k], P[(k + 1) % N], (1.2f + 1.4f * Glint) * s, WithA(Silver, 0.35f + 0.6f * Glint), WithA(Silver, 0.2f + 0.4f * Glint), false);
+			}
+			Flush(Canvas);
+		}
+	}
 	// damaged defenders
 	for (int32 r = 0; r < Rows; ++r)
 	{
@@ -1629,7 +1681,8 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 			Bar(float(P.X), float(P.Y), 40 * s, 4.5f * s, Df.HP / MaxHP, FLinearColor(0.6f, 1.f, 0.6f), FLinearColor(0.15f, 0.65f, 0.3f));
 		}
 	}
-	// fusion-available nudge: a soft shimmer on every placed defender the held card can fuse with,
+	// fusion-available nudge: a soft shimmer on every placed defender the held card can fuse with (a triad
+	// target and its catalyst, in whichever of the four neighbours it stands, shimmer too),
 	// or, while the glove carries an apex, on every apex partner it would fuse into an ultimate with
 	const bool bCardNudge = D->bHoverFuseAvail && !D->bShovel && PrismData::CardUnits().IsValidIndex(D->HeldUnit());
 	const bool bApexNudge = D->bGlove && D->GloveFromRow >= 0 && PrismData::Tier(D->GloveHeld.Type) == 2;
@@ -1637,13 +1690,23 @@ void APrismHUD::DrawWorldBits(APrismDirector* D, float s)
 	{
 		const EUnit Held = bApexNudge ? D->GloveHeld.Type : PrismData::CardUnits()[D->HeldUnit()];
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 4.5f);
+		TSet<int32> TriadMarks;   // r * FieldCols + c of triad targets and their catalysts
+		if (!bApexNudge)
+			for (int32 r = 0; r < Rows; ++r)
+				for (int32 c = 0; c < D->FieldCols; ++c)
+				{
+					int32 Cr = -1, Cc = -1;
+					if (D->Grid[r][c].Type == EUnit::None || D->TriadAt(r, c, Held, Cr, Cc) < 0) continue;
+					TriadMarks.Add(r * D->FieldCols + c);
+					TriadMarks.Add(Cr * D->FieldCols + Cc);
+				}
 		for (int32 r = 0; r < Rows; ++r)
 			for (int32 c = 0; c < D->FieldCols; ++c)
 			{
 				if (r == D->HoverRow && c == D->HoverCol) continue; // hovered cell has its own treatment
 				const EUnit T = D->Grid[r][c].Type;
 				const int32 RIdx = (T == EUnit::None) ? -1 : PrismData::RecipeIndex(T, Held);
-				if (RIdx < 0) continue;
+				if (RIdx < 0 && !TriadMarks.Contains(r * D->FieldCols + c)) continue;
 				if (bApexNudge && (PrismData::Tier(T) != 2 || PrismData::Tier(PrismData::Recipes()[RIdx].Result) != 3)) continue;
 				FVector2D P;
 				if (!D->ProjectToScreen(APrismDirector::CellCenter(r, c, 60.f), P)) continue;
@@ -1988,6 +2051,19 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 			Txt(Cnt, Sx + Nw + Gw, Cy + 0.5f * s, 9.5f * s, bOn ? WithA(GoldHi, 0.85f) : WithA(Dim, 0.9f), 0);
 		}
 
+		// a hidden entry (gated, not fused yet) is a dark orb with a "?" until its clues fill in
+		const FLinearColor Shade(0.16f, 0.15f, 0.24f);
+		auto HiddenOrb = [&](float Cx, float Cy, float Rad)
+		{
+			BookChip(Canvas, Cx, Cy, Rad, Shade);
+			Txt(TEXT("?"), Cx, Cy, Rad * 1.4f, WithA(Ink, 0.75f), 1, true);
+		};
+		// the units of a Codex entry: A, B (and a triad's catalyst)
+		auto EntryParts = [&](int32 Idx, TArray<EUnit, TInlineAllocator<3>>& Out)
+		{
+			if (Idx < NR) { Out.Add(Rs[Idx].A); Out.Add(Rs[Idx].B); }
+			else if (Ts.IsValidIndex(Idx - NR)) { Out.Add(Ts[Idx - NR].A); Out.Add(Ts[Idx - NR].B); Out.Add(Ts[Idx - NR].Cat); }
+		};
 		// --- left index: the current page of the tab, in two sub-columns, each row with a tiny portrait ---
 		const TArray<int32> TabRows = APrismDirector::BookRows(D->BookTab);
 		const int32 Pages = APrismDirector::BookPages(D->BookTab);
@@ -2004,9 +2080,43 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 			// every row names its result; a recipe not yet fused is drawn dimmed, a locked one dimmer still
 			const EUnit Res = PrismData::CodexResult(i);
 			const FUnitDef& Ou = PrismData::Unit(Res);
-			BookPortrait(D, Res, Lx + 9 * s, Ly, 7 * s, bDisc ? D->CardColor(Res) : WithA(D->CardColor(Res), bOpen ? 0.35f : 0.18f), s);
-			Txt(Ou.Name, Lx + 22 * s, Ly, 10.5f * s, i == Feat ? GoldHi : (bDisc ? Ink : WithA(Dim, bOpen ? 0.7f : 0.4f)), 0);
-			if (!bOpen) Txt(TEXT("locked"), float(Rb.Max.X) - 4 * s - TxtWidth(TEXT("locked"), 8.5f * s), Ly, 8.5f * s, WithA(Dim, 0.55f), 0);
+			const bool bHid = D->IsHiddenEntry(i);
+			const int32 Clue = D->ClueOf(i);
+			const FString RowName = bHid && Clue < PrismData::MaxClue ? FString(TEXT("???")) : Ou.Name;
+			if (bHid) HiddenOrb(Lx + 9 * s, Ly, 6 * s);
+			else BookPortrait(D, Res, Lx + 9 * s, Ly, 7 * s, bDisc ? D->CardColor(Res) : WithA(D->CardColor(Res), bOpen ? 0.35f : 0.18f), s);
+			Txt(RowName, Lx + 22 * s, Ly, 10.5f * s, i == Feat ? GoldHi : (bDisc ? Ink : WithA(Dim, bOpen ? 0.7f : 0.4f)), 0);
+			if (bHid)
+			{
+				// its ingredient glyphs: the first always, the rest once a near-miss drop gave the clue
+				TArray<EUnit, TInlineAllocator<3>> Parts; EntryParts(i, Parts);
+				float Gx = Lx + 22 * s + TxtWidth(RowName, 10.5f * s) + 9 * s;
+				for (int32 k = 0; k < Parts.Num(); ++k, Gx += 11 * s)
+				{
+					if (k == 0 || Clue >= 1) BookChip(Canvas, Gx, Ly, 3.6f * s, D->CardColor(Parts[k]));
+					else { BookChip(Canvas, Gx, Ly, 3.6f * s, Shade); Txt(TEXT("?"), Gx, Ly, 6.5f * s, WithA(Ink, 0.6f), 1, true); }
+				}
+			}
+			float Rx = float(Rb.Max.X) - 4 * s;   // right-aligned tags, laid out leftward
+			if (!bOpen) { Rx -= TxtWidth(TEXT("locked"), 8.5f * s); Txt(TEXT("locked"), Rx, Ly, 8.5f * s, WithA(Dim, 0.55f), 0); }
+			else if (i >= NR && Ts.IsValidIndex(i - NR))
+			{
+				// a triad row names its shape: the catalyst stands in the lane, or in the column
+				const TCHAR* Shp = Ts[i - NR].Shape == ETriadShape::Column ? TEXT("column") : TEXT("lane");
+				Rx -= TxtWidth(Shp, 8.5f * s);
+				Txt(Shp, Rx, Ly, 8.5f * s, WithA(Cyan, 0.6f), 0);
+			}
+			if (!bHid)
+			{
+				// recipe mastery pips: one per tier reached (5 / 15 / 40 fusions)
+				const int32 Tier = D->MasteryOf(i);
+				Rx -= 6 * s;
+				for (int32 k = 2; k >= 0; --k, Rx -= 7 * s)
+				{
+					const bool bOnPip = k < Tier;
+					Disc(Canvas, Rx - 2.5f * s, Ly, 2.4f * s, bOnPip ? WithA(GoldHi, 1.f) : WithA(Dim, 0.35f), bOnPip ? WithA(Gold, 0.9f) : WithA(Dim, 0.2f));
+				}
+			}
 		}
 		// --- page arrows in the footer strip under the index (only when the tab has more than one page) ---
 		if (Pages > 1)
@@ -2033,26 +2143,50 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		const FUnitDef& A = PrismData::Unit(FA);
 		const FUnitDef& B = PrismData::Unit(FB);
 		const FUnitDef& Out = PrismData::Unit(FRes);
-		BookPortrait(D, FRes, Dcx, Dtop + 46 * s, 40 * s, D->CardColor(FRes), s);
-		TxtGlow(Out.Name, Dcx, Dtop + 108 * s, 30 * s, GoldHi, Gold, 2 * s, 1);
+		// a hidden entry shows one ingredient; clues add the second (and a triad's catalyst), then the result
+		const bool bFHid = D->IsHiddenEntry(Feat);
+		const int32 FClue = D->ClueOf(Feat);
+		const bool bVeil = bFHid && FClue < PrismData::MaxClue;   // the result is still unknown
+		const bool bHideB = bFHid && FClue < 1;
+		if (bFHid) HiddenOrb(Dcx, Dtop + 46 * s, 34 * s);
+		else BookPortrait(D, FRes, Dcx, Dtop + 46 * s, 40 * s, D->CardColor(FRes), s);
+		TxtGlow(bVeil ? FString(TEXT("???")) : Out.Name, Dcx, Dtop + 108 * s, 30 * s, GoldHi, Gold, 2 * s, 1);
 		if (!PrismData::RecipeOpen(FGate, Mask)) Txt(PrismData::GateLockText(FGate), Dcx, Dtop + 132 * s, 11.5f * s, FLinearColor(1.f, 0.6f, 0.45f), 1, true);
-		else if (!D->IsDiscovered(Feat)) Txt(TEXT("not yet fused"), Dcx, Dtop + 132 * s, 11 * s, Dim, 1);
+		else if (!D->IsDiscovered(Feat)) Txt(bFHid ? TEXT("hidden recipe - not yet fused") : TEXT("not yet fused"), Dcx, Dtop + 132 * s, 11 * s, Dim, 1);
+		else
+		{
+			// recipe mastery: the tier reached and the fusions to the next one
+			const int32 Tier = D->MasteryOf(Feat);
+			const int32 Count = D->FuseCounts.IsValidIndex(Feat) ? D->FuseCounts[Feat] : 0;
+			const FString MLine = Tier >= 3 ? FString::Printf(TEXT("Mastery 3/3 - %d fusions, lustre finish"), Count)
+				: FString::Printf(TEXT("Mastery %d/3 - %d fusions, next at %d"), Tier, Count, PrismData::MasteryAt[Tier]);
+			Txt(MLine, Dcx, Dtop + 132 * s, 11 * s, WithA(GoldHi, Tier > 0 ? 0.9f : 0.6f), 1);
+		}
 		// recipe equation with medium chips
 		const float Ey = Dtop + 150 * s;
-		const FString An = A.Name, Bn = B.Name;
+		const FString An = A.Name, Bn = bHideB ? FString(TEXT("???")) : B.Name;
 		const float Aw = TxtWidth(An, 14 * s), Bw = TxtWidth(Bn, 14 * s);
 		const float EqW = 11 * s + 6 * s + Aw + 16 * s + 11 * s + 6 * s + Bw;
 		float Ex = Dcx - EqW * 0.5f;
 		BookPortrait(D, FA, Ex + 8 * s, Ey, 8 * s, D->CardColor(FA), s); Ex += 11 * s + 6 * s;
 		Txt(An, Ex, Ey, 14 * s, Ink, 0); Ex += Aw + 6 * s;
 		Txt(TEXT("+"), Ex + 5 * s, Ey, 14 * s, Dim, 1, true); Ex += 16 * s;
-		BookPortrait(D, FB, Ex + 8 * s, Ey, 8 * s, D->CardColor(FB), s); Ex += 11 * s + 6 * s;
-		Txt(Bn, Ex, Ey, 14 * s, Ink, 0);
+		if (bHideB) HiddenOrb(Ex + 8 * s, Ey, 7 * s);
+		else BookPortrait(D, FB, Ex + 8 * s, Ey, 8 * s, D->CardColor(FB), s);
+		Ex += 11 * s + 6 * s;
+		Txt(Bn, Ex, Ey, 14 * s, bHideB ? Dim : Ink, 0);
 		if (bTriad)
 		{
-			// a triad: the catalyst stands beside the target in the lane and is consumed
-			const FString CatLine = FString::Printf(TEXT("+ %s beside, in the same lane  -  catalyst must be unranked"), *PrismData::Unit(Ts[Feat - NR].Cat).Name);
+			// a triad: the catalyst stands beside the target in the lane (a lane triad) or above / below it in the
+			// same column (a column triad), and is consumed
+			const bool bCol = Ts[Feat - NR].Shape == ETriadShape::Column;
+			const FString CatLine = FString::Printf(TEXT("+ %s %s  -  catalyst must be unranked"), bHideB ? TEXT("???") : *PrismData::Unit(Ts[Feat - NR].Cat).Name,
+				bCol ? TEXT("above or below, in the same column") : TEXT("beside, in the same lane"));
 			Txt(CatLine, Dcx, Ey + 22 * s, 11 * s, WithA(Cyan, 0.8f), 1);
+		}
+		else if (bVeil)
+		{
+			Txt(TEXT("a hidden route"), Dcx, Ey + 22 * s, 11 * s, WithA(Cyan, 0.8f), 1);
 		}
 		else
 		{
@@ -2063,7 +2197,29 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 		}
 		FadeLine(Canvas, Dx + 30 * s, Dx + Dw - 30 * s, Ey + 44 * s, 1.f * s, WithA(Cyan, 0.4f));
 		float By = Ey + 72 * s;
+		if (bVeil)
+		{
+			// nothing more to show until the result is known: say how clues are earned
+			Wrap(bHideB ? TEXT("Drop a card onto a defender that shares a unit with this recipe. A near miss flickers \"close\" and reveals the second ingredient.")
+				: TEXT("One more near miss on these ingredients reveals what this recipe makes."), By);
+		}
+		else
+		{
 		Wrap(Out.Blurb, By);
+		if (PrismData::Tier(FRes) >= 3 && !Out.SigText.IsEmpty())
+		{
+			// an ultimate's signature rule, the one thing no lower tier does: smaller, in cyan, under the blurb
+			TArray<FString> Words; Out.SigText.ParseIntoArray(Words, TEXT(" "), true);
+			FString Ln; const float MaxW = Dw - 48 * s;
+			By -= 4 * s;
+			for (const FString& W : Words)
+			{
+				const FString Try = Ln.IsEmpty() ? W : Ln + TEXT(" ") + W;
+				if (TxtWidth(Try, 12 * s) > MaxW && !Ln.IsEmpty()) { Txt(Ln, Dcx, By, 12 * s, WithA(Cyan, 0.9f), 1); By += 18 * s; Ln = W; }
+				else Ln = Try;
+			}
+			if (!Ln.IsEmpty()) { Txt(Ln, Dcx, By, 12 * s, WithA(Cyan, 0.9f), 1); By += 18 * s; }
+		}
 		// the real field cost: this route's ingredients (each at its own effective cost) plus any ultimate fee
 		int32 Ca = 0, Cb = 0, Cc = 0, Fee = 0;
 		const int32 Eff = PrismData::CodexEffectiveCost(Feat, Ca, Cb, Cc, Fee);
@@ -2080,6 +2236,7 @@ void APrismHUD::DrawBook(APrismDirector* D, float s)
 			? FString::Printf(TEXT("%.2f dps per glow  (%.0f dps / %d glow)"), Dps / float(Eff), Dps, Eff)
 			: FString(TEXT("dps per glow: -  (no steady damage)"));
 		Txt(DpsLn, Dcx, By + 78 * s, 12 * s, WithA(Ink, 0.8f), 1);
+		}
 	}
 	// footer: KeyCap + word pairs, centred under the featured panel
 	struct FKeyPair { TArray<FString> Caps; FString Word; };
@@ -2408,6 +2565,11 @@ void APrismHUD::DrawFieldTip(APrismDirector* D, float s)
 	};
 	Stat(FString::Printf(TEXT("Lv %d/%d"), Df.Level, PrismConst::MaxDefenderLevel), Df.Level >= PrismConst::MaxDefenderLevel ? Gold : Navy);
 	Stat(FString::Printf(TEXT("HP %d/%d"), FMath::CeilToInt(FMath::Max(Df.HP, 0.f)), FMath::RoundToInt(D->MaxHP(Df))), Navy);
+	if (Df.bHoned)
+	{
+		const EHoneTrait Tr = PrismData::HoneTrait(Df.Type);
+		Stat(Tr == EHoneTrait::None ? FString(TEXT("Honed")) : FString::Printf(TEXT("Honed: %s"), PrismData::HoneTraitShort(Tr)), Gold);
+	}
 	Cur += StatH * s;
 
 	// items it carries
@@ -2530,6 +2692,24 @@ void APrismHUD::DrawFusionReveal(APrismDirector* D, float s)
 	Gain(FString::Printf(TEXT("DPS %+d"), FMath::RoundToInt(dDps)), dDps);
 	Gain(FString::Printf(TEXT("Rate %+.1f/s"), dRate), dRate);
 	Gain(FString::Printf(TEXT("HP %+d"), FMath::RoundToInt(dHP)), dHP);
+
+	// an ultimate's signature rule: its name, then the rule itself word-wrapped (the card is taller for these)
+	if (FuseTier >= 3 && !U.SigText.IsEmpty())
+	{
+		Txt(U.SigName, X + 14 * s, Y + 130 * s, 10.5f * s, GoldHi, 0, true, 0.3f);
+		FString Body = U.SigText;
+		Body.RemoveFromStart(U.SigName + TEXT(": "));
+		TArray<FString> Words; Body.ParseIntoArray(Words, TEXT(" "), true);
+		FString Ln; float Ly = Y + 145 * s; int32 Lines = 0;
+		const float MaxW = Cw - 28 * s;
+		for (const FString& W : Words)
+		{
+			const FString Try = Ln.IsEmpty() ? W : Ln + TEXT(" ") + W;
+			if (TxtWidth(Try, 9.5f * s) > MaxW && !Ln.IsEmpty() && Lines < 3) { Txt(Ln, X + 14 * s, Ly, 9.5f * s, WithA(Cyan, 0.9f), 0); Ly += 13 * s; ++Lines; Ln = W; }
+			else Ln = Try;
+		}
+		if (!Ln.IsEmpty()) Txt(Ln, X + 14 * s, Ly, FMath::Min(9.5f * s, 9.5f * s * MaxW / FMath::Max(TxtWidth(Ln, 9.5f * s), 1.f)), WithA(Cyan, 0.9f), 0);
+	}
 
 	// how long it stays, and how to close it sooner
 	Txt(TEXT("click the card to close"), X + Cw * 0.5f, Y + Ch - 20 * s, 9.5f * s, WithA(Dim, 0.85f), 1);
@@ -3770,7 +3950,7 @@ void APrismHUD::DrawShop(APrismDirector* D, float s)
 	// Phase 4: one-time recipe gates (rows 4 to 6): buying one opens its recipes for good
 	{
 		static const TCHAR* GateNames[APrismDirector::GateItems] = { TEXT("Ordered slag pair"), TEXT("Triad lattice"), TEXT("Counter weave") };
-		static const TCHAR* GateFx[APrismDirector::GateItems] = { TEXT("Opens the Slagcairn and Quarrystone recipes"), TEXT("Opens the three triad fusions"),
+		static const TCHAR* GateFx[APrismDirector::GateItems] = { TEXT("Opens the Slagcairn and Quarrystone recipes"), TEXT("Opens the six triad fusions"),
 			TEXT("Opens the six Tethervine and Tremor Stake fusions") };
 		static const TCHAR* GateKeys[APrismDirector::GateItems] = { TEXT("4"), TEXT("5"), TEXT("6") };
 		const FLinearColor GateC[APrismDirector::GateItems] = { FLinearColor(1.f, 0.7f, 0.4f), FLinearColor(0.8f, 0.6f, 1.f), FLinearColor(0.5f, 0.95f, 0.6f) };

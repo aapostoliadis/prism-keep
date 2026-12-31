@@ -260,23 +260,23 @@ namespace
 		// Cost here is NOT a card price (no card makes these): it is the glow fee paid for the ultimate fusion.
 		{ FUnitDef& D = U(EUnit::Lumenarch); D.Name = TEXT("Lumenarch"); D.Cost = 300; D.HP = 600;   // Solspire + Sunwell; Cost = fusion fee
 		  D.FireInterval = 0.8f; D.Bolts = 1; D.BoltDamage = 90; D.GlowInterval = 16; D.GlowAmount = 30; D.GlowCount = 3; D.GlowFirst = 6; D.GlowJitterSec = 2;
-		  D.Color = FLinearColor(1.0f, 0.78f, 0.28f); D.Accent = FLinearColor(1.0f, 0.95f, 0.6f); D.Blurb = TEXT("90 dmg bolts, +90 glow every 16 s"); }
+		  D.Color = FLinearColor(1.0f, 0.78f, 0.28f); D.Accent = FLinearColor(1.0f, 0.95f, 0.6f); D.Blurb = TEXT("90 dmg bolts, +90 glow every 16 s"); D.Sig = EUltSig::Sunbank; D.SigName = TEXT("Sunbank"); D.SigText = TEXT("Sunbank: banks its glow drops; every 3rd drop fires a beam down its lane for 600 and pays out the whole bank"); }
 		{ FUnitDef& D = U(EUnit::Stormlattice); D.Name = TEXT("Stormlattice"); D.Cost = 350; D.HP = 600;   // Voltstorm + Rimestorm; Cost = fusion fee
 		  D.FireInterval = 1.0f; D.Bolts = 2; D.BoltDamage = 45; D.SplashRadius = 1.0f; D.SplashDamage = 45;
 		  D.ChainCount = 4; D.ChainRange = 2.2f; D.ChainFalloff = 0.65f; D.SlowSec = PrismConst::SlowSeconds; D.bFreezeMeter = true;
-		  D.Color = FLinearColor(0.5f, 0.7f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Freezing chain storm, arcs to 4 foes"); }
+		  D.Color = FLinearColor(0.5f, 0.7f, 1.0f); D.Accent = FLinearColor(0.85f, 0.95f, 1.0f); D.Blurb = TEXT("Freezing chain storm, arcs to 4 foes"); D.Sig = EUltSig::LatticeArc; D.SigName = TEXT("Lattice Arc"); D.SigText = TEXT("Lattice Arc: links to the nearest other Stormlattice; every 2 s an arc hits every foe in the rectangle between them for 60"); }
 		{ FUnitDef& D = U(EUnit::Aegisfold); D.Name = TEXT("Aegisfold"); D.Cost = 300; D.HP = 24000;   // Bulwark + Ironclad; Cost = fusion fee
 		  D.FireInterval = 1.2f; D.Bolts = 4; D.BoltDamage = 30; D.ContactDps = 40;
-		  D.Color = FLinearColor(0.5f, 0.48f, 0.6f); D.Accent = FLinearColor(0.3f, 0.95f, 1.0f); D.Blurb = TEXT("24000 HP fortress, 4 bolts, burns biters"); }
+		  D.Color = FLinearColor(0.5f, 0.48f, 0.6f); D.Accent = FLinearColor(0.3f, 0.95f, 1.0f); D.Blurb = TEXT("24000 HP fortress, 4 bolts, burns biters"); D.Sig = EUltSig::Wardshare; D.SigName = TEXT("Wardshare"); D.SigText = TEXT("Wardshare: takes half the bite, smash, lob and burst damage aimed at the 8 tiles around it (never from another Aegisfold)"); }
 		{ FUnitDef& D = U(EUnit::Cinderfall); D.Name = TEXT("Cinderfall"); D.Cost = 300; D.HP = 300;   // Cindermortar + Magmasling; Cost = fusion fee
 		  D.FireInterval = 1.0f; D.Bolts = 1; D.bLobbed = true; D.BoltDamage = 150; D.SplashRadius = 1.4f; D.SplashDamage = 150;
-		  D.Color = FLinearColor(0.95f, 0.28f, 0.04f); D.Accent = FLinearColor(1.0f, 0.78f, 0.3f); D.Blurb = TEXT("Lobbed 150 dmg, wide splash"); }
+		  D.Color = FLinearColor(0.95f, 0.28f, 0.04f); D.Accent = FLinearColor(1.0f, 0.78f, 0.3f); D.Blurb = TEXT("Lobbed 150 dmg, wide splash"); D.Sig = EUltSig::Emberbed; D.SigName = TEXT("Emberbed"); D.SigText = TEXT("Emberbed: each shell leaves its impact tile burning for 4 s, 20 dmg every 0.5 s to ground foes on it"); }
 		{ FUnitDef& D = U(EUnit::Hoarveil); D.Name = TEXT("Hoarveil"); D.Cost = 300; D.HP = 300;   // Blizzard + Whiteout; Cost = fusion fee
 		  D.FireInterval = 1.2f; D.SprayRange = 7.0f; D.SprayDamage = 95; D.SlowSec = PrismConst::SlowSeconds;
-		  D.Color = FLinearColor(0.82f, 0.92f, 1.0f); D.Accent = FLinearColor(0.6f, 0.75f, 1.0f); D.Blurb = TEXT("Freezing mist 95 dmg, long range"); }
+		  D.Color = FLinearColor(0.82f, 0.92f, 1.0f); D.Accent = FLinearColor(0.6f, 0.75f, 1.0f); D.Blurb = TEXT("Freezing mist 95 dmg, long range"); D.Sig = EUltSig::BrittleLane; D.SigName = TEXT("Brittle Lane"); D.SigText = TEXT("Brittle Lane: a frozen foe in its lane hit for 10+ cracks for +150 (freeze ends); a chilled one for +30"); }
 		{ FUnitDef& D = U(EUnit::Quakespire); D.Name = TEXT("Quakespire"); D.Cost = 250; D.HP = 9000;   // SlamKeep + Thornkeep; Cost = fusion fee
 		  D.SlamDamage = 360; D.SlamInterval = 1.4f; D.ContactDps = 50;
-		  D.Color = FLinearColor(0.36f, 0.3f, 0.34f); D.Accent = FLinearColor(0.9f, 0.45f, 1.0f); D.Blurb = TEXT("9000 HP, slams 360, thorns 50/s"); }
+		  D.Color = FLinearColor(0.36f, 0.3f, 0.34f); D.Accent = FLinearColor(0.9f, 0.45f, 1.0f); D.Blurb = TEXT("9000 HP, slams 360, thorns 50/s"); D.Sig = EUltSig::Aftershock; D.SigName = TEXT("Aftershock"); D.SigText = TEXT("Aftershock: each slam also hits ground foes up to 3 more tiles up its lane for half damage"); }
 		// ---- Phase 4 fusions (gated recipes; Cost 0 like every other tier-1 fusion and apex). The bolt look rule
 		// (Color.R > 0.8 = fire) holds: the frost units keep R low, the ember units keep it high.
 		{ FUnitDef& D = U(EUnit::Frostwick); D.Name = TEXT("Frostwick"); D.HP = 400;   // Glowbud + Rime
@@ -346,6 +346,17 @@ namespace
 		{ FUnitDef& D = U(EUnit::Rimetoll); D.Name = TEXT("Rimetoll"); D.HP = 600;   // Slowbend + Gustbell
 		  D.PushTiles = 1.2f; D.PushInterval = 9.f; D.BendSlowSec = PrismConst::SlowSeconds;
 		  D.Color = FLinearColor(0.62f, 0.82f, 1.0f); D.Accent = FLinearColor(0.85f, 0.7f, 0.4f); D.Blurb = TEXT("Tolls its lane back 1.2 tiles every 9 s, chills bolts"); }
+		// ---- triad hybrids: each mixes three elements and is made only by a triad (Cost 0 like every fusion)
+		{ FUnitDef& D = U(EUnit::Scaldcrag); D.Name = TEXT("Scaldcrag"); D.HP = 2400;   // column triad Rime + Cinderpod over Basalt
+		  D.FireInterval = 1.6f; D.SprayRange = 2.5f; D.SprayDamage = 40; D.SlowSec = PrismConst::SlowSeconds;
+		  D.Color = FLinearColor(0.5f, 0.56f, 0.64f); D.Accent = FLinearColor(1.0f, 0.5f, 0.2f); D.Blurb = TEXT("2400 HP steam wall: scalds 2.5 tiles for 40, slows"); }
+		{ FUnitDef& D = U(EUnit::Arcthistle); D.Name = TEXT("Arcthistle"); D.HP = 400;   // column triad Spark Trap + Mistcap over Gulpvine
+		  D.FireInterval = 1.5f; D.Bolts = 1; D.BoltDamage = 40; D.ChainCount = 2; D.ChainRange = 2.0f; D.ChainFalloff = 0.6f;
+		  D.SprayRange = 3.0f; D.SprayDamage = 25; D.ContactDps = 15;
+		  D.Color = FLinearColor(0.42f, 0.78f, 0.5f); D.Accent = FLinearColor(0.75f, 0.45f, 1.0f); D.Blurb = TEXT("40 dmg bolt arcs to 2 foes, mist 25 over 3 tiles, thorns 15/s"); }
+		{ FUnitDef& D = U(EUnit::Sunforge); D.Name = TEXT("Sunforge"); D.HP = 1500;   // lane triad Glowbud + Flare beside Slamstone
+		  D.GlowInterval = 20; D.GlowAmount = 25; D.GlowFirst = 6; D.SlamDamage = 140; D.SlamInterval = 1.8f;
+		  D.Color = FLinearColor(1.0f, 0.56f, 0.18f); D.Accent = FLinearColor(0.42f, 0.38f, 0.34f); D.Blurb = TEXT("+25 glow every 20 s, slams biters for 140"); }
 		return T;
 	}
 
@@ -1695,6 +1706,29 @@ namespace PrismData
 
 	bool IsProducer(EUnit U) { return U != EUnit::None && Unit(U).GlowInterval > 0.f; }
 
+	EHoneTrait HoneTrait(EUnit U)
+	{
+		if (U == EUnit::None) return EHoneTrait::None;
+		const FUnitDef& D = Unit(U);
+		if (D.Bolts > 0) return EHoneTrait::Pierce;
+		if (D.HP >= 2000.f || D.ContactDps > 0.f || D.SlamDamage > 0.f) return EHoneTrait::Reflect;
+		if (D.GlowInterval > 0.f) return EHoneTrait::Mote;
+		if (D.SprayRange > 0.f) return EHoneTrait::Reach;
+		return EHoneTrait::None;
+	}
+
+	const TCHAR* HoneTraitShort(EHoneTrait T)
+	{
+		switch (T)
+		{
+		case EHoneTrait::Pierce:  return TEXT("pierce");
+		case EHoneTrait::Reflect: return TEXT("reflect");
+		case EHoneTrait::Mote:    return TEXT("+1 mote");
+		case EHoneTrait::Reach:   return TEXT("+1 reach");
+		default:                  return TEXT("");
+		}
+	}
+
 	bool GoalBarsUnit(const FLevelDef& L, EUnit U) { return L.Goal == ELevelGoal::NoProducers && IsProducer(U); }
 
 	// the P4 mask: file-static, set by the Director (0 until it does, so tests see only ungated recipes)
@@ -1749,6 +1783,7 @@ namespace PrismData
 		if (U >= EUnit::Lumenarch && U <= EUnit::Quakespire) return 3;
 		if (U == EUnit::Hoarlight || U == EUnit::Cinderveil) return 2;   // Phase 4 triad results
 		if (U == EUnit::Skyweave || U == EUnit::Riftmortar) return 2;   // counter-fusion triad and apex
+		if (U >= EUnit::Scaldcrag && U <= EUnit::Sunforge) return 2;   // triad hybrids
 		return 1;
 	}
 
@@ -1857,26 +1892,42 @@ namespace PrismData
 
 	const TArray<FTriad>& Triads()
 	{
-		// A placed, B dropped on it, Cat already standing left or right of A in the same lane (all three are used up)
+		// A placed, B dropped on it, Cat already standing next to A (all three are used up). Shape says where:
+		// Lane = left or right of A in the same lane, Column = above or below A in the next lane (same column).
+		// Appended rows keep every older index (Discovered.csv keys triads by name, so the order is free anyway).
 		static const TArray<FTriad> T = {
 			{ EUnit::Glowbud, EUnit::Mistcap, EUnit::Rime, EUnit::Hoarlight, 7 },
 			{ EUnit::Flare, EUnit::Gulpvine, EUnit::Mistcap, EUnit::Cinderveil, 7 },
 			{ EUnit::Spark, EUnit::Slamstone, EUnit::Basalt, EUnit::Voltbarrier, 7 },
 			{ EUnit::Netwall, EUnit::Mistcap, EUnit::Spitter, EUnit::Skyweave, 8 },   // counter fusions (shop gate 8)
+			// triad hybrids (Triad lattice, gate 7): three elements in one tier-2 body
+			{ EUnit::Rime, EUnit::Cinderpod, EUnit::Basalt, EUnit::Scaldcrag, 7, ETriadShape::Column },
+			{ EUnit::Spark, EUnit::Mistcap, EUnit::Gulpvine, EUnit::Arcthistle, 7, ETriadShape::Column },
+			{ EUnit::Glowbud, EUnit::Flare, EUnit::Slamstone, EUnit::Sunforge, 7, ETriadShape::Lane },
+			// ultimate routes (gate 5, the Day 18 clear, like Hoarlight's Hoarveil row): one apex, then the card and the
+			// tier-1 fusion that would have made its partner apex. The ultimate's fusion fee is still paid.
+			{ EUnit::Solspire, EUnit::Glowbud, EUnit::TwinGlowbud, EUnit::Lumenarch, 5, ETriadShape::Lane },
+			{ EUnit::Voltstorm, EUnit::Spark, EUnit::Hoarfang, EUnit::Stormlattice, 5, ETriadShape::Column },
+			{ EUnit::Bulwark, EUnit::Spitter, EUnit::Bastion, EUnit::Aegisfold, 5, ETriadShape::Lane },
+			{ EUnit::Cindermortar, EUnit::Cinderpod, EUnit::Lavasling, EUnit::Cinderfall, 5, ETriadShape::Column },
+			{ EUnit::SlamKeep, EUnit::Basalt, EUnit::Thornwall, EUnit::Quakespire, 5, ETriadShape::Lane },
 		};
 		return T;
 	}
 
-	int32 FindTriad(EUnit Placed, EUnit Card, EUnit Left, EUnit Right, bool& bCatRight)
+	int32 FindTriad(EUnit Placed, EUnit Card, EUnit Left, EUnit Right, EUnit Up, EUnit Down, ETriadSide& OutSide)
 	{
-		bCatRight = false;
+		OutSide = ETriadSide::None;
 		const TArray<FTriad>& T = Triads();
 		for (int32 i = 0; i < T.Num(); ++i)
 		{
 			if (!RecipeOpen(T[i].Gate, GP4Mask)) continue;
 			if (T[i].A != Placed || T[i].B != Card) continue;
-			if (Left == T[i].Cat) return i;
-			if (Right == T[i].Cat) { bCatRight = true; return i; }
+			// a triad looks only along its own shape: a catalyst on the other axis does not count
+			const bool bCol = T[i].Shape == ETriadShape::Column;
+			const EUnit First = bCol ? Up : Left, Second = bCol ? Down : Right;
+			if (First == T[i].Cat) { OutSide = bCol ? ETriadSide::Up : ETriadSide::Left; return i; }
+			if (Second == T[i].Cat) { OutSide = bCol ? ETriadSide::Down : ETriadSide::Right; return i; }
 		}
 		return -1;
 	}
@@ -1981,6 +2032,61 @@ namespace PrismData
 			for (int32 i = 0; i < R.Num(); ++i)
 				if (Unit(R[i].Result).Name == Line) { Fused[i] = true; break; }
 		}
+	}
+
+	FString SerializeCodexV3(const TArray<int32>& Counts, const TArray<uint8>& Clues)
+	{
+		const int32 NR = Recipes().Num();
+		FString Out = TEXT("#v3\n");
+		for (int32 i = 0; i < CodexCount(); ++i)
+		{
+			const int32 N = Counts.IsValidIndex(i) ? FMath::Max(0, Counts[i]) : 0;
+			const int32 Cl = Clues.IsValidIndex(i) ? FMath::Min<int32>(Clues[i], MaxClue) : 0;
+			if (N == 0 && Cl == 0) continue;
+			Out += FString::Printf(TEXT("%s|%d|%d\n"), *(i < NR ? RecipeKey(i) : TriadKey(i - NR)), N, Cl);
+		}
+		return Out + TEXT("#end\n");
+	}
+
+	void ParseCodexV3(const TArray<FString>& Lines, TArray<int32>& Counts, TArray<uint8>& Clues)
+	{
+		const int32 NR = Recipes().Num(), NC = CodexCount();
+		Counts.Init(0, NC);
+		Clues.Init(0, NC);
+		if (!(Lines.Num() > 0 && Lines[0].TrimStartAndEnd() == TEXT("#v3")))
+		{
+			// v2 / legacy: fused means one fusion so far, and no clues yet
+			TArray<bool> Fused, TriFused;
+			ParseDiscovered(Lines, Fused);
+			ParseDiscoveredTriads(Lines, TriFused);
+			for (int32 i = 0; i < NC; ++i)
+				if (i < NR ? Fused[i] : TriFused[i - NR]) Counts[i] = 1;
+			return;
+		}
+		TMap<FString, int32> ByKey;
+		for (int32 i = 0; i < NC; ++i) ByKey.Add(i < NR ? RecipeKey(i) : TriadKey(i - NR), i);
+		for (int32 l = 1; l < Lines.Num(); ++l)
+		{
+			TArray<FString> Parts;
+			MigrateUnitNames(Lines[l].TrimStartAndEnd()).ParseIntoArray(Parts, TEXT("|"), false);
+			if (Parts.Num() != 3) continue;
+			const int32* Idx = ByKey.Find(Parts[0]);
+			if (!Idx) continue;
+			Counts[*Idx] = FMath::Max(0, FCString::Atoi(*Parts[1]));
+			Clues[*Idx] = uint8(FMath::Clamp(FCString::Atoi(*Parts[2]), 0, MaxClue));
+		}
+	}
+
+	bool DiscoveredFileOk(const FString& Txt)
+	{
+		if (Txt.TrimStartAndEnd().IsEmpty()) return false;
+		if (!Txt.StartsWith(TEXT("#v3"))) return true;
+		return Txt.TrimEnd().EndsWith(TEXT("#end"));
+	}
+
+	int32 MasteryTier(int32 Fusions)
+	{
+		return Fusions >= MasteryAt[2] ? 3 : Fusions >= MasteryAt[1] ? 2 : Fusions >= MasteryAt[0] ? 1 : 0;
 	}
 
 	int32 FacetsForClear(int32 LevelIdx, bool bFirst)
@@ -2719,6 +2825,10 @@ namespace PrismData
 		Add(TEXT("k.spectrum"),TEXT("Full Spectrum"),   TEXT("discover every ultimate recipe"), 25, [](R_, I_ In, K_) { return In.UltTotal > 0 && In.UltDiscovered >= In.UltTotal; }, 3);
 		Add(TEXT("k.almanac"), TEXT("Almanac Keeper"),  TEXT("reach a 30-day Daily streak"), 30, [](R_, I_ In, K_) { return In.DailyPeak >= 30; }, 4);
 		Add(TEXT("k.crests"),  TEXT("Crest Collector"), TEXT("earn 27 Facet crests"),       20, [](R_, I_ In, K_) { return In.CrestsEarned >= 27; });
+		// recipe mastery: tier 1 (5 fusions) on every recipe of one Codex tab
+		Add(TEXT("k.hand1"),   TEXT("Practiced Hand"),  TEXT("reach mastery on every Fusions recipe"), 15, [](R_, I_ In, K_) { return (In.MasteredTabs & 1) != 0; });
+		Add(TEXT("k.hand2"),   TEXT("Apex Adept"),      TEXT("reach mastery on every Apex recipe"),    20, [](R_, I_ In, K_) { return (In.MasteredTabs & 2) != 0; });
+		Add(TEXT("k.hand3"),   TEXT("Crown Fluent"),    TEXT("reach mastery on every Ultimate recipe"), 25, [](R_, I_ In, K_) { return (In.MasteredTabs & 4) != 0; });
 		// a single run
 		Add(TEXT("k.hearth"),  TEXT("Hearthwarden"),    TEXT("win a standard run with every pylon standing"), 10, [](R_, I_, K_ K)
 			{ return K.bEnded && K.bWon && K.Mode == 0 && K.Pylons == 0; });

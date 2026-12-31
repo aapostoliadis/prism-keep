@@ -6,7 +6,7 @@ Prism Keep is an original work. All rights are reserved by the author (see [LICE
 
 Grow light, place crystal defenders on six lanes, and fuse them into stronger forms before the Murk reaches your Keep.
 
-**In this build:** 30 campaign levels, 19 cards, 101 fusion recipes, 4 three-way fusions, 46 Murk foes, 9 bosses, 17 skins.
+**In this build:** 30 campaign levels, 19 cards, 101 fusion recipes, 12 three-way fusions, 46 Murk foes, 9 bosses, 17 skins.
 
 ![Prism Keep — fusing defenders across the six lanes as the Murk advances](Docs/screenshot.png)
 
@@ -78,7 +78,7 @@ The music fades between tracks, goes quiet while the game is paused or the recip
 - **Geode** (G on the title screen): six crystal sockets that grow while you are away and after won runs. In the panel, 1-6 pick a socket, H harvests a Crown for Facets, X swaps the picked socket with the next waiting nodule, and Esc or G closes it.
 - **Wardrobe** (A on the title screen): cosmetic skins for your defenders. W/S or Up/Down picks a defender, 1-3 equip a skin or buy it with Facets (press twice to buy), and Esc or A closes it. Skins never change a defender's stats.
 - **Difficulty** (D on the title screen): Glimmer, Steadfast, Shatterpoint and Blackglass. Each clear earns that tier's Mark on the campaign map.
-- **Fusion Codex** pages: , and . turn the page, and / cycles the recipes, the Murk bestiary and the Keepsakes ledger (30 lifetime goals that pay Facets once, with your lifetime records below them).
+- **Fusion Codex** pages: , and . turn the page, and / cycles the recipes, the Murk bestiary and the Keepsakes ledger (33 lifetime goals that pay Facets once, with your lifetime records below them).
 - **Daily** (C on the title screen): each day brings the same board, six-card hand and guest foe for everyone. Its first win of the day pays Facets, more for a longer streak, and 3, 7, 14 and 30-day streaks grow a Geode nodule.
 - **Bosses** (Wintermaw, Tidewrack, Gloamcrown and the Umbral Prism) change the board as they lose health. They freeze defenders, flood or seal tiles, reverse lanes, lock cards or darken the field. Hit a boss hard during its wind-up to interrupt the cast.
 - **World bosses** guard three campaign levels: **Hollowsun** on Hearth Gate eclipses rows (no sky glow, and Glowbuds there rest), **Lanternwyrm** on Moonless March strides into the busiest lane and seals the column it crosses, and **Greyshroud** on Blind Bastion pulls the fog bank nearer. All three also appear in Boss Rush and Vigil. **Scoriarch** on Furnace Crown locks cards and eclipses rows, and **Spanbreaker** on The Last Span seals tiles in its lane, reverses a row and floods one.
