@@ -13528,9 +13528,29 @@ void APrismDirector::WriteSelfTest()
 			AwardCrests();
 			const bool bFirstWin = LastCrestBits == 3 && LastCrestNew == 3 && LastCrestAward == 2 * PrismData::CrestFacets && Facets == 2 * PrismData::CrestFacets
 				&& !LevelFails.Contains(0) && !Geode.Src.Contains(TEXT("C9"));
-			Fusions = 1;
+			// the Fuse crest is earned by a real fusion dropped through TryPlace, not a counter set by hand
+			int32 FA = INDEX_NONE, FB = INDEX_NONE;
+			for (const FRecipe& Rc : PrismData::Recipes())
+			{
+				const int32 Ia = PrismData::CardUnits().IndexOfByKey(Rc.A), Ib = PrismData::CardUnits().IndexOfByKey(Rc.B);
+				if (Rc.Gate == 0 && Ia != INDEX_NONE && Ib != INDEX_NONE && Ia != Ib) { FA = Ia; FB = Ib; break; }
+			}
+			WipeBoard();
+			CampaignLevel = 3; CampaignLoadout = { FA, FB }; Fusions = 0;   // fused on a card level, as level_goal_rules does
+			bool bRealFuse = false;
+			if (FA != INDEX_NONE)
+			{
+				PlaceUnit(0, 2, PrismData::CardUnits()[FA]);
+				SelectedBelt = -1; SelectedCard = FB; Glow = 1000.f;
+				if (CardCooldown.IsValidIndex(FB)) CardCooldown[FB] = 0.f;
+				bRealFuse = TryPlace(0, 2) && Fusions == 1;
+			}
+			const int32 FusedNow = Fusions;
+			WipeBoard();   // clears the run, so the level and every crest input are set back to the first win's
+			CampaignLevel = 0; CampaignLoadout = { 0, 1, 2 }; Fusions = FusedNow;
+			LanesBreached = 0; PeakDefenders = 4; MaxDefCol = 3; PeakCombo = 0; RunTime = 100.f;   // only the fusion count changed
 			AwardCrests();
-			const bool bSecondWin = LastCrestNew == 4 && LastCrestAward == PrismData::CrestFacets && LevelCrests.FindRef(0) == 7 && CrestCount() == 9
+			const bool bSecondWin = bRealFuse && LastCrestNew == 4 && LastCrestAward == PrismData::CrestFacets && LevelCrests.FindRef(0) == 7 && CrestCount() == 9
 				&& Geode.Src.Contains(TEXT("C9"));
 			const int32 FacetsNow = Facets;
 			AwardCrests();

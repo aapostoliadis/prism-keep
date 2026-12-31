@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The fusion-quota goal self-test now makes real fusions on the board instead of setting the counter, and
   the Reliquary self-test runs a hop, a shove back and a drop on the column through real frames.
+- The crest self-test earns its Fuse crest from a real fusion placed on the board, not a counter set by hand.
 - `--help-shots` no longer reads the real discovery file; the capture profile has every recipe known.
 - `Tools/make_help_shots.py` stops the whole game process tree if a capture runs past 10 minutes.
 
