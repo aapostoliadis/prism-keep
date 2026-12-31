@@ -49,6 +49,7 @@ private:
 	void DrawLockTelegraphs(APrismDirector* D, float s);   // pending Lock rings on tray/belt cards, drawn above the top bar
 	void DrawRules(APrismDirector* D, float s);      // board-rule tiles, cast telegraphs, boss shout and "Interrupted!"
 	void DrawTrial(APrismDirector* D, float s);      // trial / curio panels: the kiln order, Shiftlight's turn arrows, the curio pill
+	void DrawGoal(APrismDirector* D, float s);       // campaign level objective: the start card and the in-run objective pill
 	void DrawProgress(APrismDirector* D, float s);
 	void DrawFooter(APrismDirector* D, float s);
 	void DrawJuice(APrismDirector* D, float s);
@@ -96,7 +97,7 @@ private:
 
 	// Centre-of-screen layout: every banner that sits on the middle column reserves its band here once per
 	// frame, in a fixed priority order, so two of them can never land on top of each other.
-	enum ECenterSlot : uint8 { CsWatch, CsComboPill, CsBanner, CsShout, CsInterrupt, CsComboText, CsCount };
+	enum ECenterSlot : uint8 { CsWatch, CsGoal, CsComboPill, CsBanner, CsShout, CsInterrupt, CsComboText, CsCount };
 	float CenterTop[CsCount] = {};   // assigned top edge of each slot this frame (< 0: not shown)
 	float CenterCursor = 0.f;
 	float ReserveCenter(float PrefTop, float Height, float s);   // top = max(PrefTop, below the last reserved band)

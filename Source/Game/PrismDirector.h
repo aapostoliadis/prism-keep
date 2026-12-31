@@ -119,6 +119,26 @@ struct FEnemy
 	int32 ChewRow = -1, ChewCol = -1;
 	bool bChewed = false;       // Rootgnaw: has spent its one chew
 	bool bSankRaft = false;     // Brinecrawler: has spent its one raft-sinking
+	// ---- content breadth
+	float VentHasteLeft = 0.f;  // Slagmite: > 0 while a vent flare it soaked up still drives it on
+	float BraidTimer = -1.f;    // Braidwalker: time to its next weave (-1 = not started; set on its first walking tick)
+	int32 BraidHome = -1;       // Braidwalker: the lane it entered on; it weaves between this lane and BraidAlt
+	int32 BraidAlt = -1;        // Braidwalker: the partner lane (BraidHome + 1, or - 1 on the last lane)
+	int32 Weaves = 0;           // Braidwalker: weaves finished (the self-test reads it)
+	bool bOutward = false;      // Keepside Delver: walking away from the Keep, toward the spawn side
+	bool bDazed = false;        // Keepside Delver: a counter forced it up early - it walks toward the Keep like any foe
+	bool bFerried = false;      // Ferrier: has spent its one carry (or found nothing it could lift)
+	float RelicX = -1.f;        // Reliquary crossing test: X at its last check (-1 = not checked yet; a thrown or sent body starts at its sender's X)
+	// ---- content breadth: the weave-breaking family (each acts once, after a telegraphed channel on one tile)
+	float UnweaveLeft = 0.f;    // Unweaver: > 0 while it picks at the fused defender on (WeaveRow, WeaveCol)
+	float LeechLeft = 0.f;      // Facetleech: > 0 while it is latched on the defender on (WeaveRow, WeaveCol)
+	float ShuntLeft = 0.f;      // Shuntcaller: > 0 while it calls the defender on (WeaveRow, WeaveCol) over to lane ShuntToRow
+	int32 WeaveRow = -1, WeaveCol = -1;   // the tile its channel is on (-1 = none)
+	EUnit WeaveType = EUnit::None;        // the defender that stood there when the channel began (a different one breaks it)
+	int32 ShuntToRow = -1;      // Shuntcaller: the neighbouring lane it swaps with
+	float WeaveFxT = 0.f;       // time to the next telegraph pulse of the channel
+	bool bWeaveSpent = false;   // has spent its one act (an unweave, a copied tier, a swap)
+	int32 LeechTier = 0;        // Facetleech: the tier it took on (0 = none, or it bit a base card)
 	APrismPiece* Piece = nullptr;
 };
 
@@ -172,6 +192,7 @@ struct FBolt
 	const APrismPiece* Skip = nullptr;   // bouncing: the enemy it just hit, which it does not hit again
 	int32 SrcRow = -1, SrcCol = -1;      // the cell that fired it: its hits credit that defender's run counters
 	const APrismPiece* SrcPiece = nullptr;   // ... only while the same defender still stands there
+	uint8 Bent = 0;             // refractor effects already applied (1 split, 2 ardent, 4 chill): each lands once per bolt, and a split copy never splits again
 	bool bDead = false;
 	APrismPiece* Piece = nullptr;
 };
@@ -386,6 +407,10 @@ public:
 	bool bPuzzle = false;            // puzzle picker open (title screen)
 	int32 PuzzleIndex = 0;           // which puzzle is running / last selected
 	int32 PuzzleScriptCount = 0;     // size of the running puzzle's script, for the progress bar
+	int32 PuzzleScroll = 0;          // first visible row of the P-key picker (it holds more riddles than fit)
+	static constexpr int32 PuzzleRowsVisible = 3;
+	int32 PuzzleMaxScroll() const;
+	void ScrollPuzzles(int32 Steps); // clamped to [0, PuzzleMaxScroll()]
 	int32 PendingPuzzleStart = -1;   // "--puzzle N" CLI: board to auto-start on BeginPlay (-1 none)
 	bool bPendingDailyStart = false; // "--daily" CLI: drop straight into today's daily run on BeginPlay
 	void TogglePuzzle();
@@ -485,6 +510,9 @@ public:
 	static int32 SlingwretchTarget(const TArray<int32>& OccupiedCols);
 	// Kitewing: whether its rider drops this tick (it must still be flying and carrying, and have reached DropAtX)
 	static bool KitewingShouldDrop(float X, float DropAtX, bool bDropped, bool bFlying);
+	// Reliquary on column Col: a body that moved from FromX to X this frame met the tile's front half [Col, Col + 0.5]
+	// (a crossing, so a hop or a throw over the tile counts as reaching it)
+	static bool ReliquaryCrossed(float FromX, float X, float Col) { return FMath::Min(FromX, X) <= Col + 0.5f && FMath::Max(FromX, X) >= Col; }
 	// Brinecrawler: the HP a sunk raft costs its defender (0 when a Tethervine on or beside it holds the raft up)
 	static float BrinecrawlerSinkDamage(float MaxHP, float Frac, bool bTetherBeside);
 	// water lanes (Tidewater rows and boss-flooded rows) the wave picker may send a water-only foe into
@@ -492,6 +520,30 @@ public:
 	// a rolled row moved onto a water lane without a new random draw (Row itself when it is already water; -1 when none)
 	static int32 WaterLaneFor(int32 Row, const TArray<int32>& Lanes);
 	static constexpr int32 RootgnawSealOwner = -2;   // FRuleTile::Owner of a tile a Rootgnaw sealed (never a boss index, never a mode rule)
+	static constexpr int32 CausewaySealOwner = -3;   // FRuleTile::Owner of a Driftspan broken column (permanent, laid by StartMode)
+	// ---- Emberwaste vents and Driftspan broken columns (content breadth, own design)
+	struct FVent { int32 Row = 0; int32 Col = 0; float Cycle = 0.f; };
+	TArray<FVent> Vents;                 // Emberwaste: tiles that flare on a timer (Cycle counts down to the next flare)
+	TArray<int32> BrokenCols;            // Driftspan: causeway columns that hold no defender but let foes walk across
+	static constexpr float VentPeriod = 10.f;    // seconds between two flares of one vent
+	static constexpr float VentWarn = 2.f;       // the last seconds of a cycle: the vent glows and spits sparks
+	static constexpr float VentDefenderFrac = 0.35f;   // a flare takes this share of a standing defender's full HP
+	static constexpr float VentFoeDamage = 120.f;      // a flare's hit on a foe crossing the vent
+	static constexpr float VentHasteSec = 3.f;         // Slagmite: how long a soaked-up flare drives it on
+	static constexpr float VentHasteMult = 1.6f;       // ... and how much faster it walks meanwhile
+	void TickVents(float Dt);            // run vent cycles down; a flare scorches the tile (Slagmites soak it up)
+	void FlareVent(const FVent& V);      // one flare on V's tile
+	bool VentWarning(const FVent& V) const { return V.Cycle <= VentWarn; }
+	bool IsBrokenCol(int32 Col) const { return BrokenCols.Contains(Col); }
+	// the board's hazards for a run: vents (Emberwaste) and broken columns (Driftspan), from the level or the board default
+	void SetupHazards();
+	// ---- content breadth: campaign level objectives (own design)
+	static constexpr int32 ReliquarySealOwner = -4;   // FRuleTile::Owner of a level's Reliquary tile (permanent, laid by SetupHazards)
+	FString GoalLossReason;              // a run lost to its level objective (not a breach): the debrief headline; "" otherwise
+	const FLevelDef* GoalLevel() const;  // the running campaign level when it has an objective beyond the waves, else nullptr
+	int32 DefenderCount() const;         // defenders standing on the field now
+	FString GoalProgress() const;        // the in-run objective chip: "Fusion quota 1/3", "Defender cap 9/14", ...
+	void FailGoal(const FString& Why, int32 Row, EEnemy Foe);   // lose the run to the objective
 	// Gloamer: Out[Row*Cols+Col] = true where some gloamer (Row, X) dims the tile (|dRow| <= 1, |col centre - X| <= R)
 	static void GloamerDimMask(const TArray<FVector2D>& Gloamers, int32 Rows, int32 Cols, float Radius, TArray<bool>& Out);
 	TArray<bool> DimMask;                // this frame's Gloamer mask (Rows*FieldCols), rebuilt in TickDefenders
@@ -569,6 +621,22 @@ public:
 	bool bTrialFirstClear = false;   // the run that just ended was this trial's first clear
 	FString TrialEndReason;          // a lost trial's cause, for the end screen
 	int32 MirrorCount = 0;           // Mirrorglass: mirrored drops this run
+	int32 WeaveDrops = 0;            // Weavechain: card drops spent so far (the trial's Par is the budget)
+	bool WeaveRefuses() const;       // Weavechain: the drop budget is spent, so the next drop is refused
+	bool WeaveTargetUp() const;      // Weavechain: the asked-for ultimate stands on the grid
+	bool WeaveGloveCanFinish() const; // Weavechain: both halves of the ultimate stand on the field (a glove fuse costs no drop)
+	// Pylon Relay: a spark of light carried lane by lane, out to the far edge and back, hopping one lane each leg
+	int32 RelayRow = 0;              // lane the spark is in
+	float RelayX = 0.f;              // its column position (world X / Tile)
+	int32 RelayDir = 1;              // +1 outward, -1 homeward
+	float RelayHP = 0.f;             // a foe beside it drains this; 0 loses the curio
+	int32 RelayLegs = 0;             // lanes crossed so far (Rows legs wins)
+	bool bRelayStalled = false;      // a foe stands on it this tick
+	static constexpr float RelaySpeed = 0.5f;     // tiles per second
+	static constexpr float RelayMaxHP = 400.f;
+	void StartRelay();               // the spark sets out from the keep side of lane 0
+	void TickRelay(float Dt);        // walk, stall under a foe, hop at an edge; ends the curio on a win or a loss
+	int32 RelayLegsNeeded() const;   // Pylon Relay: one leg per open lane (the HUD reads it)
 	bool bModeTest = false;          // "--mode-test FILE": play every trial and curio unattended, write a JSON report
 	int32 SurvBest = 0;              // saved in Meta.txt (surv.best=)
 	int32 SurvPaid = 0;              // saved in Meta.txt (surv.paid=)
@@ -576,7 +644,10 @@ public:
 	void SaveCampaign() const;
 	FBox2D CampaignButtonRect() const;          // "Campaign" on the title screen
 	FBox2D CampaignPanelRect() const;
-	FBox2D LevelRect(int32 Level) const;        // a level tile on the map
+	FBox2D LevelRect(int32 Level) const;        // a level tile on the map (only levels on MapPage have one; others are empty)
+	int32 MapPage = 0;                          // campaign map page: 0 the five classic boards, 1 Emberwaste and Driftspan
+	static int32 MapPageOf(int32 Level) { return Level >= PrismData::ClassicLevels ? 1 : 0; }
+	FBox2D MapTabRect(int32 Page) const;        // the page tabs along the map's foot
 	FBox2D PickCardRect(int32 CardIdx) const;   // a card toggle in the picker
 	FBox2D PickStartRect() const;
 	FBox2D PickBackRect() const;
@@ -1023,6 +1094,7 @@ private:
 	void Shake(float Seconds = PrismConst::ShakeSeconds);
 	void TickJuice(float RealDt);
 	void UpdateMusic();
+	static EMusic MusicFor(EBoard B);      // the battle loop a board plays (Emberwaste and Driftspan have their own)
 	void LoadScores();
 	void SaveScores(bool bFrontierTable = false) const;   // writes HighScores.csv, or FrontierScores.csv for the Frontier table
 	static bool ParseScoreLine(const FString& Line, FScore& Out);   // one HighScores.csv row; false for the header / junk
@@ -1096,6 +1168,11 @@ private:
 	void Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult = 1.f);
 	void GroundFlier(FEnemy& E);                       // nets a flier down (a Kitewing loses its rider), with the green burst
 	void SurfaceBurrower(FEnemy& E);                   // forces a burrower up, with the dust burst
+	bool FerryBack(int32 Row, int32 Col, float MaxHPCap); // content breadth: a Ferrier sets the defender at (Row, Col) one tile back; false = it stays put
+	bool UnweaveDefender(int32 Row, int32 Col);           // content breadth: an Unweaver splits the fusion at (Row, Col) into its cheapest ingredient
+	bool CanShunt(int32 Row, int32 Col, int32 ToRow) const; // content breadth: may a Shuntcaller swap (Row, Col) with (ToRow, Col)?
+	bool ShuntSwap(int32 Row, int32 Col, int32 ToRow);    // content breadth: swap the two tiles (either may be empty); false = refused
+	void ForgetTile(int32 Row, int32 Col);                // a defender left or changed on (Row, Col): drop the inspector's hold and any foe channel on it
 	void LobQuake(int32 Row, float X, const FUnitDef& D);   // a Quakesling / Riftmortar landing: surface the 3x3, open a rift
 	bool OnRift(int32 Row, float X) const;            // is this lane spot on an open Riftmortar crack?
 	void SpawnMote(const FVector& At, int32 Value, bool bFromSky);

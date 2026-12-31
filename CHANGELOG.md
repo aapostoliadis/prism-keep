@@ -5,6 +5,133 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed — fixes and safety
+
+- **Reliquary goal can no longer be skipped.** The check now tests whether a foe crossed the goal tile
+  since the last frame, so a thrown Imp or a jumping foe that moves past the tile in one step still counts.
+  Thrown and summoned foes start the test from the spot they were sent from, and a foe that appears on the
+  goal column counts. Only moves toward the Keep count, so a toll that shoves a foe back over the tile does not.
+- **A cut-short save file is no longer taken as valid.** Meta.txt is now version 2 and ends with an
+  `end=1` line. A version 2 file without it is read from the `.bak` instead, and the good `.bak` is kept.
+  Older version 1 files still load. A first save cut short, with no main file and no `.bak`, is a fresh start
+  instead of blocking all later saves.
+- **`--help-shots` writes where it is told.** `Tools/make_help_shots.py` passes an absolute folder and
+  fails if any frame is missing or stale. The capture run uses a fixed, fully unlocked in-memory profile
+  and never reads or writes the real save.
+
+### Changed — fixes and safety
+
+- The fusion-quota goal self-test now makes real fusions on the board instead of setting the counter, and
+  the Reliquary self-test runs a hop, a shove back and a drop on the column through real frames.
+- `--help-shots` no longer reads the real discovery file; the capture profile has every recipe known.
+- `Tools/make_help_shots.py` stops the whole game process tree if a capture runs past 10 minutes.
+
+### Added — replay new worlds
+
+- **The new worlds in every replay mode.** Vigil adds the Braidwalker at watch 15, the Keepside Delver at
+  16, the Ferrier and Shuntcaller at 17, and the Unweaver and Facetleech at 18. Slagmite (watch 15) and
+  Gulfskipper (watch 16) roll only on their own board. Endless adds all eight new-world foes past wave 30,
+  so waves 1 to 30 play as before. Vigil's boss rotation now ends with Scoriarch and Spanbreaker. In Boss
+  Rush, round 1 can bring Scoriarch in place of Hollowsun, and round 2 can bring Spanbreaker in place of
+  Lanternwyrm.
+- **Daily on the new boards.** From 1 January 2027, about two Dailies in seven are on Emberwaste or
+  Driftspan, and the guest foe can be a new-world foe. Earlier dates keep the plans they always had.
+- **A recipe for every new-world level.** The first clear of levels 20, 21, 23, 24 and 26 to 30 opens a new
+  Refractor recipe. The 9 recipes are Fork Spitter, Bouldersling, Emberspitter, Magmawall, Hoarfang,
+  Glacier Wall, Frostsling, Frostcap and Ember Mortar, for 101 in all. The map tile names the recipe a
+  level opens.
+- **Two new trials.** **Cinderwake** is on Emberwaste and **Broken Span** on Driftspan, 12 waves each.
+
+### Changed — replay new worlds
+
+- **Smoother new-world difficulty.** Each new-world level now starts with its own glow, from 250 to 450,
+  and the new foes arrive one or two levels apart, so no level brings three new threats at once.
+- Starting a mode, puzzle or trial now closes every title panel, including Difficulty and Puzzle.
+- The key guide and footer now list all 19 card keys, including `;`, `'` and `,`.
+- A boss escort that needs a world hazard (Slagmite, Gulfskipper) comes as a Murkling on other boards.
+
+### Added — content breadth
+
+- **Two new worlds: Emberwaste and Driftspan.** The campaign grows from 18 to 30 levels. Levels 19 to 24
+  are on Emberwaste and levels 25 to 30 on Driftspan, each world with its own procedural ground, battle
+  loop, new foe and world boss. The map gets a second page for them, with themed tabs under the tiles. It
+  opens on that page once the classic boards are cleared, and each new level unlocks when you clear the one
+  before it. Existing level numbers and saves keep their meaning. A `new_worlds_map` self-test step checks this.
+- **Emberwaste vents.** Set vent tiles flare every 10 s. Each flare takes 35% of the health of the defender
+  standing there and deals 120 to foes on the tile. Two seconds before a flare, the tile glows and shows a
+  countdown and the word "FLARE". An `ember_vents` self-test step checks this.
+- **Driftspan broken columns.** A broken causeway column holds no defender, and the placement hint gives the
+  reason, but foes walk straight across it. A `drift_causeway` self-test step checks this.
+- **New foes.** The **Slagmite** drinks a vent flare instead of burning: it mends 35% and hurries on for 3 s.
+  The **Gulfskipper** skims broken columns at three times its pace. Both are in the bestiary, which now
+  holds 46 Murk foes.
+- **Three foes that move differently.** The **Braidwalker** weaves between its lane and the next every 3 s;
+  a chill or a freeze holds its beat, so a chilled one keeps to one lane. The **Keepside Delver** tunnels
+  under the board, surfaces near the keep and then walks outward, biting the defenders on its spawn side
+  until it reaches the far edge and turns back. A Tremor Stake, a Riftmortar crack or a quake lob brings it
+  up early and dazed, and then it walks in like any other foe. The **Ferrier** lifts the first defender it
+  reaches and sets it one tile nearer the keep, once. A wall, an armed mine or a filled tile behind stops
+  the carry. They join the Emberwaste and Driftspan wave pools only. The `movement_foes_registered`,
+  `foe_braidwalker_weave`, `foe_delver_outward` and `foe_ferrier_carry` self-test steps check this.
+- **Three foes that break fusions.** Each acts once, and only after a short channel shown as pulsing rings on
+  the tile, so you can kill it or move the defender away first. If the defender leaves or changes, the
+  channel lapses. The **Unweaver** picks at the first fused defender it bites and leaves only that fusion's
+  cheapest ingredient. The defender keeps its rank, modules, damage record, any freeze or stone, and the same
+  share of its health. The **Facetleech** latches onto the first defender it bites and takes on its tier. Each
+  tier makes it 50% tougher and its bite 40% deeper, and a base card gives it nothing. The **Shuntcaller**
+  swaps the first defender it reaches with the one in the next lane, or moves it into an empty tile there.
+  Armed mines, sealed tiles and the tile a glove lift came from stay put. A replaced or moved defender drops
+  the inspector's hold on its tile. All three are in the bestiary and join only the Emberwaste and Driftspan
+  wave pools. The `weave_foes_registered`, `foe_unweaver_split`, `foe_facetleech_tier` and
+  `foe_shuntcaller_swap` self-test steps check this.
+- **New world bosses.** **Scoriarch** guards Furnace Crown: it locks cards, then eclipses rows. **Spanbreaker**
+  guards The Last Span: it seals tiles in its lane but never on a broken column, then reverses a row and
+  floods one. Their escorts are the world's new foe. A `new_bosses` self-test step checks this.
+- **Two new battle loops.** Emberwaste plays kiln drums and Driftspan a salt-wind causeway loop. The classic
+  boards keep the old loop. A `music_variants` self-test step checks this.
+- The Shatterproof keepsake now names its level, Crownfall, because Crownfall is no longer the last level.
+  `p4_names_clean` now also scans the board names and rules, the new level names and blurbs, and the new
+  bosses' shouts.
+- **Refractors: a new defender role.** A refractor fires nothing. It reshapes each friendly straight bolt that
+  crosses the middle of its tile. The **Splitbend** fans the bolt into the lanes above and below at half
+  damage. The **Ardentbend** makes it hit 50% harder and scorch a half tile around the hit. The **Slowbend**
+  makes it chill what it hits. Each effect lands once per bolt, and a fanned copy never fans again, so a lane
+  of Splitbends cannot multiply bolts without end. A frozen or stoned refractor lets bolts pass unchanged, and
+  lobbed shells are never bent. A straight shooter with no foe in its own lane still fires when a splitting
+  refractor ahead of it would fan the bolt onto a foe in the next lane. They are the first-clear rewards of Cinder Steps, Slagfall Terrace and Broken
+  Pier, take the `;`, `'` and `,` card keys, and the tray now holds 19 cards. The `refractor_splitbend_fan`,
+  `refractor_ardent_slow` and `refractor_unlocks` self-test steps check this.
+- **First fusions for three supports.** Splitbend + Mendmoss makes the **Mossfan**, which mends its neighbours
+  and fans bolts. Ardentbend + Chordstone makes the **Kindlechord**, which quickens its neighbours and empowers
+  bolts. Slowbend + Gustbell makes the **Rimetoll**, which tolls its lane back and chills bolts. All three are
+  in the recipe lists, the Codex and the discovery flow, which now hold 92 recipes. A `refractor_fusions`
+  self-test step checks this.
+- **Level objectives.** Sixteen campaign levels now ask for more than holding every wave: two or three on
+  each world except the Ascent. **Unbroken Keep**: no foe may reach the pylons. **Fusion quota**: weave a set
+  number of fusions before the last wave falls. **Guard the Reliquary**: a sealed gold tile that holds no
+  defender, and no foe on foot may reach it. **Defender cap**: field at most so many defenders at once.
+  **Lean stores**: glow producers stay out of the hand and the run starts with 500 extra glow. A gold card
+  names the objective for the first seconds of the level, a pill under the wave panel tracks it, and the
+  level picker lists it. Breaking it ends the run as a loss, and the debrief names the objective and gives a
+  tip. Facet crests, the debrief and retry work as before. The `level_goals_data` and `level_goal_rules`
+  self-test steps check this, and the name scans cover the new text.
+- **Two new Curios.** **Weavechain** asks for a set ultimate, the Lumenarch, in 12 card drops or fewer
+  within five minutes. Every card drop counts and a glove join does not. Once the budget is spent, further
+  drops are refused, and the run is lost if the clock runs out first. The shortest chain is six drops and
+  one glove join. **Pylon Relay** walks a relay spark from edge to edge. At each edge it hops to the next open
+  lane and turns back, and the run is won once it has crossed every lane. A foe on its tile stops it and
+  drains it, so the run is lost if the spark gutters out or the clock runs out. The HUD shows a drop counter
+  for Weavechain, and for Pylon Relay the spark with a health bar and a leg counter. The Modes hub now lists
+  six Curios. The `curio_weavechain` and `curio_pylonrelay` self-test steps check this, and the mode test
+  plays the shortest Weavechain chain with real drops.
+- **Twelve new Riddles.** Vent Thirst and Kindled Chord are on Emberwaste. Broken Span and Mending Fan are on
+  Driftspan. Keepside, Borrowed Facets and Cold Bell are at night. Pinned Braid, Too Heavy, Loose Threads,
+  Matched Lanes and Fanlight are by day. Each one teaches a newer foe, a refractor or a fusion. The picker
+  groups riddles by world and tags each with its world. It shows three rows at a time and scrolls with the
+  wheel or Up and Down, with a themed scroll bar, and number keys pick from the rows on screen. Every riddle
+  carries a known answer. The `riddles_breadth` self-test step checks that every board is legal, and
+  `riddles_solvable` plays every answer with real card drops and needs the board to clear.
+
 ### Fixed — quick fixes
 
 - **Foe health bars read true on every difficulty.** HP and armour bars now measure against each foe's own

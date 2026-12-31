@@ -522,14 +522,20 @@ namespace
 		Normalize(B, 0.7f);
 	}
 
-	// "Murk Tide": driving E-minor battle theme; Surge is an extra layer of the same length
-	void ComposeBattle(TArray<float>& B, TArray<float>& Surge)
+	// a battle theme's knobs: tempo, its eight-bar chord loop, the bass figure and the pad's brightness
+	struct FBattleStyle
 	{
-		const float Beat = 60.f / 116.f, Bar = Beat * 4.f, E8 = Beat * 0.5f;
-		B.SetNumZeroed(Secs(Bar * 16.f));
-		Surge.SetNumZeroed(B.Num());
-		FTrack T{ B, true }, U{ Surge, true };
-		const FChord Ch[8] =
+		float Bpm;
+		FChord Ch[8];
+		float BassPat[8];
+		float PadCut;
+		bool bTomFill;   // Emberwaste: a low tom answers every second bar
+	};
+
+	// "Murk Tide": driving E-minor battle theme; Surge is an extra layer of the same length
+	const FBattleStyle MurkTide =
+	{
+		116.f,
 		{
 			{ 40, { 52, 55, 59, 64 } },   // E m
 			{ 36, { 52, 55, 60, 64 } },   // C
@@ -539,14 +545,62 @@ namespace
 			{ 36, { 52, 55, 60, 64 } },   // C
 			{ 45, { 52, 57, 60, 64 } },   // A m
 			{ 47, { 51, 54, 59, 63 } },   // B
-		};
-		const float BassPat[8] = { 0, 0, 12, 0, 0, 12, 0, 7 };
+		},
+		{ 0, 0, 12, 0, 0, 12, 0, 7 },
+		1500.f, false,
+	};
+
+	// "Kiln Drums" (Emberwaste): slower, darker D minor with a flattened second, heavy toms
+	const FBattleStyle KilnDrums =
+	{
+		104.f,
+		{
+			{ 38, { 50, 53, 57, 62 } },   // D m
+			{ 39, { 51, 55, 58, 63 } },   // Eb
+			{ 38, { 50, 53, 57, 62 } },   // D m
+			{ 36, { 48, 52, 55, 60 } },   // C
+			{ 34, { 50, 53, 58, 62 } },   // Bb
+			{ 39, { 51, 55, 58, 63 } },   // Eb
+			{ 33, { 49, 52, 57, 61 } },   // A
+			{ 38, { 50, 53, 57, 62 } },   // D m
+		},
+		{ 0, 0, 0, 12, 0, 0, 7, 0 },
+		900.f, true,
+	};
+
+	// "Salt Causeway" (Driftspan): brighter, quicker A dorian with an open, airy pad
+	const FBattleStyle SaltCauseway =
+	{
+		126.f,
+		{
+			{ 45, { 57, 60, 64, 67 } },   // A m
+			{ 43, { 55, 59, 62, 66 } },   // G
+			{ 38, { 54, 57, 62, 66 } },   // D
+			{ 45, { 57, 60, 64, 69 } },   // A m
+			{ 41, { 57, 60, 65, 69 } },   // F
+			{ 43, { 55, 59, 62, 67 } },   // G
+			{ 40, { 55, 59, 64, 67 } },   // E m
+			{ 38, { 54, 57, 62, 66 } },   // D
+		},
+		{ 0, 7, 12, 7, 0, 7, 12, 10 },
+		2200.f, false,
+	};
+
+	void ComposeBattle(TArray<float>& B, TArray<float>& Surge, const FBattleStyle& St)
+	{
+		const float Beat = 60.f / St.Bpm, Bar = Beat * 4.f, E8 = Beat * 0.5f;
+		B.SetNumZeroed(Secs(Bar * 16.f));
+		Surge.SetNumZeroed(B.Num());
+		FTrack T{ B, true }, U{ Surge, true };
+		const FChord* Ch = St.Ch;
+		const float* BassPat = St.BassPat;
 		const int32 ArpPat[8] = { 0, 1, 2, 3, 2, 1, 2, 3 };
 		for (int32 b = 0; b < 16; ++b)
 		{
 			const FChord& C = Ch[b % 8];
 			const float S = b * Bar;
-			for (float N : C.Pad) Pad(T, S, Bar, N, 0.04f, 1500.f);
+			for (float N : C.Pad) Pad(T, S, Bar, N, 0.04f, St.PadCut);
+			if (St.bTomFill && (b & 1)) { Tom(T, S + 3.f * Beat, 40.f, 0.3f); Tom(T, S + 3.5f * Beat, 36.f, 0.34f); }
 			for (int32 e = 0; e < 8; ++e)
 			{
 				Bass(T, S + e * E8, E8 * 0.8f, C.Bass + BassPat[e], 0.2f);
@@ -590,7 +644,9 @@ void UPrismSynthWave::Build()
 	if (bBuilt) return;
 	for (int32 i = 0; i < (int32)ESfx::Count; ++i) Clips[i] = MakeSfx((ESfx)i);
 	ComposeTitle(TitleLoop);
-	ComposeBattle(BattleLoop, SurgeLoop);
+	ComposeBattle(BattleLoops[0], SurgeLoops[0], MurkTide);
+	ComposeBattle(BattleLoops[1], SurgeLoops[1], KilnDrums);
+	ComposeBattle(BattleLoops[2], SurgeLoops[2], SaltCauseway);
 	Voices.Reserve(48);
 	Incoming.Reserve(32);
 	bBuilt = true;
@@ -615,6 +671,23 @@ void UPrismSynthWave::Play(ESfx S, float Gain, float InPitch)
 }
 
 void UPrismSynthWave::SetMusic(EMusic M) { FScopeLock L(&Lock); WantMusic = M; }
+
+int32 UPrismSynthWave::LoopSamples(EMusic M) const
+{
+	const int32 Slot = BattleSlot(M);
+	return (bBuilt && Slot >= 0) ? BattleLoops[Slot].Num() : 0;
+}
+
+double UPrismSynthWave::LoopPrint(EMusic M) const
+{
+	const int32 Slot = BattleSlot(M);
+	if (!bBuilt || Slot < 0) return 0.0;
+	const TArray<float>& L = BattleLoops[Slot];
+	double Sum = 0.0;
+	const int32 N = FMath::Min(L.Num(), SR * 4);
+	for (int32 i = 0; i < N; i += 7) Sum += double(L[i]) * double((i % 97) + 1);
+	return Sum;
+}
 void UPrismSynthWave::SetSurge(float A) { FScopeLock L(&Lock); WantSurge = FMath::Clamp(A, 0.f, 1.f); }
 void UPrismSynthWave::SetVolumes(float Music, float Sfx) { FScopeLock L(&Lock); WantMusicVol = Music; WantSfxVol = Sfx; }
 void UPrismSynthWave::SetDuck(float A) { FScopeLock L(&Lock); WantDuck = FMath::Clamp(A, 0.f, 1.f); }
@@ -639,27 +712,32 @@ int32 UPrismSynthWave::OnGeneratePCMAudio(TArray<uint8>& OutAudio, int32 NumSamp
 	}
 
 	const float TTitle = M == EMusic::Title ? 1.f : 0.f;
-	const float TBattle = M == EMusic::Battle ? 1.f : 0.f;
+	const int32 Want = BattleSlot(M);
 	if (TTitle > 0.f && GTitle <= 0.f) PosTitle = 0;     // a track that comes back starts from its first bar
-	if (TBattle > 0.f && GBattle <= 0.f) PosBattle = 0;
+	for (int32 k = 0; k < NumBattle; ++k)
+		if (k == Want && GBattle[k] <= 0.f) PosBattle[k] = 0;
 
 	Mix.SetNumUninitialized(NumSamples);
 	const float FadeStep = 1.f / (SRf * 1.4f), VolStep = 1.f / (SRf * 0.25f);
 	auto Toward = [](float& G, float T, float Step) { G = G < T ? FMath::Min(T, G + Step) : FMath::Max(T, G - Step); };
-	const int32 NT = TitleLoop.Num(), NB = BattleLoop.Num();
+	const int32 NT = TitleLoop.Num();
 	for (int32 i = 0; i < NumSamples; ++i)
 	{
 		Toward(GTitle, TTitle, FadeStep);
-		Toward(GBattle, TBattle, FadeStep);
+		for (int32 k = 0; k < NumBattle; ++k) Toward(GBattle[k], k == Want ? 1.f : 0.f, FadeStep);
 		Toward(GSurge, TSurge, FadeStep * 0.5f);
 		Toward(GMusicVol, TMusic, VolStep);
 		Toward(GDuck, TDuck, VolStep);
 		float S = 0.f;
 		if (GTitle > 0.f) S += TitleLoop[PosTitle] * GTitle;
-		if (GBattle > 0.f) S += (BattleLoop[PosBattle] + SurgeLoop[PosBattle] * GSurge) * GBattle;
+		for (int32 k = 0; k < NumBattle; ++k)
+		{
+			if (GBattle[k] <= 0.f) continue;
+			S += (BattleLoops[k][PosBattle[k]] + SurgeLoops[k][PosBattle[k]] * GSurge) * GBattle[k];
+			if (++PosBattle[k] >= BattleLoops[k].Num()) PosBattle[k] = 0;
+		}
 		Mix[i] = S * GMusicVol * (1.f - 0.6f * GDuck);
 		if (++PosTitle >= NT) PosTitle = 0;
-		if (++PosBattle >= NB) PosBattle = 0;
 	}
 
 	Toward(GSfxVol, TSfx, VolStep * NumSamples);

@@ -1173,6 +1173,66 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 			F.Part(EShape::Cube, FVector(16.f + k * 6.f, (k - 1) * 8.f, 1.f), FVector(0.18f, 0.02f, 0.02f), Mul(Ac, 2.f), FRotator(0, (k - 1) * 20.f, 0), -1, EMat::Glow, false);   // the crack
 		break;
 	}
+	// ---- refractors: a cut pane of crystal standing across the lane on a low plinth; the bolts pass through the pane
+	case EUnit::Splitbend:
+	case EUnit::Ardentbend:
+	case EUnit::Slowbend:
+	case EUnit::Mossfan:
+	case EUnit::Kindlechord:
+	case EUnit::Rimetoll:
+	{
+		const bool bFan = Type == EUnit::Splitbend || Type == EUnit::Mossfan;
+		const bool bArdent = Type == EUnit::Ardentbend || Type == EUnit::Kindlechord;
+		Soil(F, 0.85f);
+		const int32 Body = F.Group(FVector::ZeroVector, FRotator(0, 0, 0));
+		// the fusion keeps a token of its support: a moss cushion, a brass-banded stone, a little bell
+		if (Type == EUnit::Mossfan)
+		{
+			F.Part(EShape::Dome, FVector(0, 0, 3), FVector(0.52f, 0.52f, 0.24f), FLinearColor(0.3f, 0.66f, 0.38f), R0, Body, EMat::Matte);
+			F.Part(EShape::Bush, FVector(-14, 0, 10), FVector(0.22f, 0.24f, 0.14f), FLinearColor(0.36f, 0.72f, 0.42f), R0, Body);
+		}
+		else if (Type == EUnit::Kindlechord)
+		{
+			F.Part(EShape::RockB, FVector(0, 0, 8), FVector(0.46f, 0.46f, 0.2f), FLinearColor(0.4f, 0.34f, 0.56f), R0, Body, EMat::Matte);
+			F.Part(EShape::Torus, FVector(0, 0, 18), FVector(0.24f, 0.24f, 0.06f), Mul(Ac, 1.2f), R0, Body, EMat::Gloss, false);
+		}
+		else
+			F.Part(EShape::Cylinder, FVector(0, 0, 5), FVector(0.4f, 0.4f, 0.1f), FLinearColor(0.34f, 0.32f, 0.36f), R0, Body, EMat::Matte);
+		if (Type == EUnit::Rimetoll)
+		{
+			F.Part(EShape::Cylinder, FVector(-16, 0, 26), FVector(0.05f, 0.05f, 0.42f), FLinearColor(0.4f, 0.32f, 0.24f), R0, Body, EMat::Matte, false);
+			const int32 Swing = F.Group(FVector(-16, 0, 48), R0, Body);
+			F.Anim(Swing, EAnim::Bob, 3.f, 0.7f);
+			F.Part(EShape::Cone, FVector(0, 0, -8), FVector(0.14f, 0.14f, 0.16f), Ac, R0, Swing, EMat::Gloss);
+		}
+		// the pane: a tall gem turned side-on to the lane, slowly breathing light
+		const int32 Pane = F.Group(FVector(0, 0, 34), R0, Body);
+		F.Anim(Pane, EAnim::Bob, 1.5f, 0.6f);
+		F.Part(EShape::Gem, FVector::ZeroVector, FVector(0.12f, 0.36f, 0.5f), Alpha(C, 0.85f), R0, Pane, EMat::Gloss);
+		const int32 Core = F.Part(EShape::Sphere, FVector(0, 0, 0), FVector(0.08f), Mul(bArdent ? FLinearColor(2.2f, 0.8f, 0.2f) : Ac, 1.6f), R0, Pane, EMat::Glow, false);
+		F.AnimPart(Core, EAnim::Pulse, 0.2f, bArdent ? 2.2f : 1.1f);
+		if (bFan)
+			// two shards splayed toward the lanes above and below - the tell
+			for (int32 k = -1; k <= 1; k += 2)
+				F.Part(EShape::Gem, FVector(10, k * 14.f, 4), FVector(0.06f, 0.06f, 0.26f), Mul(Ac, 1.3f), FRotator(0, 0, k * 40.f), Pane, EMat::Glow, false);
+		else if (bArdent)
+		{
+			// flame petals licking up the pane's edges - the tell
+			const int32 Flame = F.Group(FVector(0, 0, 18), R0, Pane);
+			F.Anim(Flame, EAnim::Pulse, 0.18f, 2.6f);
+			for (int32 k = -1; k <= 1; k += 2)
+				F.Part(EShape::Petal, FVector(0, k * 8.f, 0), FVector(0.1f, 0.06f, 0.18f), FLinearColor(2.4f, 0.9f, 0.25f), FRotator(0, 0, k * 18.f), Flame, EMat::Glow, false);
+		}
+		else
+		{
+			// a slow frost ring around the pane - the tell
+			const int32 Rime = F.Group(FVector::ZeroVector, R0, Pane);
+			F.Anim(Rime, EAnim::Spin, 30.f, 1.f);
+			F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.36f, 0.36f, 0.05f), Alpha(Mul(Ac, 1.5f), 0.7f), FRotator(0, 0, 90), Rime, EMat::Glow, false);
+		}
+		Eyes(F, Body, FVector(12, 0, 20), 6.f, 0.08f, 1.f, 16.f);
+		break;
+	}
 
 	default:
 	{
@@ -1895,6 +1955,152 @@ APrismPiece* APrismDirector::BuildEnemyPiece(EEnemy Type, const FVector& At, int
 		}
 		break;
 	}
+	case EEnemy::Slagmite:
+	{
+		// a squat slag-eater: a cracked cinder hump over glowing seams, a bellows throat that drinks vent heat
+		const int32 Hump = F.Group(FVector(4, 0, 50), FRotator(-6, 0, 0), Torso);
+		F.Part(EShape::RockB, FVector::ZeroVector, FVector(0.5f, 0.52f, 0.36f), Mul(D.ShellColor, 0.7f), FRotator(0, 30, 0), Hump, EMat::Matte);
+		for (int32 k = 0; k < 4; ++k)
+			F.Part(EShape::Cube, FVector((k - 1.5f) * 9.f, (k % 2 ? 6.f : -6.f), 16.f), FVector(0.18f, 0.02f, 0.02f), Mul(D.Color, 2.f), FRotator(0, 40.f * k, 0), Hump, EMat::Glow, false);   // the glowing seams
+		const int32 Throat = F.Group(FVector(-20, 0, 44), R0, Torso);
+		F.Anim(Throat, EAnim::Pulse, 0.12f, 1.5f);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.16f, 0.2f, 0.14f), Mul(D.Color, 1.5f), R0, Throat, EMat::Glow, false);   // the bellows throat
+		break;
+	}
+	case EEnemy::Gulfskipper:
+	{
+		// a long-legged strider on stilt shins, a skimming fin down its back for crossing open water
+		for (int32 s = -1; s <= 1; s += 2)
+			F.Part(EShape::Capsule, FVector(0, s * 12.f, 22), FVector(0.03f, 0.03f, 0.5f), Bone, FRotator(0, 0, s * 12.f), Torso, EMat::Gloss, false);   // the stilts
+		const int32 Fin = F.Group(FVector(8, 0, 78), R0, Torso);
+		F.Anim(Fin, EAnim::Roll, 9.f, 2.f);
+		F.Part(EShape::Leaf, FVector::ZeroVector, FVector(0.3f, 0.06f, 0.4f), Alpha(Mul(D.ShellColor, 1.3f), 0.8f), FRotator(-20, 0, 0), Fin, EMat::Gloss, false);
+		F.Part(EShape::Torus, FVector(0, 0, -70), FVector(0.4f, 0.4f, 0.1f), Alpha(Mul(D.ShellColor, 1.5f), 0.35f), R0, Fin, EMat::Ghost, false);   // spray at its feet
+		break;
+	}
+	case EEnemy::Scoriarch:
+	{
+		// world boss: a hulking furnace-bearer, a crown of cinder spires over a molten heart behind a grate
+		const int32 Crown = F.Group(FVector(0, 0, 98), R0, Torso);
+		F.Anim(Crown, EAnim::Yaw, 6.f, 0.4f);
+		for (int32 k = 0; k < 5; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 72.f);
+			F.Part(EShape::Cone, FVector(FMath::Cos(Ang) * 16.f, FMath::Sin(Ang) * 16.f, 0.f), FVector(0.08f, 0.08f, 0.26f), Mul(D.ShellColor, 0.6f), R0, Crown, EMat::Matte, false);   // the cinder spires
+			F.Part(EShape::Sphere, FVector(FMath::Cos(Ang) * 16.f, FMath::Sin(Ang) * 16.f, 14.f), FVector(0.04f), Mul(D.Color, 2.2f), R0, Crown, EMat::Glow, false);
+		}
+		const int32 Heart = F.Group(FVector(-22, 0, 60), R0, Torso);
+		F.Anim(Heart, EAnim::Pulse, 0.1f, 1.1f);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.24f), Mul(D.Color, 1.9f), R0, Heart, EMat::Glow, false);   // the molten heart
+		for (int32 k = -1; k <= 1; ++k)
+			F.Part(EShape::Cube, FVector(-10, k * 8.f, 0), FVector(0.02f, 0.02f, 0.5f), Mul(D.ShellColor, 0.5f), R0, Heart, EMat::Gloss, false);   // the grate
+		break;
+	}
+	case EEnemy::Spanbreaker:
+	{
+		// world boss: a barnacled colossus hauling a broken arch-stone on its back, sea spray wheeling round it
+		const int32 Arch = F.Group(FVector(10, 0, 92), FRotator(0, 0, 0), Torso);
+		F.Anim(Arch, EAnim::Roll, 4.f, 0.5f);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.6f, 0.6f, 0.3f), Mix(Bone, D.ShellColor, 0.5f), FRotator(90, 0, 0), Arch, EMat::Matte, false);   // the broken arch
+		F.Part(EShape::Cube, FVector(0, 0, -30), FVector(0.3f, 0.7f, 0.12f), Mul(D.ShellColor, 0.8f), R0, Arch, EMat::Matte, false);   // its keystone slab
+		for (int32 k = 0; k < 5; ++k)
+			F.Part(EShape::Cone, FVector(-8.f + k * 4.f, (k - 2) * 12.f, -22.f), FVector(0.05f), Mix(D.ShellColor, Bone, 0.6f), R0, Arch, EMat::Matte, false);   // barnacles
+		const int32 Spray = F.Group(FVector(0, 0, 10), R0, -1);
+		F.Anim(Spray, EAnim::Spin, 25.f, 1.f);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * 90.f + 45.f);
+			F.Part(EShape::Drop, FVector(FMath::Cos(Ang) * 34.f, FMath::Sin(Ang) * 34.f, 0.f), FVector(0.1f, 0.1f, 0.07f), Alpha(Mul(D.Color, 1.4f), 0.4f), FRotator(90, 0, 0), Spray, EMat::Ghost, false);
+		}
+		break;
+	}
+	case EEnemy::Braidwalker:
+	{
+		// a lean weaver wound in two twisted cords that keep rolling, a loose cord end trailing behind it
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			const int32 Cord = F.Group(FVector(0, s * 7.f, 48), FRotator(0, 0, s * 18.f), Torso);
+			F.Anim(Cord, EAnim::Roll, 14.f, 1.6f);
+			for (int32 k = 0; k < 4; ++k)
+				F.Part(EShape::Torus, FVector(0, 0, (k - 1.5f) * 11.f), FVector(0.22f, 0.22f, 0.06f), Mul(k % 2 ? D.Color : D.ShellColor, 1.3f), FRotator(0, 45.f * k, 0), Cord, EMat::Gloss, false);
+		}
+		F.Part(EShape::Capsule, FVector(20, 0, 30), FVector(0.03f, 0.03f, 0.3f), Mul(D.Color, 1.6f), FRotator(-55, 0, 0), Torso, EMat::Glow, false);   // the trailing cord end
+		break;
+	}
+	case EEnemy::KeepsideDelver:
+	{
+		// a hunched digger: a broad scoop claw out front and an amber brow lamp for the dark under the keep
+		const int32 Claw = F.Group(FVector(-18, 0, 30), FRotator(20, 0, 0), Torso);
+		F.Anim(Claw, EAnim::Bob, 4.f, 2.2f);
+		F.Part(EShape::Dome, FVector::ZeroVector, FVector(0.26f, 0.3f, 0.1f), Mul(D.ShellColor, 0.8f), FRotator(90, 0, 0), Claw, EMat::Matte, false);   // the scoop
+		for (int32 k = -1; k <= 1; ++k)
+			F.Part(EShape::Cone, FVector(-10, k * 9.f, -4), FVector(0.05f, 0.05f, 0.12f), Bone, FRotator(90, 0, 0), Claw, EMat::Matte, false);   // its digging tines
+		const int32 Lamp = F.Group(FVector(-14, 0, 70), R0, Torso);
+		F.Anim(Lamp, EAnim::Pulse, 0.15f, 1.2f);
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.09f), Mul(D.Color, 2.2f), R0, Lamp, EMat::Glow, false);   // the brow lamp
+		F.Part(EShape::RockB, FVector(10, 0, 12), FVector(0.3f, 0.34f, 0.12f), Mul(D.ShellColor, 0.55f), FRotator(0, 20, 0), Torso, EMat::Matte, false);   // clods of spoil on its heels
+		break;
+	}
+	case EEnemy::Ferrier:
+	{
+		// a long-armed porter with an empty cradle slung on its back, ready to carry a defender off its tile
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			const int32 Arm = F.Group(FVector(-6, s * 18.f, 56), FRotator(-30, 0, s * 10.f), Torso);
+			F.Anim(Arm, EAnim::Yaw, 10.f, 1.4f);
+			F.Part(EShape::Capsule, FVector(-14, 0, -10), FVector(0.04f, 0.04f, 0.4f), Mul(D.ShellColor, 1.1f), FRotator(-60, 0, 0), Arm, EMat::Matte, false);   // the long arm
+			F.Part(EShape::Sphere, FVector(-30, 0, -26), FVector(0.07f), Mul(D.Color, 1.4f), R0, Arm, EMat::Gloss, false);   // its grabbing hand
+		}
+		const int32 Cradle = F.Group(FVector(18, 0, 62), R0, Torso);
+		F.Anim(Cradle, EAnim::Roll, 5.f, 1.1f);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.3f, 0.3f, 0.12f), Mix(Bone, D.ShellColor, 0.4f), FRotator(0, 0, 0), Cradle, EMat::Matte, false);   // the cradle rim
+		F.Part(EShape::Dome, FVector(0, 0, -4), FVector(0.26f, 0.26f, 0.1f), Alpha(Mul(D.Color, 1.2f), 0.6f), FRotator(180, 0, 0), Cradle, EMat::Ghost, false);   // its sling
+		break;
+	}
+	case EEnemy::Unweaver:
+	{
+		// a hunched picker trailing loose gold threads, two hooked fingers held up to pull a fusion apart
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			const int32 Hook = F.Group(FVector(22, s * 14.f, 58), FRotator(-20, 0, s * 12.f), Torso);
+			F.Anim(Hook, EAnim::Roll, 12.f, 2.2f);
+			F.Part(EShape::Capsule, FVector(8, 0, 6), FVector(0.03f, 0.03f, 0.22f), Mul(D.Color, 1.6f), FRotator(-50, 0, 0), Hook, EMat::Matte, false);   // the hooked finger
+			F.Part(EShape::Cone, FVector(16, 0, 14), FVector(0.04f, 0.04f, 0.08f), Mix(Bone, D.ShellColor, 0.3f), FRotator(-120, 0, 0), Hook, EMat::Gloss, false);   // its hook tip
+		}
+		const int32 Threads = F.Group(FVector(-14, 0, 64), R0, Torso);
+		F.Anim(Threads, EAnim::Spin, 40.f, 1.f);
+		for (int32 k = 0; k < 3; ++k)
+			F.Part(EShape::Torus, FVector(0, 0, k * 8.f), FVector(0.22f - 0.04f * k, 0.22f - 0.04f * k, 0.05f), Mul(D.ShellColor, 1.1f), FRotator(12.f * k, 30.f * k, 0), Threads, EMat::Glow, false);   // the loose threads
+		break;
+	}
+	case EEnemy::Facetleech:
+	{
+		// a low, soft body with a sucker mouth and an empty socket on its back that lights with the tier it takes
+		const int32 Mouth = F.Group(FVector(26, 0, 36), FRotator(0, 0, 0), Torso);
+		F.Anim(Mouth, EAnim::Pulse, 0.12f, 2.4f);
+		F.Part(EShape::Dome, FVector::ZeroVector, FVector(0.2f, 0.2f, 0.14f), Mul(D.Color, 1.5f), FRotator(-90, 0, 0), Mouth, EMat::Gloss, false);   // the sucker mouth
+		F.Part(EShape::Torus, FVector(6, 0, 0), FVector(0.16f, 0.16f, 0.05f), Mix(Bone, D.ShellColor, 0.5f), FRotator(90, 0, 0), Mouth, EMat::Matte, false);   // its lip
+		const int32 Socket = F.Group(FVector(-6, 0, 74), R0, Torso);
+		F.Anim(Socket, EAnim::Pulse, 0.2f, 1.2f);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.16f, 0.16f, 0.06f), Mul(D.Color, 1.3f), R0, Socket, EMat::Matte, false);   // the empty socket
+		F.Part(EShape::Gem, FVector(0, 0, 6), FVector(0.1f), Alpha(D.ShellColor, 0.55f), R0, Socket, EMat::Ghost, false);   // the faceted ghost it fills
+		break;
+	}
+	case EEnemy::Shuntcaller:
+	{
+		// a caller with twin swept horns and a ring held up before it, the call it sends across the lanes
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			const int32 Horn = F.Group(FVector(4, s * 12.f, 84), FRotator(0, 0, s * 35.f), Torso);
+			F.Anim(Horn, EAnim::Yaw, 8.f, 1.6f);
+			F.Part(EShape::Cone, FVector(0, 0, 12), FVector(0.06f, 0.06f, 0.22f), Mix(Bone, D.ShellColor, 0.4f), R0, Horn, EMat::Gloss, false);   // a swept horn
+		}
+		const int32 Call = F.Group(FVector(28, 0, 60), FRotator(0, 0, 0), Torso);
+		F.Anim(Call, EAnim::Spin, 60.f, 1.f);
+		F.Part(EShape::Torus, FVector::ZeroVector, FVector(0.24f, 0.24f, 0.06f), Mul(D.ShellColor, 1.2f), FRotator(90, 0, 0), Call, EMat::Glow, false);   // the calling ring
+		F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.06f), Alpha(Mul(D.ShellColor, 1.4f), 0.6f), R0, Call, EMat::Ghost, false);   // its core
+		break;
+	}
 	default:
 		P->Tags.Add(EnemyArtDefaultTag);   // no hand-built case: the plain murkling body only
 		break;
@@ -2169,6 +2375,46 @@ void APrismDirector::BuildField()
 				const FLinearColor SC = Mul(bAlt ? FLinearColor(0.42f, 0.2f, 0.16f) : FLinearColor(0.5f, 0.26f, 0.2f), S.FRandRange(0.92f, 1.08f));
 				F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.14f), SC, R0, -1, EMat::Matte, false);
 				continue;   // bare slate: no grass
+			}
+			if (CurBoard == EBoard::Ember)
+			{
+				// Emberwaste: dark basalt flags with the odd glowing seam; a vent is a glowing ring with a hot core
+				const FLinearColor BC = Mul(bAlt ? FLinearColor(0.15f, 0.11f, 0.1f) : FLinearColor(0.2f, 0.14f, 0.12f), S.FRandRange(0.9f, 1.1f));
+				F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.12f), BC, R0, -1, EMat::Matte, false);
+				bool bVent = false;
+				for (const FVent& V : Vents) bVent |= V.Row == r && V.Col == c;
+				if (bVent)
+				{
+					F.Deco(EShape::Ring, CellCenter(r, c, 1.f), FVector(0.62f, 0.62f * Lane / Tile, 0.25f), FLinearColor(1.f, 0.38f, 0.1f), R0, -1, EMat::Glow, false);
+					F.Deco(EShape::Tile, CellCenter(r, c, 0.f), FVector(0.4f, 0.4f * Lane / Tile, 0.06f), FLinearColor(1.f, 0.62f, 0.2f), FRotator(0, 45, 0), -1, EMat::Glow, false);
+					for (int32 k = 0; k < 4; ++k)
+						F.Deco(EShape::RockC, CellCenter(r, c, 0.f) + FVector(FMath::Cos(k * HALF_PI) * 38.f, FMath::Sin(k * HALF_PI) * 38.f * Lane / Tile, 0.f),
+							FVector(0.22f, 0.2f, 0.12f), Mul(FLinearColor(0.12f, 0.09f, 0.08f), S.FRandRange(0.85f, 1.1f)), FRotator(0, S.FRandRange(0.f, 360.f), 0), -1, EMat::Matte, false);
+				}
+				else if (S.FRand() < 0.3f)
+				{
+					const FVector Off(S.FRandRange(-25.f, 25.f), S.FRandRange(-25.f, 25.f), 0.f);
+					F.Deco(EShape::Cube, CellCenter(r, c, 0.5f) + Off, FVector(S.FRandRange(0.25f, 0.5f), 0.025f, 0.02f), FLinearColor(0.9f, 0.3f, 0.08f), FRotator(0, S.FRandRange(0.f, 180.f), 0), -1, EMat::Glow, false);
+				}
+				continue;   // bare basalt: no grass
+			}
+			if (CurBoard == EBoard::Drift)
+			{
+				// Driftspan: pale causeway stone; a broken column is a gap of dark sea between crumbled edges
+				if (BrokenCols.Contains(c))
+				{
+					F.Deco(EShape::Tile, CellCenter(r, c, -14.f), FVector(0.99f, 0.99f * Lane / Tile, 0.1f), Mul(FLinearColor(0.03f, 0.12f, 0.2f), S.FRandRange(0.92f, 1.08f)), R0, -1, EMat::Gloss, false);
+					for (int32 k = 0; k < 2; ++k)
+						F.Deco(EShape::Rock, CellCenter(r, c, -6.f) + FVector(k ? 40.f : -40.f, S.FRandRange(-30.f, 30.f), 0.f), FVector(0.2f, 0.26f, 0.12f),
+							Mul(FLinearColor(0.55f, 0.55f, 0.52f), S.FRandRange(0.85f, 1.05f)), FRotator(0, S.FRandRange(0.f, 360.f), 0), -1, EMat::Matte, false);
+					continue;
+				}
+				const FLinearColor PC = Mul(bAlt ? FLinearColor(0.58f, 0.57f, 0.53f) : FLinearColor(0.66f, 0.64f, 0.58f), S.FRandRange(0.93f, 1.06f));
+				F.Deco(EShape::Tile, CellCenter(r, c, -6.f), FVector(0.97f, 0.97f * Lane / Tile, 0.14f), PC, R0, -1, EMat::Matte, false);
+				if (S.FRand() < 0.2f)
+					F.Deco(EShape::Sphere, CellCenter(r, c, 1.f) + FVector(S.FRandRange(-35.f, 35.f), S.FRandRange(-30.f, 30.f), 0.f), FVector(0.1f, 0.1f, 0.03f),
+						FLinearColor(0.85f, 0.9f, 0.88f), R0, -1, EMat::Gloss, false);   // a salt-crusted pool
+				continue;   // bare stone: no grass
 			}
 			FLinearColor TC = bAlt ? FLinearColor(0.16f, 0.36f, 0.1f) : FLinearColor(0.2f, 0.43f, 0.12f);
 			if (CurBoard == EBoard::Night) TC = Mul(TC, 0.55f);
