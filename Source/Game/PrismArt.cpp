@@ -1173,6 +1173,54 @@ APrismPiece* APrismDirector::BuildUnitPiece(EUnit Type, const FVector& At)
 			F.Part(EShape::Cube, FVector(16.f + k * 6.f, (k - 1) * 8.f, 1.f), FVector(0.18f, 0.02f, 0.02f), Mul(Ac, 2.f), FRotator(0, (k - 1) * 20.f, 0), -1, EMat::Glow, false);   // the crack
 		break;
 	}
+	// ---- triad hybrids: one body carrying a token of each of its three elements
+	case EUnit::Scaldcrag:
+	{
+		// a grey crag with rime shards on its flanks and an ember glowing in a split; steam rolls off the top
+		const int32 Body = Boulder(F, C, 1.05f, 84.f, 41, false, 12.f);
+		const float Az[] = { 60.f, -60.f, 140.f, -140.f };
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const FVector P0 = OnBoulder(84.f, 1.05f, Az[k], 20.f + (k % 2) * 15.f);
+			F.Part(EShape::Gem, P0, FVector(0.07f, 0.07f, 0.17f), Alpha(FLinearColor(0.75f, 0.94f, 1.f), 0.8f), PointZ(P0 - FVector(0, 0, 42)), Body, EMat::Ghost, false);
+		}
+		const int32 Ember = F.Part(EShape::Sphere, FVector(30, 0, 40), FVector(0.09f), Mul(Ac, 2.2f), R0, Body, EMat::Glow, false);
+		F.AnimPart(Ember, EAnim::Pulse, 0.3f, 2.f);
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const int32 Puff = F.Group(FVector(-6.f + k * 6.f, (k - 1) * 10.f, 90.f + k * 6.f), R0, Body);
+			F.Anim(Puff, EAnim::Bob, 3.f, 0.6f + k * 0.2f, k * 1.1f);
+			F.Part(EShape::Sphere, FVector::ZeroVector, FVector(0.14f - k * 0.02f), Alpha(FLinearColor(0.92f, 0.95f, 1.f), 0.35f), R0, Puff, EMat::Ghost, false);
+		}
+		break;
+	}
+	case EUnit::Arcthistle:
+	{
+		// a mist mushroom crowned with a ring of thistle spikes; a spark circles the crown
+		const int32 Cap = Mushroom(F, C, Ac, true);
+		for (int32 k = 0; k < 7; ++k)
+		{
+			const float Ang = FMath::DegreesToRadians(k * (360.f / 7.f));
+			const FVector Dir(FMath::Cos(Ang), FMath::Sin(Ang), 0.9f);
+			F.Part(EShape::Cone, FVector(FMath::Cos(Ang) * 22.f, FMath::Sin(Ang) * 22.f, 10.f), FVector(0.05f, 0.05f, 0.13f), Mul(Ac, 1.2f), PointZ(Dir), Cap, EMat::Gloss, false);
+		}
+		const int32 Spin = F.Group(FVector(0, 0, 24), R0, Cap);
+		F.Anim(Spin, EAnim::Spin, 200.f, 1.f);
+		F.Part(EShape::Ring, FVector::ZeroVector, FVector(0.3f, 0.3f, 0.5f), Mul(FLinearColor(0.6f, 0.8f, 1.f), 1.8f), R0, Spin, EMat::Glow, false);
+		F.Part(EShape::Sphere, FVector(14, 0, 0), FVector(0.03f), FLinearColor(2.f, 2.f, 2.f), R0, Spin, EMat::Glow, false);
+		break;
+	}
+	case EUnit::Sunforge:
+	{
+		// a glowbud rooted in a stone anvil, an ember banked at the anvil's lip
+		GlowbudBody(F, C, false);
+		for (int32 s = -1; s <= 1; s += 2)
+			F.Part(EShape::RockB, FVector(4, s * 18.f, 8), FVector(0.22f, 0.18f, 0.16f), Ac, FRotator(0, s * 30.f, 0), -1, EMat::Matte);
+		F.Part(EShape::Cube, FVector(16, 0, 10), FVector(0.16f, 0.3f, 0.06f), Mul(Ac, 0.9f), R0, -1, EMat::Matte);
+		const int32 Ember = F.Part(EShape::Sphere, FVector(22, 0, 16), FVector(0.07f), FLinearColor(2.4f, 0.9f, 0.25f), R0, -1, EMat::Glow, false);
+		F.AnimPart(Ember, EAnim::Pulse, 0.3f, 2.4f);
+		break;
+	}
 	// ---- refractors: a cut pane of crystal standing across the lane on a low plinth; the bolts pass through the pane
 	case EUnit::Splitbend:
 	case EUnit::Ardentbend:

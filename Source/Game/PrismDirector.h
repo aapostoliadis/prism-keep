@@ -38,6 +38,8 @@ struct FDefender
 	float SlamTimer = 0.f;
 	int32 Level = 1;           // rank: 1..MaxDefenderLevel; raised by dropping this defender's own card on it
 	uint8 Mods = 0;            // upgrade items applied (Mod_* bits; item k is bit 1 << k); kept on Move and rank-up, dropped by fusion
+	bool bHoned = false;       // Honed fusion: every input was max rank, or one was Honed; kept on Move/rank-up/fusion, cleared on removal
+	bool bPolished = false;    // a lustre finish: fused from a recipe at mastery tier 3 (cosmetic only; the HUD draws a sheen)
 	float FrozenLeft = 0.f;    // > 0 while a boss Freeze holds this defender (it skips its whole tick)
 	int32 FreezeClicks = 0;    // clicks spent cracking the current freeze (1 s each, at most 3)
 	float CalcifyLeft = 0.f;   // > 0 while a Stillcrust's bite has calcified this defender (no fire, no glow)
@@ -46,9 +48,24 @@ struct FDefender
 	bool bRaftSunk = false;    // a Brinecrawler already sank this defender's raft (it stays in the water, once)
 	float DamageDealt = 0.f;   // this run: health it has taken off the Murk (shown by the field inspector; kept on Move and rank-up)
 	int32 KillCount = 0;       // this run: Murk it has finished off
+	float SigBank = 0.f;       // Lumenarch Sunbank: glow held back from its drops
+	int32 SigDrops = 0;        // ... drops banked since the last beam
+	float SigTimer = 0.f;      // Stormlattice Lattice Arc: seconds until its next arc
 	APrismPiece* Piece = nullptr;
 };
 enum : uint8 { Mod_Lens = 1, Mod_Rind = 2, Mod_Quick = 4 };
+
+// a fusion's inputs, for the result's starting rank (floor of the average, a tray card counts Lv1) and Honed
+struct FHoneIn
+{
+	int32 Sum = 0, N = 0;
+	bool bAllCap = true, bAnyHoned = false;
+	void Add(int32 Level, bool bHoned) { Sum += Level; ++N; bAllCap &= Level >= PrismConst::MaxDefenderLevel; bAnyHoned |= bHoned; }
+	void Add(const FDefender& D) { Add(D.Level, D.bHoned); }
+	void AddCard() { Add(1, false); }
+	int32 Rank() const { return N > 0 ? FMath::Clamp(Sum / N, 1, PrismConst::MaxDefenderLevel) : 1; }
+	bool Honed() const { return N > 0 && (bAllCap || bAnyHoned); }
+};
 
 struct FEnemy
 {
@@ -187,9 +204,11 @@ struct FBolt
 	float StartY = -1.f;        // lobbed: lane Y it was fired from (< 0: its own lane)
 	float Z0 = 70.f, Z1 = 30.f, Arc = 190.f;   // lobbed: start / end height and arc height (uu)
 	int32 Bounces = 0;          // hops left after a hit
+	int32 SplashHops = 0;       // Honed splash lobber: hops left after a splash burst (plain splash shells never hop)
 	bool bBurst = false;        // bursts into small shells on its hit
 	const FUnitDef* Def = nullptr;   // the defender that fired it (for the small shells' look)
-	const APrismPiece* Skip = nullptr;   // bouncing: the enemy it just hit, which it does not hit again
+	const APrismPiece* Skip = nullptr;   // bouncing: the enemy it just hit, which it does not hit again (also a piercing bolt's last hit)
+	int32 Pierce = 0;           // Honed shooter: foes a straight bolt still passes through after a hit
 	int32 SrcRow = -1, SrcCol = -1;      // the cell that fired it: its hits credit that defender's run counters
 	const APrismPiece* SrcPiece = nullptr;   // ... only while the same defender still stands there
 	uint8 Bent = 0;             // refractor effects already applied (1 split, 2 ardent, 4 chill): each lands once per bolt, and a split copy never splits again
@@ -495,6 +514,8 @@ public:
 	TArray<FTempLight> TempLights;       // a fired Flare keeps its patch lit for a while
 	struct FRift { int32 Row = 0; int32 Col = 0; float TimeLeft = 0.f; };
 	TArray<FRift> Rifts;                 // a Riftmortar's crack: no burrower stays underground on these tiles
+	struct FEmber { int32 Row = 0; int32 Col = 0; float TimeLeft = 0.f; float Tick = 0.f; };
+	TArray<FEmber> EmberTiles;               // a Cinderfall's Emberbed: burning impact tiles
 	int32 NextBossUid = 1;
 	int32 NextFoeId = 1;                 // FEnemy::FoeId source (every spawned body)
 	// ---- Phase 4 foe rules as pure helpers (the self-test drives them with plain inputs)
@@ -986,6 +1007,20 @@ public:
 	bool bHoverFuseAvail = false;      // a held card forms some recipe with a placed unit this frame (shimmer nudge)
 	TArray<bool> Discovered;           // index-aligned to PrismData::Recipes(); which recipes the player has found in play
 	TArray<bool> TriadDiscovered;      // index-aligned to PrismData::Triads()
+	// recipe mastery and clues (Discovered.csv v3), both in the Codex index space
+	TArray<int32> FuseCounts;          // lifetime fusions of each Codex entry
+	TArray<uint8> ClueLevels;          // a hidden (gated, unfused) entry's clues: 0..PrismData::MaxClue
+	int32 MasteryOf(int32 CodexIdx) const;   // 0..3 from FuseCounts
+	bool IsHiddenEntry(int32 CodexIdx) const;   // a gated entry not fused yet: the Codex draws it as a silhouette
+	int32 ClueOf(int32 CodexIdx) const;
+	// mastery bonuses ride with the persistent meta: Standard / Campaign, Endless and Vigil, never Daily, Riddles,
+	// Trials (Curios included) or Boss Rush, and never on a self-test unless bMasteryProbe asks for it
+	bool MasteryApplies() const;
+	bool bKillFreezing = false;                               // set by Blast around a freezing hit, read by KillEnemy
+	int32 MasteryPrice(int32 CodexIdx, int32 Price) const;    // tier 1: 10% off a fusion's card cost and fee
+	int32 MasteryRankFloor(int32 CodexIdx) const;             // tier 2: the result starts at Lv 2 or higher
+	bool bMasteryProbe = false;        // self-test only: let mastery apply on a test run
+	int32 LastClueIdx = -1;            // the Codex entry the last near-miss drop gave a clue for (-1 = none)
 	int32 NewlyDiscovered = -1;        // recipe index to flash in the Codex after a fresh discovery (-1 = none)
 	float DiscoverFlash = 0.f;         // countdown for the discovery toast/flash
 	FString Banner;
@@ -1108,6 +1143,9 @@ public:
 	// Facet Shop footer: the first-clear and replay Facet ranges over every campaign level, from
 	// PrismData::FacetsForClear and the chosen difficulty's FacetMult (the same sums CompleteLevel pays)
 	FString FacetPayLine() const;
+	// Phase 4 triad for Card dropped on (Row, Col): a Triads() index with the catalyst's cell (beside it for a lane
+	// triad, above or below for a column triad), or -1 (never under Mirrorglass); read by the HUD shimmer
+	int32 TriadAt(int32 Row, int32 Col, EUnit Card, int32& OutCatRow, int32& OutCatCol) const;
 private:
 	void LoadSpeed();            // restore the saved speed as its nearest gear
 	void SaveSpeed() const;
@@ -1151,21 +1189,26 @@ private:
 	// fusion juice that grows with the result's tier + Codex discovery toast and reveal card for a fresh result
 	// (RIdx: a Codex index; Replaced: the defender the result stood on, None = the recipe's placed one)
 	void CelebrateFusion(int32 Row, int32 Col, int32 RIdx, EUnit Replaced = EUnit::None);
-	// Phase 4 triad for Card dropped on (Row, Col): a Triads() index with the catalyst's column, or -1 (never under Mirrorglass)
-	int32 TriadAt(int32 Row, int32 Col, EUnit Card, int32& OutCatCol) const;
 	void PlaceUnit(int32 Row, int32 Col, EUnit Type);
+	// a fusion result just placed: its starting rank and Honed (CodexIdx: the recipe, for its mastery rank floor and lustre)
+	void ApplyHone(int32 Row, int32 Col, const FHoneIn& In, int32 CodexIdx = -1);
+	bool GiveClue(int32 Row, int32 Col, EUnit Placed, EUnit Card);   // a near-miss drop: a clue toward a hidden recipe
 	void RemoveUnit(int32 Row, int32 Col);
 	bool ScreenToCell(const FVector2D& Screen, int32& Row, int32& Col) const;
 	bool FieldClear() const;
 
 	FEnemy& SpawnEnemy(EEnemy Type, int32 Row, float X);
 	void DamageEnemy(FEnemy& E, float Damage, float Slow = 0.f, bool bPierce = false);   // bPierce: past shields
+	float WardshareHit(int32 Row, int32 Col, float Damage);   // Aegisfold Wardshare: a neighbouring Aegisfold soaks its share; returns what is left
+	bool LaneBrittle(int32 Row) const;                        // Hoarveil Brittle Lane: a standing Hoarveil holds this lane
+	void TickLatticeArc(int32 Row, int32 Col, FDefender& Df, float Dt);   // Stormlattice Lattice Arc
+	void SunbankBeam(int32 Row, int32 Col, FDefender& Df, float LvMult);   // Lumenarch Sunbank: lane beam + bank payout
 	void KillEnemy(FEnemy& E);
 	bool EnemyCoversRow(const FEnemy& E, int32 Row) const;
 	void FireBolt(int32 Row, int32 Col, const FUnitDef& D, float LobTarget = -1.f, float Dir = 1.f, float Offset = 0.f, float DmgMult = 1.f);
 	float RemainingWaveHealth() const;
 	void Blast(int32 Row, float X, float RadiusTiles, int32 RowRadius, float Damage, float Freeze, const FLinearColor& Color, float Slow = 0.f);
-	void Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult = 1.f);
+	void Spray(int32 Row, float Cx, const FUnitDef& D, float DmgMult = 1.f, float Reach = 0.f);
 	void GroundFlier(FEnemy& E);                       // nets a flier down (a Kitewing loses its rider), with the green burst
 	void SurfaceBurrower(FEnemy& E);                   // forces a burrower up, with the dust burst
 	bool FerryBack(int32 Row, int32 Col, float MaxHPCap); // content breadth: a Ferrier sets the defender at (Row, Col) one tile back; false = it stays put

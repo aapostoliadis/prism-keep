@@ -14,6 +14,7 @@ namespace PrismConst
 	constexpr int32 WaterRowB = 3;
 	constexpr int32 RaftCost = 25;           // extra glow to float a defender on an empty water cell
 	constexpr int32 MaxDefenderLevel = 3;   // in-run rank-up cap: drop a defender's own card on it to merge Lv N -> N+1
+	constexpr float HonedReflect = 0.15f;   // a Honed wall throws this share of each bite back at the biter
 	constexpr float Tile = 100.f;            // 1 tile = 1 m = 100 uu
 	// Frame pacing: the game caps itself at 200 fps and never advances more than 0.1 s in one frame,
 	// whatever the options say, so a hitch cannot teleport bolts through enemies.
@@ -114,6 +115,20 @@ namespace PrismConst
 	constexpr float FlyHeight = 0.7f;        // tiles the drifter floats above the lane
 	constexpr float CameraFov = 60.f;
 	constexpr float CameraPitch = -56.f;
+	// ultimate signatures: one rule per tier-3 ultimate that no lower tier has
+	constexpr int32 SunbankDrops = 3;          // Lumenarch: banked glow drops before the lane beam fires
+	constexpr float SunbankBeamDamage = 600.f; // ... beam damage to every foe in its lane
+	constexpr float WardshareShare = 0.5f;     // Aegisfold: share of a neighbour's incoming damage it takes instead
+	constexpr float EmberbedSec = 4.f;         // Cinderfall: how long the impact tile burns
+	constexpr float EmberbedTick = 0.5f;       // ... seconds between burns
+	constexpr float EmberbedDamage = 20.f;     // ... damage per burn to each ground foe on the tile
+	constexpr float BrittleMinHit = 10.f;      // Hoarveil: smallest hit that cracks a brittle foe
+	constexpr float BrittleFrozenBonus = 150.f;// ... bonus damage when the foe was frozen (the freeze ends)
+	constexpr float BrittleChillBonus = 30.f;  // ... bonus damage when the foe was only chilled (the chill ends)
+	constexpr int32 AftershockTiles = 3;       // Quakespire: extra tiles up the lane its slam reaches
+	constexpr float AftershockShare = 0.5f;    // ... share of slam damage dealt out there
+	constexpr float LatticeArcInterval = 2.f;  // Stormlattice: seconds between arcs to its linked partner
+	constexpr float LatticeArcDamage = 60.f;   // ... damage to every foe inside the rectangle the pair spans
 }
 
 enum class EUnit : uint8
@@ -202,6 +217,10 @@ enum class EUnit : uint8
 	Mossfan,     // Splitbend + Mendmoss: mends the eight around it and fans crossing bolts
 	Kindlechord, // Ardentbend + Chordstone: quickens its four neighbours and fires up crossing bolts
 	Rimetoll,    // Slowbend + Gustbell: tolls the lane back and chills crossing bolts
+	// ---- triad hybrids (appended): three elements in one tier-2 body, made only by a triad
+	Scaldcrag,   // column triad Rime + Cinderpod over a Basalt Block: a steam wall that scalds and slows
+	Arcthistle,  // column triad Spark Trap + Mistcap over a Gulpvine: chain bolt, mist and thorns
+	Sunforge,    // lane triad Glowbud + Flare beside a Slamstone: glow that also slams biters
 	Count
 };
 // the tier ranges in PrismData::Tier() rely on this order
@@ -213,6 +232,8 @@ static_assert(EUnit::Cinderveil < EUnit::Mendmoss && EUnit::Gustbell < EUnit::Co
 // Tier() names Skyweave and Riftmortar explicitly as tier 2; the other four fall to tier 1
 static_assert(EUnit::Gustbell < EUnit::Snarebolt && EUnit::Riftmortar < EUnit::Count, "EUnit counter-fusion block out of order");
 static_assert(EUnit::Riftmortar < EUnit::Splitbend && EUnit::Rimetoll < EUnit::Count, "EUnit refractor block out of order");
+// Tier() names the three triad hybrids explicitly as tier 2
+static_assert(EUnit::Rimetoll < EUnit::Scaldcrag && EUnit::Sunforge < EUnit::Count, "EUnit triad-hybrid block out of order");
 
 enum class EEnemy : uint8 { Murkling, Shellback, Skitter, Ironhusk, Brute, Colossus, Flagbearer, Pagehusk, Doorguard, Charger, Imp,
 	// movement archetypes - they change how a lane is threatened, not just how tanky it is
@@ -257,6 +278,9 @@ enum class EDifficulty : uint8 { Easy, Normal, Veteran, Merciless, Count };
 // Expressed purely through the same HP/Speed/Budget multipliers, so it composes
 // with difficulty and every existing consumer picks it up for free.
 enum class EMutator : uint8 { None, Swarm, Juggernaut, Blitz, Count };
+
+// Ultimate signature: the one rule a tier-3 ultimate has that no lower tier does
+enum class EUltSig : uint8 { None, Sunbank, Wardshare, Emberbed, BrittleLane, Aftershock, LatticeArc };
 
 struct FUnitDef
 {
@@ -333,6 +357,9 @@ struct FUnitDef
 	float BendBurnRadius = 0.f;       // ... and the bolt scorches at least this far around its hit (tiles)
 	float BendBurnShare = 0.f;        // ... for this share of its damage
 	float BendSlowSec = 0.f;          // slowbend: the bolt chills what it hits for at least this long
+	// ultimate signature (tier 3 only): rule, its name and the player-facing line for the reveal card and Codex
+	EUltSig Sig = EUltSig::None;
+	FString SigName, SigText;
 	// looks
 	FLinearColor Color = FLinearColor::White;
 	FLinearColor Accent = FLinearColor::White;
@@ -450,7 +477,13 @@ struct FRecipe
 	uint8 Gate = 0; // 0 = always open; g > 0 = open only while bit g-1 of the P4 mask is set (PrismData::RecipeOpen)
 };
 
-// A three-way fusion: A placed, B dropped on it while Cat sits beside it (Phase 4; gated like recipes)
+// where a triad's catalyst must stand: Lane = left or right of A in the same lane; Column = above or below A,
+// in the next lane up or down, same column
+enum class ETriadShape : uint8 { Lane, Column };
+// the side of A the catalyst was found on (FindTriad / TriadAt); None = no triad
+enum class ETriadSide : uint8 { None, Left, Right, Up, Down };
+
+// A three-way fusion: A placed, B dropped on it while Cat stands next to it as Shape says (Phase 4; gated like recipes)
 struct FTriad
 {
 	EUnit A;
@@ -458,6 +491,7 @@ struct FTriad
 	EUnit Cat;
 	EUnit Result;
 	uint8 Gate;
+	ETriadShape Shape = ETriadShape::Lane;
 };
 
 // --- Puzzle mode: hand-authored boards with a fixed loadout and a win goal. ---
@@ -497,6 +531,8 @@ struct FPuzzleDef
 
 // What dropping the selected card on a tile does (PrismData::ResolveCardDrop)
 enum class EDrop : uint8 { Place, RankUp, MaxRank, Fuse, NoRecipe };
+// the one family trait a Honed defender gains (first match: shooter, wall, producer, spray)
+enum class EHoneTrait : uint8 { None, Pierce, Reflect, Mote, Reach };
 
 // ---- Phase 4 cosmetics and the Geode (declared before FMeta, which holds them)
 enum class ESkinSrc : uint8 { Facets, Feat, Geode };
@@ -585,6 +621,7 @@ struct FFeatInputs
 	uint8 LastLevelMarks = 0;        // difficulty bits cleared on the last campaign level
 	int32 DailyPeak = 0;             // longest Daily streak
 	int32 CrestsEarned = 0;          // Facet crests earned across the campaign
+	uint8 MasteredTabs = 0;          // bit t: every recipe on Codex tab t is at mastery tier 1 or higher
 };
 
 // Lifetime records (Saved/Records.txt), folded in once at each run's end; every count only grows
@@ -790,6 +827,8 @@ namespace PrismData
 	FString GoalName(ELevelGoal G);
 	FString GoalText(const FLevelDef& L);
 	bool IsProducer(EUnit U);                            // a defender that makes glow on its own (GlowInterval > 0)
+	EHoneTrait HoneTrait(EUnit U);                       // the trait a Honed U gains: shooters pierce, walls reflect, producers +1 mote, sprays +1 reach
+	const TCHAR* HoneTraitShort(EHoneTrait T);           // "pierce", "reflect", "+1 mote", "+1 reach" (empty for None)
 	bool GoalBarsUnit(const FLevelDef& L, EUnit U);      // NoProducers bars every producer, fused or not
 	const FUnitDef& Unit(EUnit U);
 	const FEnemyDef& Enemy(EEnemy E);
@@ -832,9 +871,10 @@ namespace PrismData
 	int32 WaysTotal(EUnit Result);                 // how many recipes and triads make Result
 	// Phase 4 triads, in their own table so the pairwise recipetable checks stay meaningful
 	const TArray<FTriad>& Triads();
-	// the open triad for Card dropped on Placed with Left / Right the units beside it in the lane, or -1;
-	// bCatRight says which side the catalyst stands on
-	int32 FindTriad(EUnit Placed, EUnit Card, EUnit Left, EUnit Right, bool& bCatRight);
+	// the open triad for Card dropped on Placed, or -1. Left / Right are the units beside it in the lane, Up / Down
+	// the units in the same column one lane up / down (None off the board); a Lane triad looks only left and right,
+	// a Column triad only up and down. OutSide says where the catalyst stands (None when there is no triad).
+	int32 FindTriad(EUnit Placed, EUnit Card, EUnit Left, EUnit Right, EUnit Up, EUnit Down, ETriadSide& OutSide);
 	FString TriadKey(int32 TriadIdx);              // "Glowbud+Mistcap+Rime Prism>Hoarlight", or "" when out of range
 	// the Codex index space: [0, Recipes) are pair recipes, [Recipes, Recipes + Triads) are triads
 	int32 CodexCount();
@@ -853,6 +893,15 @@ namespace PrismData
 	// the same file with fused triads appended as TriadKey lines (older builds ignore keys they do not know)
 	FString SerializeDiscovered(const TArray<bool>& Fused, const TArray<bool>& TriadFused);
 	void ParseDiscoveredTriads(const TArray<FString>& Lines, TArray<bool>& TriadFused);
+	// v3 adds recipe mastery and clues: "#v3", then "Key|fusions|clue" for every Codex entry (RecipeKey / TriadKey) with
+	// a count or a clue, then "#end". A v2 or legacy file migrates: each fused entry becomes count 1, clue 0.
+	// Counts / Clues are resized to CodexCount().
+	FString SerializeCodexV3(const TArray<int32>& Counts, const TArray<uint8>& Clues);
+	void ParseCodexV3(const TArray<FString>& Lines, TArray<int32>& Counts, TArray<uint8>& Clues);
+	bool DiscoveredFileOk(const FString& Txt);     // load validator: a v3 file must end with "#end"; older files must not be empty
+	constexpr int32 MasteryAt[3] = { 5, 15, 40 };  // fusions of one recipe for mastery tiers 1, 2, 3
+	int32 MasteryTier(int32 Fusions);              // 0..3
+	constexpr int32 MaxClue = 2;                   // a hidden recipe's clues: 0 one ingredient, 1 both, 2 the result too
 	int32 FacetsForClear(int32 LevelIdx, bool bFirst);
 	// ---- Facet crests: three optional goals per campaign level, each paid once (CrestFacets) the first time it is met.
 	// The table sits beside Levels() and is keyed by level index, so no level field changes.
@@ -937,6 +986,6 @@ namespace PrismData
 	// ---- batch C: lifetime records and the Keepsakes ledger
 	FString SerializeRecords(const FRecords& R);
 	bool ParseRecords(const FString& Text, FRecords& Out);   // true if any known key was read; values clamped, unknown keys ignored
-	const TArray<FKeepDef>& Keepsakes();                    // the ledger, in display order (30 entries)
+	const TArray<FKeepDef>& Keepsakes();                    // the ledger, in display order (33 entries)
 	const FKeepDef* KeepsakeById(const FString& Id);
 }
